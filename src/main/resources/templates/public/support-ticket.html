@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title th:text="#{support.ticket.title} + ' - ' + #{common.app.name}">Chamado</title>
+    <title th:text="#{support.ticket.title} + ' - ' + (${supportInComplements} ? #{complements.title} : #{common.app.name})">Chamado</title>
     <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
     <th:block th:if="${newMerchantUi == true}">
         <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>

@@ -5,9 +5,12 @@ import br.com.nuvemcustomfields.dto.ProductPage;
 import br.com.nuvemcustomfields.dto.ProductSummary;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.entity.SupportApp;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
+import br.com.nuvemcustomfields.repository.SupportTicketRepository;
 import br.com.nuvemcustomfields.service.NuvemshopApiClient;
+import br.com.nuvemcustomfields.service.DiscordSupportWebhookClient;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
@@ -46,7 +49,10 @@ class ComplementAdminTest {
     @Autowired DataSource source;
     @Autowired StoreRepository stores;
     @Autowired ComplementOffers offers;
+    @Autowired SupportTicketRepository tickets;
+    @MockitoBean DiscordSupportWebhookClient discord;
     @MockitoBean NuvemshopApiClient catalog;
+    @MockitoBean ComplementInstallations installations;
     @MockitoBean FeatureAccessProperties features;
     MockHttpSession session;
     long storeId;
@@ -84,6 +90,59 @@ class ComplementAdminTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(html).containsOnlyOnce("class=\"apps-sidebar\"")
                 .contains("/support/?app=complements", "/admin/suggestions?app=complements", "/styles/complements.css?v=");
+    }
+
+    @Test void standaloneEntryUsesItsOwnSessionAndDoesNotExposeOtherApplications() throws Exception {
+        var identity = stores.findByStoreId(storeId).orElseThrow();
+        when(installations.install("code")).thenReturn(storeId);
+        when(installations.store(storeId)).thenReturn(java.util.Optional.of(identity));
+
+        String settings = HOME + "/settings";
+        mvc.perform(get(settings).session(session)).andExpect(status().isNotFound());
+
+        var callback = mvc.perform(get("/complements/oauth/callback").param("code", "code").session(session))
+                .andExpect(redirectedUrl(HOME)).andReturn();
+        var standalone = (MockHttpSession) callback.getRequest().getSession(false);
+        assertThat(standalone.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY)).isNull();
+
+        String html = mvc.perform(get(HOME).session(standalone)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("href=\"/admin/apps/complements/new\"")
+                .doesNotContain("apps-switcher-trigger", "href=\"/admin/apps\"", "href=\"/admin/products\"");
+        assertThat(html).contains("href=\"" + settings + "\"");
+        mvc.perform(get(settings).session(standalone)).andExpect(status().isOk())
+                .andExpect(model().attribute("canReadCatalog", true))
+                .andExpect(model().attribute("canCreateProducts", false))
+                .andExpect(content().string(not(containsString("apps-switcher-trigger"))));
+        mvc.perform(get("/admin/apps").session(standalone)).andExpect(redirectedUrl(HOME));
+        mvc.perform(get("/admin/products").session(standalone)).andExpect(redirectedUrl(HOME));
+
+        when(installations.store(storeId)).thenReturn(java.util.Optional.empty());
+        mvc.perform(get(HOME).session(standalone)).andExpect(status().isForbidden());
+    }
+
+    @Test void standaloneSupportUsesTheSessionAppAndKeepsEachAppsTicketsSeparate() throws Exception {
+        var standalone = new MockHttpSession();
+        standalone.setAttribute(ComplementInstallations.SESSION_KEY, storeId);
+        when(installations.store(storeId)).thenReturn(stores.findByStoreId(storeId));
+
+        mvc.perform(get("/support/").session(standalone))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Ajuda e suporte")))
+                .andExpect(content().string(not(containsString("apps-switcher-trigger"))));
+        mvc.perform(post("/support/tickets").param("subject", "Oferta faltando")
+                        .param("message", "Preciso de ajuda").param("app", "custom-fields").session(standalone))
+                .andExpect(status().is3xxRedirection());
+        var ticket = tickets.findByStoreIdOrderByLastMessageAtDesc(storeId).getFirst();
+        assertThat(ticket.getApp()).isEqualTo(SupportApp.COMPLEMENTS);
+        verify(discord).sendNewTicket(any(), argThat(sent ->
+                sent.getApp() == SupportApp.COMPLEMENTS));
+        mvc.perform(get("/support/tickets/" + ticket.getId()).session(standalone))
+                .andExpect(status().isOk());
+        mvc.perform(get("/support/tickets/" + ticket.getId()).session(session))
+                .andExpect(redirectedUrl("/support/"));
+        mvc.perform(get("/support/").session(session))
+                .andExpect(content().string(not(containsString("Oferta faltando"))));
     }
 
     @Test void classicAppsMenuRequiresBothGrantsAndDirectAccessRequiresComplements() throws Exception {

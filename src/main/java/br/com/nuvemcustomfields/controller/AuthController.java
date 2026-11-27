@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
+import br.com.nuvemcustomfields.complements.ComplementInstallations;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.service.NuvemshopAuthService;
 import jakarta.servlet.http.HttpSession;
@@ -71,6 +72,7 @@ public class AuthController {
             session.removeAttribute(OAUTH_STATE_SESSION_KEY);
         }
         Store store = authService.exchangeCodeAndUpsertStore(code);
+        session.removeAttribute(ComplementInstallations.SESSION_KEY);
         session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, store.getStoreId());
         LOGGER.info("auth.callback.done session_id={} store_id={}", session.getId(), store.getStoreId());
         return new RedirectView(OrderFilesLinkController.afterAuthentication(session,store.getStoreId()));

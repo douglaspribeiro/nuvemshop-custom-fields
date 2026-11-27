@@ -2,6 +2,7 @@ package br.com.nuvemcustomfields.config;
 
 import br.com.nuvemcustomfields.entity.MerchantInterfacePreference.Choice;
 import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.complements.ComplementInstallations;
 import br.com.nuvemcustomfields.service.MerchantInterfaceService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -28,6 +29,10 @@ public class MerchantUiModelInterceptor implements HandlerInterceptor {
         if (view == null || view.getViewName() == null) return;
 
         HttpSession session = request.getSession(false);
+        if (ComplementInstallations.standalone(session)) {
+            view.addObject("newMerchantUi", true);
+            return;
+        }
         String name = view.getViewName();
         Long storeId;
         if (name.startsWith("admin/") && !name.equals("admin/embedded")) {

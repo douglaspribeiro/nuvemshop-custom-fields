@@ -13,6 +13,7 @@
         <div>
             <p class="eyebrow" th:text="'Chamado #' + ${ticket.id}">Chamado</p>
             <h1 th:text="${ticket.subject}">Assunto</h1>
+            <p th:text="${ticket.app.displayName}">Aplicativo</p>
             <p class="muted">
                 <span th:text="${store.storeName ?: 'Loja sem nome'}">Loja</span>
                 · Store ID <span th:text="${store.storeId}">0</span>

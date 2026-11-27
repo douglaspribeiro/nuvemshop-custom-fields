@@ -1,6 +1,9 @@
 package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.entity.MerchantInterfacePreference.Choice;
+import br.com.nuvemcustomfields.complements.ComplementInstallations;
+import br.com.nuvemcustomfields.entity.SupportApp;
+import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.service.MerchantInterfaceService;
 import br.com.nuvemcustomfields.service.PlanLimitService;
 import br.com.nuvemcustomfields.i18n.Messages;
@@ -37,14 +40,19 @@ public class PublicPagesController {
     private final Messages messages;
     private final PlanLimitService planLimits;
     private final MerchantInterfaceService merchantInterface;
+    private final ComplementInstallations installations;
+    private final FeatureAccessProperties features;
 
     public PublicPagesController(StoreRepository storeRepository, SupportService supportService, Messages messages,
-                                 PlanLimitService planLimits, MerchantInterfaceService merchantInterface) {
+                                 PlanLimitService planLimits, MerchantInterfaceService merchantInterface,
+                                 ComplementInstallations installations, FeatureAccessProperties features) {
         this.storeRepository = storeRepository;
         this.supportService = supportService;
         this.messages = messages;
         this.planLimits = planLimits;
         this.merchantInterface = merchantInterface;
+        this.installations = installations;
+        this.features = features;
     }
 
     @GetMapping("/privacy")
@@ -86,8 +94,9 @@ public class PublicPagesController {
     @GetMapping("/support/")
     public String support(@RequestParam(name = "app", required = false) String app, HttpSession session, Model model) {
         Store store = currentStore(session);
-        populateSupportModel(model, store, app);
-        model.addAttribute("tickets", store == null ? List.of() : supportService.ticketsForStore(store.getStoreId()));
+        SupportApp supportApp = supportApp(session, store, app);
+        populateSupportModel(model, store, supportApp);
+        model.addAttribute("tickets", store == null ? List.of() : supportService.ticketsForStore(store.getStoreId(), supportApp));
         return "public/support";
     }
 
@@ -105,10 +114,11 @@ public class PublicPagesController {
             redirectAttributes.addFlashAttribute("error", messages.get("support.flash.unauthenticated"));
             return "redirect:/support/";
         }
-        preserveSupportApp(redirectAttributes, app);
+        SupportApp supportApp = supportApp(session, store, app);
+        preserveSupportApp(redirectAttributes, supportApp);
         try {
-            requireAttachmentAccess(store, attachment);
-            var ticket = supportService.openTicket(store, subject, message, SupportAttachmentWeb.merchantAttachment(attachment));
+            requireAttachmentAccess(session, store, attachment);
+            var ticket = supportService.openTicket(store, supportApp, subject, message, SupportAttachmentWeb.merchantAttachment(attachment));
             LOGGER.info("support.ticket.created ticket_id={} store_id={}", ticket.getId(), store.getStoreId());
             redirectAttributes.addFlashAttribute("message", messages.get("support.flash.sent"));
             return "redirect:/support/tickets/" + ticket.getId();
@@ -128,13 +138,15 @@ public class PublicPagesController {
 
     @GetMapping("/support/tickets/{ticketId}")
     public String ticket(@PathVariable Long ticketId, @RequestParam(name = "app", required = false) String app,
-                         HttpSession session, Model model) {
+                         HttpSession session, Model model, RedirectAttributes redirectAttributes) {
         Store store = currentStore(session);
         if (store == null) {
+            preserveSupportApp(redirectAttributes, supportApp(session, null, app));
             return "redirect:/support/";
         }
-        var ticket = supportService.requireStoreTicket(ticketId, store.getStoreId());
-        populateSupportModel(model, store, app);
+        SupportApp supportApp = supportApp(session, store, app);
+        var ticket = supportService.requireStoreTicket(ticketId, store.getStoreId(), supportApp);
+        populateSupportModel(model, store, supportApp);
         model.addAttribute("ticket", ticket);
         model.addAttribute("messages", supportService.messages(ticketId));
         model.addAttribute("attachmentsByMessage", supportService.attachmentsByMessage(ticketId));
@@ -143,12 +155,13 @@ public class PublicPagesController {
 
     @GetMapping("/support/tickets/{ticketId}/attachments/{attachmentId}")
     public ResponseEntity<byte[]> supportAttachment(@PathVariable Long ticketId, @PathVariable Long attachmentId,
+                                                    @RequestParam(name = "app", required = false) String app,
                                                     HttpSession session) {
         Store store = currentStore(session);
         if (store == null) {
             return ResponseEntity.notFound().build();
         }
-        return supportService.storeAttachment(ticketId, attachmentId, store.getStoreId())
+        return supportService.storeAttachment(ticketId, attachmentId, store.getStoreId(), supportApp(session, store, app))
                 .map(SupportAttachmentWeb::download)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
@@ -167,10 +180,11 @@ public class PublicPagesController {
             redirectAttributes.addFlashAttribute("error", messages.get("support.flash.unauthenticated"));
             return "redirect:/support/";
         }
-        preserveSupportApp(redirectAttributes, app);
+        SupportApp supportApp = supportApp(session, store, app);
+        preserveSupportApp(redirectAttributes, supportApp);
         try {
-            requireAttachmentAccess(store, attachment);
-            supportService.replyFromStore(ticketId, store.getStoreId(), message, SupportAttachmentWeb.merchantAttachment(attachment));
+            requireAttachmentAccess(session, store, attachment);
+            supportService.replyFromStore(ticketId, store.getStoreId(), supportApp, message, SupportAttachmentWeb.merchantAttachment(attachment));
             redirectAttributes.addFlashAttribute("message", messages.get("support.flash.replied"));
             return "redirect:/support/tickets/" + ticketId;
         } catch (IllegalArgumentException | IllegalStateException ex) {
@@ -194,27 +208,35 @@ public class PublicPagesController {
     public String invalidTicket(IllegalArgumentException ex, HttpServletRequest request, RedirectAttributes redirectAttributes) {
         LOGGER.warn("support.ticket.invalid message={}", ex.getMessage());
         redirectAttributes.addFlashAttribute("error", messages.get("support.flash.notfound"));
-        preserveSupportApp(redirectAttributes, request.getParameter("app"));
+        var session = request.getSession();
+        preserveSupportApp(redirectAttributes, supportApp(session, currentStore(session), request.getParameter("app")));
         return "redirect:/support/";
     }
 
-    private void requireAttachmentAccess(Store store, MultipartFile attachment) {
+    private void requireAttachmentAccess(HttpSession session, Store store, MultipartFile attachment) {
         long storeId = store.getStoreId();
-        if (attachment != null && !attachment.isEmpty()
+        if (!ComplementInstallations.standalone(session) && attachment != null && !attachment.isEmpty()
                 && (!merchantInterface.isEligible(storeId) || merchantInterface.getChoice(storeId).orElse(null) != Choice.PREVIEW)) {
             throw new IllegalArgumentException(messages.get("support.attachment.previewOnly"));
         }
     }
 
-    private void populateSupportModel(Model model, Store store, String app) {
-        model.addAttribute("store", store);
-        model.addAttribute("supportInComplements", store != null && "complements".equals(app)
-                && Boolean.TRUE.equals(model.getAttribute("productComplementsVisible")));
+    private SupportApp supportApp(HttpSession session, Store store, String app) {
+        if (ComplementInstallations.standalone(session) || ("complements".equals(app)
+                && (store == null || features.allows(store.getStoreId(), FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS)))) {
+            return SupportApp.COMPLEMENTS;
+        }
+        return SupportApp.CUSTOM_FIELDS;
     }
 
-    private void preserveSupportApp(RedirectAttributes redirectAttributes, String app) {
-        if ("complements".equals(app)) {
-            redirectAttributes.addAttribute("app", app);
+    private void populateSupportModel(Model model, Store store, SupportApp app) {
+        model.addAttribute("store", store);
+        model.addAttribute("supportInComplements", app == SupportApp.COMPLEMENTS);
+    }
+
+    private void preserveSupportApp(RedirectAttributes redirectAttributes, SupportApp app) {
+        if (app == SupportApp.COMPLEMENTS) {
+            redirectAttributes.addAttribute("app", "complements");
         }
     }
 
@@ -225,6 +247,9 @@ public class PublicPagesController {
     }
 
     private Store currentStore(HttpSession session) {
+        if (session.getAttribute(ComplementInstallations.SESSION_KEY) instanceof Long storeId) {
+            return installations.store(storeId).orElse(null);
+        }
         Object storeId = session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY);
         if (storeId instanceof Long id) {
             return storeRepository.findActiveByStoreId(id).orElse(null);

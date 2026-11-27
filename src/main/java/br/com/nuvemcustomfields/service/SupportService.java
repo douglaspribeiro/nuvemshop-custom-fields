@@ -3,6 +3,7 @@ package br.com.nuvemcustomfields.service;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.entity.SupportAttachment;
+import br.com.nuvemcustomfields.entity.SupportApp;
 import br.com.nuvemcustomfields.entity.SupportMessage;
 import br.com.nuvemcustomfields.entity.SupportMessageAuthor;
 import br.com.nuvemcustomfields.entity.SupportTicket;
@@ -54,8 +55,8 @@ public class SupportService {
     }
 
     @Transactional(readOnly = true)
-    public List<SupportTicket> ticketsForStore(Long storeId) {
-        return ticketRepository.findByStoreIdOrderByLastMessageAtDesc(storeId);
+    public List<SupportTicket> ticketsForStore(Long storeId, SupportApp app) {
+        return ticketRepository.findByStoreIdAndAppOrderByLastMessageAtDesc(storeId, app);
     }
 
     @Transactional(readOnly = true)
@@ -76,6 +77,15 @@ public class SupportService {
     public SupportTicket requireStoreTicket(Long ticketId, Long storeId) {
         return ticketRepository.findByIdAndStoreId(ticketId, storeId)
                 .orElseThrow(() -> new IllegalArgumentException("Chamado nao encontrado para esta loja."));
+    }
+
+    @Transactional(readOnly = true)
+    public SupportTicket requireStoreTicket(Long ticketId, Long storeId, SupportApp app) {
+        var ticket = requireStoreTicket(ticketId, storeId);
+        if (ticket.getApp() != app) {
+            throw new IllegalArgumentException("Chamado nao encontrado para este aplicativo.");
+        }
+        return ticket;
     }
 
     @Transactional(readOnly = true)
@@ -101,8 +111,10 @@ public class SupportService {
     }
 
     @Transactional(readOnly = true)
-    public Optional<SupportAttachment> storeAttachment(Long ticketId, Long attachmentId, Long storeId) {
-        return attachmentRepository.findForStore(attachmentId, ticketId, storeId);
+    public Optional<SupportAttachment> storeAttachment(Long ticketId, Long attachmentId, Long storeId, SupportApp app) {
+        return ticketRepository.findByIdAndStoreId(ticketId, storeId)
+                .filter(ticket -> ticket.getApp() == app)
+                .flatMap(ticket -> attachmentRepository.findForStore(attachmentId, ticketId, storeId));
     }
 
     @Transactional(readOnly = true)
@@ -118,7 +130,14 @@ public class SupportService {
 
     @Transactional
     public SupportTicket openTicket(Store store, String subject, String message, List<SupportReplyEvent.Attachment> attachments) {
-        SupportTicket ticket = openTicket(store.getStoreId(), subject, message, store.getEffectivePlan(), attachments);
+        return openTicket(store, SupportApp.CUSTOM_FIELDS, subject, message, attachments);
+    }
+
+    @Transactional
+    public SupportTicket openTicket(Store store, SupportApp app, String subject, String message,
+                                    List<SupportReplyEvent.Attachment> attachments) {
+        SupportTicket ticket = openTicket(store.getStoreId(), app, subject, message,
+                store.getEffectivePlan(), attachments);
         notifyDiscord(() -> discord.sendNewTicket(store, ticket), ticket.getId(), "new_ticket");
         return ticket;
     }
@@ -128,11 +147,11 @@ public class SupportService {
         if (storeId == null) {
             throw new IllegalArgumentException("Identificador da loja nao informado.");
         }
-        return openTicket(storeId, subject, message,
+        return openTicket(storeId, SupportApp.CUSTOM_FIELDS, subject, message,
                 storeRepository.findByStoreId(storeId).map(Store::getEffectivePlan).orElse(null), List.of());
     }
 
-    private SupportTicket openTicket(Long storeId, String subject, String message, PlanType plan,
+    private SupportTicket openTicket(Long storeId, SupportApp app, String subject, String message, PlanType plan,
                                      List<SupportReplyEvent.Attachment> attachments) {
         String normalizedSubject = normalize(subject, "Informe o assunto.", SUBJECT_MAX_LENGTH);
         String normalizedMessage = normalize(message, "Escreva uma mensagem.", MESSAGE_MAX_LENGTH);
@@ -140,6 +159,7 @@ public class SupportService {
 
         SupportTicket ticket = new SupportTicket();
         ticket.setStoreId(storeId);
+        ticket.setApp(app);
         ticket.setPlanAtOpen(plan);
         ticket.setSubject(normalizedSubject);
         ticket.setStatus(SupportTicketStatus.OPEN);
@@ -158,7 +178,13 @@ public class SupportService {
 
     @Transactional
     public void replyFromStore(Long ticketId, Long storeId, String message, List<SupportReplyEvent.Attachment> attachments) {
-        SupportTicket ticket = requireStoreTicket(ticketId, storeId);
+        replyFromStore(ticketId, storeId, SupportApp.CUSTOM_FIELDS, message, attachments);
+    }
+
+    @Transactional
+    public void replyFromStore(Long ticketId, Long storeId, SupportApp app, String message,
+                               List<SupportReplyEvent.Attachment> attachments) {
+        SupportTicket ticket = requireStoreTicket(ticketId, storeId, app);
         addReply(ticket, SupportMessageAuthor.STORE, message, attachments);
         Store store = requireTicketStore(ticket);
         notifyDiscord(() -> discord.sendStoreReply(store, ticket), ticket.getId(), "store_reply");
@@ -175,7 +201,7 @@ public class SupportService {
         addReply(ticket, SupportMessageAuthor.SUPPORT, message, attachments);
         String recipient = storeRepository.findByStoreId(ticket.getStoreId())
                 .map(Store::getStoreEmail).orElse(null);
-        events.publishEvent(new SupportReplyEvent(ticket.getId(), recipient, ticket.getSubject(), message.strip(), attachments));
+        events.publishEvent(new SupportReplyEvent(ticket.getId(), recipient, ticket.getSubject(), message.strip(), attachments, ticket.getApp()));
     }
 
     @Transactional

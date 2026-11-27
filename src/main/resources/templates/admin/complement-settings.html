@@ -1,0 +1,30 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="#{complements.settings.title}">Configurações</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+    <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
+</head>
+<body class="merchant-page">
+<th:block th:replace="~{fragments/merchant-shell :: navigation('complements-settings')}"></th:block>
+<main class="shell">
+    <h1 th:text="#{complements.settings.title}">Configurações</h1>
+    <section class="panel">
+        <h2 th:text="#{complements.settings.installation}">Instalação</h2>
+        <p th:text="#{complements.settings.active}">Ativa nesta loja</p>
+    </section>
+    <section class="panel">
+        <h2 th:text="#{complements.settings.permissions}">Permissões de catálogo</h2>
+        <dl>
+            <dt th:text="#{complements.settings.read}">Consultar produtos</dt>
+            <dd th:text="${canReadCatalog} ? #{complements.settings.granted} : #{complements.settings.missing}"></dd>
+            <dt th:text="#{complements.settings.write}">Criar produtos</dt>
+            <dd th:text="${canCreateProducts} ? #{complements.settings.granted} : #{complements.settings.missing}"></dd>
+        </dl>
+    </section>
+</main>
+<th:block th:replace="~{fragments/merchant-shell :: footer}"></th:block>
+</body>
+</html>

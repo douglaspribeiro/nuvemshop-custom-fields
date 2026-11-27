@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
+import br.com.nuvemcustomfields.complements.ComplementInstallations;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -12,6 +13,11 @@ public class FeatureAppsMenuModelAdvice {
 
     public FeatureAppsMenuModelAdvice(FeatureAccessProperties features) {
         this.features = features;
+    }
+
+    @ModelAttribute("standaloneComplements")
+    public boolean standaloneComplements(HttpServletRequest request) {
+        return ComplementInstallations.standalone(request.getSession(false));
     }
 
     @ModelAttribute("appsMenuVisible")

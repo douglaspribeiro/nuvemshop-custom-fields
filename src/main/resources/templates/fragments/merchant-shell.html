@@ -15,33 +15,35 @@
     <th:block th:if="${newMerchantUi == true}" th:insert="~{fragments/merchant-shell :: previewNavigation(${active})}"></th:block>
     <th:block th:unless="${newMerchantUi == true}" th:insert="~{fragments/merchant-shell-classic :: navigation(${active})}"></th:block>
 </th:block>
-<header class="merchant-topbar" th:fragment="previewNavigation(active)" th:with="complementsApp=${active == 'apps' or active == 'new-offer' or active == 'complements-support' or active == 'complements-suggestions'}">
+<header class="merchant-topbar" th:fragment="previewNavigation(active)" th:with="complementsApp=${active == 'apps' or active == 'new-offer' or active == 'complements-settings' or active == 'complements-support' or active == 'complements-suggestions'}">
     <div class="merchant-topbar-inner">
-        <a class="merchant-brand" th:href="@{/admin}">
+        <a class="merchant-brand" th:href="${standaloneComplements == true} ? @{/admin/apps/complements} : @{/admin}">
             <span class="merchant-brand-mark" aria-hidden="true">C</span>
-            <span class="merchant-brand-copy"><strong th:text="#{common.app.name}">Campos Personalizados</strong><small th:text="#{merchant.brand.subtitle}">Painel da loja</small></span>
+            <span class="merchant-brand-copy"><strong th:text="${standaloneComplements == true} ? #{complements.title} : #{common.app.name}">Campos Personalizados</strong><small th:text="#{merchant.brand.subtitle}">Painel da loja</small></span>
         </a>
         <div class="merchant-store" th:if="${store != null}">
-            <span class="merchant-store-copy"><strong th:text="${#strings.isEmpty(store.storeName) ? #messages.msg('merchant.store.fallback') : store.storeName}">Minha loja</strong><small th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="#{plan.title(${planName})}">Plano FREE</small></span>
+            <span class="merchant-store-copy"><strong th:text="${#strings.isEmpty(store.storeName) ? #messages.msg('merchant.store.fallback') : store.storeName}">Minha loja</strong><small th:unless="${standaloneComplements == true}" th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="#{plan.title(${planName})}">Plano FREE</small></span>
         </div>
     </div>
     <aside class="merchant-sidebar">
-        <a class="merchant-sidebar-brand" th:href="@{/admin}">
+        <a class="merchant-sidebar-brand" th:href="${standaloneComplements == true} ? @{/admin/apps/complements} : @{/admin}">
             <span class="merchant-brand-mark" aria-hidden="true">C</span>
-            <span><strong th:text="#{common.app.name}">Campos Personalizados</strong><small th:text="#{merchant.brand.subtitle}">Painel da loja</small></span>
+            <span><strong th:text="${standaloneComplements == true} ? #{complements.title} : #{common.app.name}">Campos Personalizados</strong><small th:text="#{merchant.brand.subtitle}">Painel da loja</small></span>
         </a>
         <div class="merchant-sidebar-store" th:if="${store != null}">
             <strong th:text="${#strings.isEmpty(store.storeName) ? #messages.msg('merchant.store.fallback') : store.storeName}">Minha loja</strong>
-            <small th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="#{plan.title(${planName})}">Plano FREE</small>
+            <small th:unless="${standaloneComplements == true}" th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="#{plan.title(${planName})}">Plano FREE</small>
         </div>
-        <th:block th:if="${productComplementsVisible and (appsMenuVisible or complementsApp or active == 'apps-directory')}">
+        <th:block th:if="${standaloneComplements != true and productComplementsVisible and (appsMenuVisible or complementsApp or active == 'apps-directory')}">
             <th:block th:replace="~{fragments/app-switcher :: switcher(${complementsApp ? 'complements' : 'nc'})}"></th:block>
         </th:block>
         <nav class="merchant-sidebar-nav" th:if="${complementsApp}" th:aria-label="#{merchant.shell.appnav}">
             <a th:href="@{/admin/apps/complements}" th:aria-current="${active == 'apps'} ? 'page'" th:text="#{complements.offers}">Ofertas</a>
             <a th:href="@{/admin/apps/complements/new}" th:aria-current="${active == 'new-offer'} ? 'page'" th:text="#{complements.new}">Nova oferta</a>
-            <a th:href="@{/support/(app='complements')}" th:aria-current="${active == 'complements-support'} ? 'page'" th:text="#{common.support}">Suporte</a>
-            <a th:href="@{/admin/suggestions(app='complements')}" th:aria-current="${active == 'complements-suggestions'} ? 'page'" th:text="#{suggestions.title}">Sugerir uma melhoria</a>
+            <a th:if="${standaloneComplements == true}" th:href="@{/admin/apps/complements/settings}"
+               th:aria-current="${active == 'complements-settings'} ? 'page'" th:text="#{complements.settings.title}">Configurações</a>
+            <a th:href="@{/support/(app='complements')}" th:aria-current="${active == 'complements-support'} ? 'page'" th:text="${standaloneComplements == true} ? #{complements.support.title} : #{common.support}">Ajuda e suporte</a>
+            <a th:unless="${standaloneComplements == true}" th:href="@{/admin/suggestions(app='complements')}" th:aria-current="${active == 'complements-suggestions'} ? 'page'" th:text="#{suggestions.title}">Sugerir uma melhoria</a>
         </nav>
         <nav class="merchant-sidebar-nav" th:unless="${complementsApp}" th:aria-label="#{merchant.nav.label}">
             <a th:href="@{/admin}" th:classappend="${active == 'overview'} ? ' is-active'" th:aria-current="${active == 'overview'} ? 'page'" th:text="#{merchant.nav.overview}">Visão geral</a>

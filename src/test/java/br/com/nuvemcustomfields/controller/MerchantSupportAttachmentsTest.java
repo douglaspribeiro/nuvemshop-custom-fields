@@ -85,7 +85,7 @@ class MerchantSupportAttachmentsTest {
                 .andExpect(content().string(containsString("name=\"attachment\"")))
                 .andExpect(content().string(containsString("relatório.txt")))
                 .andExpect(content().string(containsString(merchantDownload)));
-        mvc.perform(get(merchantDownload).session(owner))
+        mvc.perform(get(merchantDownload).param("app", "complements").session(owner))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_OCTET_STREAM))
                 .andExpect(content().bytes(bytes))
@@ -104,8 +104,9 @@ class MerchantSupportAttachmentsTest {
         mvc.perform(multipart(merchantTicket + "/messages")
                         .file(new MockMultipartFile("attachment", "detalhes.bin", "application/octet-stream", bytes))
                         .param("message", "Mais detalhes")
+                        .param("app", "complements")
                         .session(owner))
-                .andExpect(redirectedUrl(merchantTicket));
+                .andExpect(redirectedUrl(merchantTicket + "?app=complements"));
         assertThat(attachments.summaries(ticket)).extracting(SupportAttachmentRepository.Summary::getFilename)
                 .containsExactly("relatório.txt", "detalhes.bin");
         mvc.perform(get("/backoffice/support/" + ticket).session(operator))
@@ -114,17 +115,17 @@ class MerchantSupportAttachmentsTest {
                 .andExpect(content().string(containsString("detalhes.bin")));
 
         assertThat(preferences.choose(storeId, Choice.CLASSIC)).isTrue();
-        mvc.perform(get(merchantTicket).session(owner))
+        mvc.perform(get(merchantTicket).param("app", "complements").session(owner))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("name=\"attachment\""))))
                 .andExpect(content().string(containsString(merchantDownload)));
-        mvc.perform(get(merchantDownload).session(owner))
+        mvc.perform(get(merchantDownload).param("app", "complements").session(owner))
                 .andExpect(status().isOk())
                 .andExpect(content().bytes(bytes));
 
         messages.deleteById(opening.getMessageId());
         messages.flush();
-        mvc.perform(get(merchantDownload).session(owner)).andExpect(status().isNotFound());
+        mvc.perform(get(merchantDownload).param("app", "complements").session(owner)).andExpect(status().isNotFound());
     }
 
     @ParameterizedTest
