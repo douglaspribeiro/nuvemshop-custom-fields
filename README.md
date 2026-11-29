@@ -307,8 +307,10 @@ Configure `COMPLEMENTS_INSTALLATION_CLIENT_ID` e `COMPLEMENTS_INSTALLATION_CLIEN
 habilitar o callback `/complements/oauth/callback` com as credenciais do app próprio. Cadastre essa
 URL no Portal de Parceiros. A instalação registra `app/uninstalled` em `/webhooks/complements`
 e abre diretamente o painel de Complementos. Essa entrada cobre o painel e o catálogo administrativo.
-A integração de vitrine pelo app próprio e os webhooks de privacidade ainda precisam ser preparados
-para a homologação.
+O build do frontend gera `/assets/complementos-produto-sdk.js` e
+`/assets/complementos-produto-legado.js`. O cadastro dos scripts, a validação na
+loja demo e os webhooks de privacidade fazem parte do
+[pacote de homologação](docs/nuvemshop-homologacao/complementos/README.md).
 
 ### Liberação gradual do novo painel
 

@@ -54,6 +54,10 @@ public class ComplementInstallations {
         return !clientId.isBlank() && !clientSecret.isBlank() && !clientId.equals(nuvemshop.clientId());
     }
 
+    Optional<String> authorizationUrl() {
+        return enabled() ? Optional.of(nuvemshop.authUrl().replace("{clientId}", clientId)) : Optional.empty();
+    }
+
     @Transactional
     public long install(String code) {
         if (!enabled()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);

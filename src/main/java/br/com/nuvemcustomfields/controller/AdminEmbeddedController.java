@@ -1,9 +1,10 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.service.NexoSessionTokenService;
+import br.com.nuvemcustomfields.restock.RestockAccess;
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
-import br.com.nuvemcustomfields.service.NexoSessionTokenService;
 import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,6 +62,7 @@ public class AdminEmbeddedController {
             Long storeId = nexoSessionTokenService.requireStoreId(request.token());
             return storeRepository.findActiveByStoreId(storeId)
                     .map(store -> {
+                        session.removeAttribute(RestockAccess.SESSION);
                         session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, store.getStoreId());
                         LOGGER.info("admin.nexo.session.created session_id={} store_id={}", session.getId(), store.getStoreId());
                         return ResponseEntity.ok(Map.<String, Object>of("redirect", OrderFilesLinkController.afterAuthentication(session,store.getStoreId())));

@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
+import br.com.nuvemcustomfields.restock.RestockPrivacy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -13,14 +15,20 @@ public class LgpdWebhookService {
     private final SupportService supportService;
     private final StoreErasureRequestService erasureRequests;
 
+    private final RestockPrivacy restock;
+    private final FeatureAccessProperties features;
+
     public LgpdWebhookService(
             ObjectMapper objectMapper,
             SupportService supportService,
-            StoreErasureRequestService erasureRequests
+            StoreErasureRequestService erasureRequests, RestockPrivacy restock,
+            FeatureAccessProperties features
     ) {
         this.objectMapper = objectMapper;
         this.supportService = supportService;
         this.erasureRequests = erasureRequests;
+        this.restock=restock;
+        this.features=features;
     }
 
     public void eraseStore(String rawBody) throws Exception {
@@ -31,6 +39,12 @@ public class LgpdWebhookService {
     public void forwardToSupport(String requestType, String rawBody) throws Exception {
         JsonNode payload = objectMapper.readTree(rawBody);
         Long storeId = requiredStoreId(payload);
+        if (features.allows(storeId, FeatureAccessProperties.Feature.RESTOCK)) {
+            restock.customer(payload,requestType.equals("Exclusao dos dados do cliente"));
+            supportService.openAutomatedTicket(storeId,SUBJECT,"Pedido recebido: " + requestType
+                    + ". A solicitação foi processada no Avise-me.");
+            return;
+        }
         String message = "Pedido recebido: %s%n%nO aplicativo nao persiste dados pessoais de compradores nem o conteudo dos pedidos."
                 .formatted(requestType);
         supportService.openAutomatedTicket(storeId, SUBJECT, message);

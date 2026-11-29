@@ -29,14 +29,25 @@ public class NexoSessionTokenService {
     }
 
     public Long requireStoreId(String token) {
-        Map<String, Object> claims = verifiedClaims(token);
+        return requireStoreId(token, properties.clientSecret(), false);
+    }
+
+    public Long requireAppStoreId(String token, String installationSecret) {
+        return requireStoreId(token, installationSecret, true);
+    }
+
+    private Long requireStoreId(String token, String secret, boolean requireExpiry) {
+        Map<String, Object> claims = verifiedClaims(token, secret);
+        if (requireExpiry && !(claims.get("exp") instanceof Number)) {
+            throw new IllegalArgumentException("Token sem validade.");
+        }
         validateTimeClaim(claims, "exp", true);
         validateTimeClaim(claims, "nbf", false);
         return extractStoreId(claims)
                 .orElseThrow(() -> new IllegalArgumentException("Token Nexo sem identificador da loja."));
     }
 
-    private Map<String, Object> verifiedClaims(String token) {
+    private Map<String, Object> verifiedClaims(String token, String secret) {
         if (token == null || token.isBlank()) {
             throw new IllegalArgumentException("Token Nexo ausente.");
         }
@@ -47,7 +58,7 @@ public class NexoSessionTokenService {
         try {
             Map<String, Object> header = objectMapper.readValue(base64UrlDecode(parts[0]), MAP_TYPE);
             String algorithm = String.valueOf(header.get("alg"));
-            byte[] expectedSignature = sign(parts[0] + "." + parts[1], algorithm);
+            byte[] expectedSignature = sign(parts[0] + "." + parts[1], algorithm, secret);
             byte[] actualSignature = Base64.getUrlDecoder().decode(parts[2]);
             if (!MessageDigest.isEqual(expectedSignature, actualSignature)) {
                 throw new IllegalArgumentException("Assinatura do token Nexo invalida.");
@@ -60,7 +71,7 @@ public class NexoSessionTokenService {
         }
     }
 
-    private byte[] sign(String content, String algorithm) throws Exception {
+    private byte[] sign(String content, String algorithm, String secret) throws Exception {
         String macAlgorithm = switch (algorithm) {
             case "HS256" -> "HmacSHA256";
             case "HS384" -> "HmacSHA384";
@@ -68,7 +79,7 @@ public class NexoSessionTokenService {
             default -> throw new IllegalArgumentException("Algoritmo de token Nexo nao suportado.");
         };
         Mac mac = Mac.getInstance(macAlgorithm);
-        mac.init(new SecretKeySpec(properties.clientSecret().getBytes(StandardCharsets.UTF_8), macAlgorithm));
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), macAlgorithm));
         return mac.doFinal(content.getBytes(StandardCharsets.UTF_8));
     }
 

@@ -8,6 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record FeatureAccessProperties(String allowed) {
     public enum Feature {
         APPS_MENU("apps-menu"),
+        RESTOCK("restock"),
         PRODUCT_COMPLEMENTS("product-complements"),
         SCHEDULED_PIX("scheduled-pix"),
         MERCHANT_INTERFACE_PREVIEW("merchant-interface-preview");

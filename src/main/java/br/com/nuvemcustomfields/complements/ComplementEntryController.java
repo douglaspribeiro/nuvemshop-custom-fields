@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -21,6 +22,17 @@ public class ComplementEntryController {
     public ComplementEntryController(ComplementInstallations installations, ObjectMapper objectMapper) {
         this.installations = installations;
         this.objectMapper = objectMapper;
+    }
+
+    @GetMapping({"/complementos", "/complementos/"})
+    public String landing(Model model) {
+        installations.authorizationUrl().ifPresent(url -> model.addAttribute("complementInstallUrl", url));
+        return "public/complements-landing";
+    }
+
+    @GetMapping({"/complementos/privacidade", "/complementos/privacidade/"})
+    public String privacy() {
+        return "public/complements-privacy";
     }
 
     @GetMapping("/complements/oauth/callback")

@@ -19,9 +19,13 @@
                 <summary th:text="#{complements.favorites}">Favoritos</summary>
                 <p th:text="#{complements.favorites.detail}"></p>
             </details>
-            <details class="apps-discover">
+            <a th:if="${restockVisible == true}" href="/avise-me/painel" class="apps-row">
+                <span th:text="#{complements.restock}">Avise-me</span><small th:text="#{complements.open}">Abrir</small>
+            </a>
+            <details th:unless="${restockVisible == true}" class="apps-discover">
                 <summary th:text="#{complements.restock}">Avise-me</summary>
                 <p th:text="#{complements.restock.detail}"></p>
+                <a href="/avise-me" th:text="#{merchant.shell.discover}">Conhecer</a>
             </details>
         </nav>
     </details>

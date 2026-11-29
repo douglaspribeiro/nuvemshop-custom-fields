@@ -34,7 +34,7 @@
             <strong th:text="${#strings.isEmpty(store.storeName) ? #messages.msg('merchant.store.fallback') : store.storeName}">Minha loja</strong>
             <small th:unless="${standaloneComplements == true}" th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="#{plan.title(${planName})}">Plano FREE</small>
         </div>
-        <th:block th:if="${standaloneComplements != true and productComplementsVisible and (appsMenuVisible or complementsApp or active == 'apps-directory')}">
+        <th:block th:if="${standaloneComplements != true and (restockVisible == true or (productComplementsVisible and (appsMenuVisible or complementsApp or active == 'apps-directory')))}">
             <th:block th:replace="~{fragments/app-switcher :: switcher(${complementsApp ? 'complements' : 'nc'})}"></th:block>
         </th:block>
         <nav class="merchant-sidebar-nav" th:if="${complementsApp}" th:aria-label="#{merchant.shell.appnav}">

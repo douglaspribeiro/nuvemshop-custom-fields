@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title th:text="#{support.ticket.title} + ' - ' + (${supportInComplements} ? #{complements.title} : #{common.app.name})">Chamado</title>
+    <title th:text="#{support.ticket.title} + ' - ' + (${supportInRestock == true} ? 'Avise-me' : (${supportInComplements} ? #{complements.title} : #{common.app.name}))">Chamado</title>
     <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
     <th:block th:if="${newMerchantUi == true}">
         <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
@@ -20,7 +20,7 @@
             <p class="eyebrow" th:text="#{support.ticket.number(${ticket.id})}">Chamado</p>
             <h1 th:text="${ticket.subject}">Assunto</h1>
         </div>
-        <a class="button" th:href="${supportInComplements} ? @{/support/(app='complements')} : @{/support/}"
+        <a class="button" th:href="${supportAppParam != null} ? @{/support/(app=${supportAppParam})} : @{/support/}"
            th:text="#{support.ticket.back}">Voltar ao suporte</a>
     </section>
     <p class="notice" th:if="${message}" th:text="${message}">Mensagem</p>
@@ -42,7 +42,7 @@
         <h2 th:text="#{support.ticket.reply}">Responder</h2>
         <form class="form support-form" th:action="@{/support/tickets/{id}/messages(id=${ticket.id})}" method="post"
               th:attr="enctype=${newMerchantUi == true ? 'multipart/form-data' : null}">
-            <input th:if="${supportInComplements}" type="hidden" name="app" value="complements">
+            <input th:if="${supportAppParam != null}" type="hidden" name="app" th:value="${supportAppParam}">
             <textarea name="message" rows="6" maxlength="5000" required th:text="${supportDraft}"
                       th:aria-label="#{support.ticket.reply.message}" th:placeholder="#{support.ticket.reply.placeholder}"></textarea>
             <th:block th:if="${newMerchantUi == true}">

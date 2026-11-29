@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title th:text="#{support.title} + ' - ' + (${supportInComplements} ? #{complements.title} : #{common.app.name})">Suporte</title>
+    <title th:text="#{support.title} + ' - ' + (${supportInRestock == true} ? 'Avise-me' : (${supportInComplements} ? #{complements.title} : #{common.app.name}))">Suporte</title>
     <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
     <th:block th:if="${store != null and newMerchantUi == true}">
         <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
@@ -17,11 +17,11 @@
 <main class="shell" th:classappend="${store == null or newMerchantUi != true} ? ' public-page'">
     <section class="page-header">
         <div>
-            <p class="eyebrow" th:text="${supportInComplements} ? #{complements.title} : #{common.app.name}">Campos Personalizados</p>
+            <p class="eyebrow" th:text="${supportInRestock == true} ? 'Avise-me' : (${supportInComplements} ? #{complements.title} : #{common.app.name})">Campos Personalizados</p>
             <h1 th:text="#{support.heading}">Suporte</h1>
             <p class="muted" th:text="#{support.subtitle}">Envie duvidas, problemas ou sugestoes.</p>
         </div>
-        <a class="button" th:if="${store != null and newMerchantUi != true}" th:href="${supportInComplements} ? @{/admin/apps/complements} : @{/admin}" th:text="#{support.back.app}">Voltar ao aplicativo</a>
+        <a class="button" th:if="${store != null and newMerchantUi != true}" th:href="${supportInRestock == true} ? @{/avise-me/painel} : (${supportInComplements} ? @{/admin/apps/complements} : @{/admin})" th:text="#{support.back.app}">Voltar ao aplicativo</a>
     </section>
 
     <p class="muted" th:if="${!#strings.isEmpty(supportEmail)}"><span th:text="#{common.support}">Suporte</span>: <a th:href="${'mailto:' + supportEmail}" th:text="${supportEmail}">contato@wzhub.pro</a></p>
@@ -47,7 +47,7 @@
             <h2 th:text="#{support.new.title}">Nova mensagem</h2>
             <form class="form support-form" th:action="@{/support/tickets}" method="post"
                   th:attr="enctype=${newMerchantUi == true ? 'multipart/form-data' : null}">
-                <input th:if="${supportInComplements}" type="hidden" name="app" value="complements">
+                <input th:if="${supportAppParam != null}" type="hidden" name="app" th:value="${supportAppParam}">
                 <label>
                     <span th:text="#{support.new.subject}">Assunto</span>
                     <input type="text" name="subject" maxlength="160" required th:value="${supportSubject}"
@@ -70,8 +70,8 @@
             <div class="empty" th:if="${#lists.isEmpty(tickets)}" th:text="#{support.tickets.empty}">Nenhum chamado enviado.</div>
             <div class="ticket-list" th:if="${!#lists.isEmpty(tickets)}">
                 <a class="ticket-card" th:each="ticket : ${tickets}"
-                   th:href="${supportInComplements}
-                        ? @{/support/tickets/{id}(id=${ticket.id},app='complements')}
+                   th:href="${supportAppParam != null}
+                        ? @{/support/tickets/{id}(id=${ticket.id},app=${supportAppParam})}
                         : @{/support/tickets/{id}(id=${ticket.id})}">
                     <span>
                         <strong th:text="${ticket.subject}">Assunto</strong>

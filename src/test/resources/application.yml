@@ -60,3 +60,6 @@ winback:
 payments:
   finance:
     enabled: false
+
+restock:
+  jobs-enabled: false

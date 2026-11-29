@@ -76,6 +76,19 @@ class ComplementAdminTest {
         when(catalog.getCatalogProduct(any(), eq(20L))).thenReturn(product(20, 21, "Passante"));
     }
 
+    @Test void publicPagesExplainInstallationAndUseTheOwnApplicationLink() throws Exception {
+        mvc.perform(get("/complementos/")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Como instalar")))
+                .andExpect(content().string(containsString("instalação por esta página ainda não está disponível")));
+        when(installations.authorizationUrl()).thenReturn(java.util.Optional.of("https://www.nuvemshop.com.br/apps/123/authorize"));
+        mvc.perform(get("/complementos/")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("https://www.nuvemshop.com.br/apps/123/authorize")))
+                .andExpect(content().string(containsString("href=\"/complementos/privacidade/\"")));
+        mvc.perform(get("/complementos/privacidade/")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Política de Privacidade")))
+                .andExpect(content().string(containsString("Direitos e contato")));
+    }
+
     @Test void appSwitcherOnlyOpensComplementsForStoresWithAccess() throws Exception {
         optIntoPreview();
         when(features.allows(storeId, FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS)).thenReturn(false);
@@ -225,6 +238,23 @@ class ComplementAdminTest {
         mvc.perform(post(HOME + "/" + offer.id() + "/remove").session(session).param("csrf", csrf))
                 .andExpect(redirectedUrl(HOME));
         assertThat(offers.list(storeId)).isEmpty();
+    }
+
+    @Test void standaloneStorefrontUsesTheOwnInstallationAndYieldsToTheEnabledIntegration() throws Exception {
+        var store = stores.findByStoreId(storeId).orElseThrow();
+        offers.link(store, 10, 20, 21, "Passante", null, "pt");
+        var offer = offers.list(storeId).getFirst();
+        offers.update(storeId, UUID.fromString(offer.id()), offer.label(), null, true,
+                new ComplementOffers.Appearance(true, null, null, null, true, true));
+        when(installations.store(storeId)).thenReturn(java.util.Optional.of(store));
+
+        String standalone = "/public/complementos/stores/" + storeId + "/products/10";
+        mvc.perform(get(standalone)).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        store.setUninstalledAt(java.time.Instant.now());
+        stores.saveAndFlush(store);
+        mvc.perform(get(standalone)).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].variantId").value(21));
+        mvc.perform(get("/public/complementos/stores/" + (storeId + 1_000_000) + "/products/10"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
     }
 
     @Test void storefrontPublishesOnlyEligibleEnabledOffers() throws Exception {

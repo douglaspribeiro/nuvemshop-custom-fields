@@ -2,6 +2,7 @@ package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.entity.MerchantInterfacePreference.Choice;
 import br.com.nuvemcustomfields.complements.ComplementInstallations;
+import br.com.nuvemcustomfields.restock.RestockAccess;
 import br.com.nuvemcustomfields.entity.SupportApp;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.service.MerchantInterfaceService;
@@ -43,9 +44,12 @@ public class PublicPagesController {
     private final ComplementInstallations installations;
     private final FeatureAccessProperties features;
 
+    private final RestockAccess restock;
+
     public PublicPagesController(StoreRepository storeRepository, SupportService supportService, Messages messages,
                                  PlanLimitService planLimits, MerchantInterfaceService merchantInterface,
-                                 ComplementInstallations installations, FeatureAccessProperties features) {
+                                 ComplementInstallations installations, FeatureAccessProperties features, RestockAccess restock) {
+        this.restock = restock;
         this.storeRepository = storeRepository;
         this.supportService = supportService;
         this.messages = messages;
@@ -222,6 +226,9 @@ public class PublicPagesController {
     }
 
     private SupportApp supportApp(HttpSession session, Store store, String app) {
+        if (session.getAttribute(RestockAccess.SESSION) instanceof Long) return SupportApp.RESTOCK;
+        if (!ComplementInstallations.standalone(session) && "restock".equals(app) && store != null
+                && restock.store(store.getStoreId()).isPresent()) return SupportApp.RESTOCK;
         if (ComplementInstallations.standalone(session) || ("complements".equals(app)
                 && (store == null || features.allows(store.getStoreId(), FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS)))) {
             return SupportApp.COMPLEMENTS;
@@ -231,10 +238,13 @@ public class PublicPagesController {
 
     private void populateSupportModel(Model model, Store store, SupportApp app) {
         model.addAttribute("store", store);
+        model.addAttribute("supportInRestock", app == SupportApp.RESTOCK);
+        model.addAttribute("supportAppParam", app == SupportApp.CUSTOM_FIELDS ? null : app.name().toLowerCase(java.util.Locale.ROOT));
         model.addAttribute("supportInComplements", app == SupportApp.COMPLEMENTS);
     }
 
     private void preserveSupportApp(RedirectAttributes redirectAttributes, SupportApp app) {
+        if (app == SupportApp.RESTOCK) redirectAttributes.addAttribute("app", "restock");
         if (app == SupportApp.COMPLEMENTS) {
             redirectAttributes.addAttribute("app", "complements");
         }
@@ -247,6 +257,7 @@ public class PublicPagesController {
     }
 
     private Store currentStore(HttpSession session) {
+        if (session.getAttribute(RestockAccess.SESSION) instanceof Long id) return restock.standalone(id).orElse(null);
         if (session.getAttribute(ComplementInstallations.SESSION_KEY) instanceof Long storeId) {
             return installations.store(storeId).orElse(null);
         }

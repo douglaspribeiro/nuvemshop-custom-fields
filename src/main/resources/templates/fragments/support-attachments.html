@@ -11,8 +11,8 @@
     <li th:each="file : ${files}">
         <a th:href="${backoffice}
                 ? @{/backoffice/support/{ticketId}/attachments/{fileId}(ticketId=${ticketId},fileId=${file.id})}
-                : (${supportInComplements}
-                    ? @{/support/tickets/{ticketId}/attachments/{fileId}(ticketId=${ticketId},fileId=${file.id},app='complements')}
+                : (${supportAppParam != null}
+                    ? @{/support/tickets/{ticketId}/attachments/{fileId}(ticketId=${ticketId},fileId=${file.id},app=${supportAppParam})}
                     : @{/support/tickets/{ticketId}/attachments/{fileId}(ticketId=${ticketId},fileId=${file.id})})"
            th:text="${file.filename}" download>Arquivo</a>
     </li>

@@ -53,7 +53,7 @@ public class SupportEmailNotifier {
                     + "Chamado #" + event.ticketId() + ": " + event.subject() + "\n\n"
                     + event.message();
             String action = baseUrl + "/support/tickets/" + event.ticketId()
-                    + (event.app() == SupportApp.COMPLEMENTS ? "?app=complements" : "");
+                    + (event.app() == SupportApp.COMPLEMENTS ? "?app=complements" : event.app() == SupportApp.RESTOCK ? "?app=restock" : "");
             var rendered = design.render(subject, body, "Acompanhar chamado", action,
                     "Responda pelo chamado no aplicativo. Este e-mail é uma notificação automática.");
             var mail = sender.createMimeMessage();

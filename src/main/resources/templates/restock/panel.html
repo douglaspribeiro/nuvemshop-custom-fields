@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Demanda por variante · Avise-me</title><link rel="stylesheet" href="/avise-me/app.css"></head>
+<body><main><nav><a href="/support/?app=restock">Suporte</a> <a th:if="${shared}" href="/admin">Campos Personalizados</a></nav><h1>Demanda por variante</h1>
+<p role="status" th:unless="${emailConfigured}">O envio de e-mail ainda precisa ser configurado. O cadastro na vitrine ficará disponível após a configuração.</p>
+<p th:if="${rows.isEmpty()}">Quando alguém pedir um aviso para um item esgotado, a variante aparecerá aqui.</p>
+<table th:unless="${rows.isEmpty()}"><caption>Pedidos de aviso</caption><thead><tr><th>Produto e variante</th><th>Aguardando</th><th>Total</th></tr></thead><tbody><tr th:each="row : ${rows}">
+<td><a th:href="@{/avise-me/painel(variante=${row.variant_id})}" th:text="${row.label}"></a></td><td th:text="${row.demand}"></td><td th:text="${row.total}"></td></tr></tbody></table>
+<section th:if="${history != null}"><h2>Histórico da variante</h2><p>“Aceito pelo serviço” indica que o serviço de envio aceitou a mensagem.</p>
+<table><thead><tr><th>Cadastro</th><th>E-mail</th><th>Navegador</th></tr></thead><tbody><tr th:each="entry : ${history}"><td th:text="${entry.created_at}"></td><td th:text="#{${'restock.state.' + entry.email_state}}"></td><td th:text="#{${'restock.state.' + entry.push_state}}"></td></tr></tbody></table></section><section th:unless="${reports.isEmpty()}"><h2>Pedidos de dados do comprador</h2>
+<p th:each="item : ${reports}"><a th:href="@{/avise-me/painel(relatorio=${item.request_id})}" th:text="${item.email}"></a></p></section>
+<section th:if="${report != null}"><h2>Dados cadastrados no Avise-me</h2><p th:if="${report.isEmpty()}">Nenhum aviso cadastrado para este e-mail.</p>
+<table th:unless="${report.isEmpty()}"><thead><tr><th>Variante</th><th>Cadastro</th><th>E-mail</th><th>Navegador</th></tr></thead><tbody>
+<tr th:each="item : ${report}"><td th:text="${item.label}"></td><td th:text="${item.created_at}"></td><td th:text="#{${'restock.state.' + item.email_state}}"></td><td th:text="#{${'restock.state.' + item.push_state}}"></td></tr></tbody></table></section></main></body></html>
