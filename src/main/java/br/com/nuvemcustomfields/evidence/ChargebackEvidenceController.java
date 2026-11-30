@@ -81,7 +81,9 @@ public class ChargebackEvidenceController {
                         messages.get("chargeback.scope"),
                         labels(ChargebackEvidence.Source.values(), "source"),
                         labels(ChargebackEvidence.DateBasis.values(), "basis"),
-                        labels(result.gaps().toArray(ChargebackEvidence.Gap[]::new), "gap")));
+                        labels(result.gaps().toArray(ChargebackEvidence.Gap[]::new), "gap"),
+                        new TriageLabels(messages.get("chargeback.triage.title"), messages.get("chargeback.triage.guidance"),
+                                labels(ChargebackEvidence.Movement.values(), "triage.movement"))));
     }
 
     @ExceptionHandler(InvalidFilter.class)
@@ -126,8 +128,9 @@ public class ChargebackEvidenceController {
     }
 
     record Label(String code, String description) {}
+    record TriageLabels(String title, String guidance, List<Label> movements) {}
     record Export(long storeId, PaymentProviderType provider, PaymentEnvironment environment, String chargeReferenceSha256,
                   LocalDate from, LocalDate to, String timeZone,
                   ChargebackEvidenceService.Result evidence, String scope, List<Label> sources,
-                  List<Label> dateBases, List<Label> gaps) {}
+                  List<Label> dateBases, List<Label> gaps, TriageLabels triage) {}
 }
