@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.dto;
 
 import br.com.nuvemcustomfields.entity.FieldType;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import br.com.nuvemcustomfields.entity.PersonalizationField;
 
 import java.util.List;
@@ -28,12 +29,13 @@ public record FieldResponse(
         String temporalMin,
         String temporalMax,
         String temporalDays,
-        String temporalZone
+        String temporalZone,
+        @JsonInclude(JsonInclude.Include.NON_NULL) VisibilityCondition visibilityCondition
 ) {
     public FieldResponse(String label, FieldType type, boolean required, Integer maxLength, String placeholder,
             String pattern, String property, List<String> options, List<ImageOptionResponse> images, boolean zoom, Integer columns,
             Long id, int maxFiles, long maxFileBytes) {
-        this(label,type,required,maxLength,placeholder,pattern,property,options,images,zoom,columns,id,maxFiles,maxFileBytes,List.of(),true,null,null,1,null,null,null,null);
+        this(label,type,required,maxLength,placeholder,pattern,property,options,images,zoom,columns,id,maxFiles,maxFileBytes,List.of(),true,null,null,1,null,null,null,null,null);
     }
     public FieldResponse(String label, FieldType type, boolean required, Integer maxLength, String placeholder,
             String pattern, String property, List<String> options, List<ImageOptionResponse> images, boolean zoom, Integer columns) {
@@ -73,13 +75,17 @@ public record FieldResponse(
                 field.getTemporalMin(),
                 field.getTemporalMax(),
                 field.getTemporalDays(),
-                field.getTemporalZone()
+                field.getTemporalZone(),
+                field.getConditionSourceId() == null ? null
+                        : new VisibilityCondition(field.getConditionSourceId(), field.getConditionOption())
         );
     }
 
     public record ImageOptionResponse(String label, String thumbnailUrl, String imageUrl) {}
 
-    private static String propertyName(String label) {
+    public record VisibilityCondition(Long sourceId, String option) {}
+
+    public static String propertyName(String label) {
         return label.replace('[', '(').replace(']', ')').strip();
     }
 }

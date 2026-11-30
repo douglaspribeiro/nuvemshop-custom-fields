@@ -228,6 +228,45 @@ describe("SDK storefront without a legacy script", () => {
         expect(send.mock.calls.find(c => c[0] === "cart:add")![1]().cart.items[0]).toMatchObject({variant_id: 102, properties: {Nome: "Ana"}});
     });
 
+    it("drops hidden conditional text and adds a new line without changing the old personalization", async () => {
+        const fields = [
+            {id: 10, label: "Personalizar", propertyName: "Personalizar", fieldType: "SELECT", required: true, options: ["Sí", "sí", "No"]},
+            {id: 11, label: "Nome", propertyName: "Nome", fieldType: "TEXT", required: true, options: [],
+                visibilityCondition: {sourceId: 10, option: "Sí"}},
+        ];
+        vi.mocked(fetch).mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true, variantRestricted: true, variantIds: [101], fields,
+        })} as Response);
+        await boot();
+        function named(node: Node, name: string): Node | undefined {
+            if (node.name === name) return node;
+            for (const child of node.children ?? []) {
+                const match = named(child, name);
+                if (match) return match;
+            }
+        }
+        const select = (value: string) => named(currentTree(), "Personalizar")!.onChange!({value});
+        const text = () => named(currentTree(), "Nome");
+        select("sí");
+        expect(text()).toBeUndefined();
+        select("Sí");
+        add();
+        expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
+        const oldEditor = text()!;
+        oldEditor.onChange!({value: "Ana"});
+        select("No");
+        expect(text()).toBeUndefined();
+        state.cart.items = [{product_id: 341531127, variant_id: 101, properties: {Personalizar: "Sí", Nome: "Bia"}}] as unknown as typeof state.cart.items;
+        send.mockClear();
+        add();
+        expect(send.mock.calls.find(([event]) => event === "cart:add")![1]().cart.items[0])
+            .toMatchObject({variant_id: 101, properties: {Personalizar: "No"}});
+        expect(state.cart.items[0].properties).toEqual({Personalizar: "Sí", Nome: "Bia"});
+        select("Sí");
+        oldEditor.onChange!({value: "Stale"});
+        expect(text()!.value).toBe("");
+    });
+
     it("sends different personalization without modifying an existing cart line", async () => {
         await boot();
         state.cart.items = [{product_id:341531127,variant_id:101,properties:{Nome:"Ana"}}] as unknown as typeof state.cart.items;

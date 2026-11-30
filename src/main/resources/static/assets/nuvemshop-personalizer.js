@@ -125,7 +125,7 @@
             const form = control.closest("form") || card.querySelector("form.js-product-form, form[action*='/comprar'], form");
             if (form && prepared.has(form) && form.querySelector(".ncf-personalization")) return;
             const url = productUrl(card);
-            if (!url || !/^\d+$/.test(card.dataset.productId || "")) return;
+            if (!/^\d+$/.test(card.dataset.productId || "")) return;
             event.preventDefault();
             event.stopImmediatePropagation();
             if (control.dataset.ncfQuickBuyPending === "true") return;
@@ -134,10 +134,11 @@
             void policy(card.dataset.productId).then(config => {
                 if (!card.isConnected) return;
                 delete control.dataset.ncfQuickBuyPending;
-                if (!config || (config.enabled && config.fields.length > 0 && !form)) {
+                if (!config || (config.enabled && (config.fields.some(field => field.visibilityCondition)
+                        || config.fields.length > 0 && !form))) {
                     // Themes without a local quick-buy form retain the safe product-page fallback.
                     track("quick_buy_redirect", { storeId: storeId, productId: card.dataset.productId });
-                    window.location.assign(url);
+                    if (url) window.location.assign(url);
                     return;
                 }
                 if (config.enabled && config.fields.length > 0) {
@@ -771,8 +772,44 @@
         applyProductTextColor(container, style);
 
         const locale = config?.locale || style?.locale || document.documentElement.lang || "";
+        const controls = new Map();
         function populate() {
-            container.replaceChildren(...fields.map(field => renderField(field, locale, !config?.variantRestricted)));
+            const widgets = fields.map(field => {
+                const widget = renderField(field, locale, !config?.variantRestricted);
+                if (field.fieldType === "SELECT" || field.visibilityCondition) controls.set(field, widget);
+                return widget;
+            });
+            container.replaceChildren(...widgets);
+            syncConditions();
+        }
+
+        function syncConditions() {
+            return fields.filter(field => {
+                const condition = field.visibilityCondition;
+                if (!condition) return true;
+                const source = fields.find(candidate => candidate.id === condition.sourceId
+                    && candidate.fieldType === "SELECT" && !candidate.visibilityCondition);
+                const sourceInput = controls.get(source)?.querySelector("select");
+                const widget = controls.get(field);
+                const input = widget?.querySelector("input");
+                const visible = field.fieldType === "TEXT" && source?.options?.includes(condition.option)
+                    && sourceInput?.value === condition.option;
+                if (input) {
+                    widget.hidden = !visible;
+                    widget.style.display = visible ? "" : "none";
+                    input.disabled = !visible;
+                    if (!visible) {
+                        input.value = "";
+                        input.setCustomValidity("");
+                    }
+                }
+                return visible;
+            });
+        }
+
+        if (fields.some(field => field.visibilityCondition)) {
+            targetForm.ncfSyncFieldConditions = syncConditions;
+            container.addEventListener("change", syncConditions);
         }
 
         insertBeforePurchase(targetForm, container);
@@ -792,6 +829,7 @@
                 container.querySelectorAll(".ncf-field").forEach(widget =>
                     widget.dispatchEvent(new Event("ncf-upload-consumed")));
                 container.replaceChildren();
+                controls.clear();
                 container.hidden = !allowed;
                 previous = allowed;
                 if (allowed) populate();
@@ -935,7 +973,7 @@
         let checkingUploads=false,uploadsApproved=false;
         function legacyCartConflict(form, activeFields) {
             const variantCfg = form.ncfVariantConfig;
-            if (!variantCfg?.variantRestricted) return false;
+            if (!variantCfg?.variantRestricted || fields.some(field => field.visibilityCondition)) return false;
             const variant = Number(formVariantId(form));
             const prodId = Number(findProductId(form) || findGlobalProductId());
             if (!Number.isSafeInteger(variant) || variant <= 0 || !Number.isSafeInteger(prodId) || prodId <= 0) return false;
@@ -968,7 +1006,8 @@
         }
 
         const validateFields = (event) => {
-            const currentFields = targetForm.ncfSyncVariant?.() === false ? [] : fields;
+            const currentFields = targetForm.ncfSyncVariant?.() === false ? []
+                : (targetForm.ncfSyncFieldConditions?.() ?? fields);
             const staleConflict = targetForm.querySelector(".ncf-cart-conflict");
             if (staleConflict) staleConflict.remove();
             for (const field of currentFields) {

@@ -10,6 +10,7 @@ import { langOf } from "../shared/i18n";
 import { normalizedColor } from "../shared/properties";
 import { configureTemporalInput, isTemporal, temporalRestrictionsHint } from "./temporal-fields";
 import { type ValueMap, keyOf, toCartProperties, validate } from "./values";
+import { hasFieldConditions, visibleFields } from "./field-visibility";
 
 type Listener = (state: NubeSDKState) => void;
 /** Interface do barramento na página; diferente do NubeSDK recebido pelo Worker. */
@@ -44,8 +45,27 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 	let disposed = false;
     let verifyingUploads=false;
 	const controls = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
+    const conditionalLabels = new Map<string, HTMLElement>();
     const checkboxGroups = new Map<string, HTMLInputElement[]>();
     const quantityGroups = new Map<string, ReturnType<typeof quantityOptionsControl>>();
+    function syncFieldVisibility() {
+        if (!config || conditionalLabels.size === 0) return config?.fields ?? [];
+        const active = visibleFields(config.fields, readValues());
+        const activeKeys = new Set(active.map(keyOf));
+        for (const [key, label] of conditionalLabels) {
+            const input = controls.get(key)!;
+            const visible = activeKeys.has(key);
+            label.hidden = !visible;
+            label.style.display = visible ? "flex" : "none";
+            input.disabled = !visible;
+            if (!visible) {
+                input.value = "";
+                input.setCustomValidity("");
+            }
+        }
+        return active;
+    }
+
     function readValues(): ValueMap {
         return Object.fromEntries([...controls].map(([key, input]) => {
             const group = checkboxGroups.get(key);
@@ -92,6 +112,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		container = null;
 		scope = null;
 		controls.clear();
+        conditionalLabels.clear();
         checkboxGroups.clear();
         quantityGroups.clear();
 		config = null;
@@ -105,7 +126,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
         if (wasAllowed !== allowed) {
             draftGeneration++;
             for (const element of container?.querySelectorAll(".ncf-field") ?? []) element.dispatchEvent(new Event("ncf-upload-consumed"));
-            container?.remove(); container = null; controls.clear(); checkboxGroups.clear(); quantityGroups.clear();
+            container?.remove(); container = null; controls.clear(); conditionalLabels.clear(); checkboxGroups.clear(); quantityGroups.clear();
             if (!allowed) scope?.removeAttribute("data-ncf-patagonia");
         }
         render();
@@ -151,6 +172,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		// O slot pertence ao React/SDK. Nosso nó fica adjacente, para clearSlot não apagá-lo.
 		const previous = readValues();
 		controls.clear();
+        conditionalLabels.clear();
         checkboxGroups.clear();
         quantityGroups.clear();
 		container = document.createElement("div");
@@ -256,8 +278,11 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
                     label.append(hint);
                 }
             }
+            if (field.visibilityCondition) conditionalLabels.set(key, label);
 			container!.append(label);
 		});
+        container.addEventListener("change", syncFieldVisibility);
+        syncFieldVisibility();
 		const feedback = document.createElement("p");
 		feedback.setAttribute("role", "status");
 		feedback.setAttribute("aria-live", "polite");
@@ -320,15 +345,22 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 			}
 			return;
 		}
-		if (scope !== root || !container?.isConnected) return;
+        if (scope !== root || !container?.isConnected) {
+            if (hasFieldConditions(config.fields)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+            return;
+        }
 		// Capture no document precede o onClick React. Nunca dispara o add nativo junto do personalizado.
 		event.preventDefault();
 		event.stopImmediatePropagation();
 		if (pending || verifyingUploads) return;
         const checkedVariant = variantId, checkedDraft = draftGeneration;
+        const fields = syncFieldVisibility();
         const values = readValues();
 		for (const input of controls.values()) input.setCustomValidity("");
-		const errors = validate(config.fields, values, config.locale);
+		const errors = validate(fields, values, config.locale);
 		for (const error of errors) controls.get(error.propertyName)?.setCustomValidity(error.message);
 		if (errors.length) {
 			const input = controls.get(errors[0].propertyName);
@@ -344,7 +376,8 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
                 await Promise.all(config.fields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>client.ensure(String(values[keyOf(field)] || ""))));
             } catch(error) {status(error instanceof Error?error.message:"Reenvie o arquivo para continuar.");return;}
             finally{verifyingUploads=false;}
-            if(productId!==checkedProduct || disposed || variantId!==checkedVariant || draftGeneration!==checkedDraft)return;
+            if(productId!==checkedProduct || disposed || variantId!==checkedVariant || draftGeneration!==checkedDraft
+                    || (hasFieldConditions(config.fields) && JSON.stringify(readValues()) !== JSON.stringify(values))) return;
         }
         if ((variantFromControls(state) ?? variantId) !== checkedVariant) return;
 		if (!variantId || !page.data.product.variants?.some((variant) => variant.id === variantId)) {
@@ -353,8 +386,8 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		const quantityInput = root.querySelector<HTMLInputElement>('input[name="quantity"]');
 		const quantity = quantityInput ? Number(quantityInput.value) : 1;
 		if (!Number.isSafeInteger(quantity) || quantity < 1) { status(strings().quantity); return; }
-		const item = { product_id: productId, variant_id: variantId, quantity, properties: toCartProperties(config.fields, values) };
-        if (config.variantRestricted && conflictsWithCart(state, productId, variantId, item.properties)) {
+		const item = { product_id: productId, variant_id: variantId, quantity, properties: toCartProperties(fields, values) };
+        if (config.variantRestricted && !hasFieldConditions(config.fields) && conflictsWithCart(state, productId, variantId, item.properties)) {
             status(strings().conflict);
             return;
         }

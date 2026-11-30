@@ -233,3 +233,18 @@ it("shows conflict message on quick-buy simple variant when cart already has con
     const notice = render.mock.calls.find(([slot]) => slot === "before_main_content")?.[1];
     expect(JSON.stringify(notice)).toContain("já está no carrinho com outros dados");
 });
+
+it("redirects a conditional product before quick buy can add any variant", async () => {
+    fetchPolicy.mockResolvedValue({ok: true, json: async () => ({
+        ...configured, variantRestricted: true, variantIds: [999], fields: [
+            {...configured.fields[0], id: 100},
+            {id: 101, label: "Nombre", propertyName: "Nombre", fieldType: "TEXT", options: [],
+                visibilityCondition: {sourceId: 100, option: "Molido"}},
+        ],
+    })});
+    expect(quick.intercept(add())).toBe(true);
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("/produtos/cafe/"));
+    expect(answer().proceed).toBe(false);
+    expect(tree()).toBeUndefined();
+    expect(additions()).toHaveLength(0);
+});

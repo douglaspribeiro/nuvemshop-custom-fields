@@ -15,6 +15,18 @@ public class FieldForm {
     @NotBlank
     private String label;
 
+    private Long conditionSourceId;
+    private String conditionOption;
+    private boolean conditionEdited;
+
+    public Long getConditionSourceId() { return conditionSourceId; }
+    public void setConditionSourceId(Long value) { conditionSourceId = value; }
+    public String getConditionOption() { return conditionOption; }
+    public void setConditionOption(String value) { conditionOption = value; }
+
+    public boolean isConditionEdited() { return conditionEdited; }
+    public void setConditionEdited(boolean value) { conditionEdited = value; }
+
     private String temporalMin;
     private String temporalMax;
     private String temporalDays;

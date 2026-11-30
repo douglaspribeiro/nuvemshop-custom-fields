@@ -15,7 +15,8 @@ import { createCartImageRenderer } from "./cart-images";
 import { PersonalizationFields, SDK_MARKER_ID } from "./PersonalizationFields";
 import { buyerUploadField, resetBuyerUploadFields } from "./BuyerUploadField";
 import { createBuyerUploads } from "./buyer-uploads";
-import { type FieldError, type ValueMap, hasAnyValue, toCartProperties, validate } from "./values";
+import { type FieldError, type ValueMap, hasAnyValue, keyOf, toCartProperties, validate } from "./values";
+import { clearHiddenAnswers, hasFieldConditions, visibleFields } from "./field-visibility";
 import { installQuickBuy } from "./quick-buy";
 import { createCartAdder } from "./cart-add";
 import { createComplements, fetchComplements } from "./complements";
@@ -49,6 +50,7 @@ let cartAdder: ReturnType<typeof createCartAdder>;
 let complements: ReturnType<typeof createComplements>;
 let reportedNativeGate = false;
 let draftGeneration = 0;
+let conditionRevision = 0;
 let productGeneration = 0;
 let directPending = false;
 let directQuantity = 1;
@@ -227,8 +229,11 @@ function render(nube: NubeSDK) {
     const renderGeneration = draftGeneration;
     const allowed = personalizationAllowed(config, selectedVariantId(nube));
     if (!allowed && !isPatagonia(nube) && !extraFields && !directMessage) { nube.clearSlot(SLOT); return; }
+    const activeFields = allowed ? visibleFields(config.fields, values) : [];
+    const revision = conditionRevision;
+    clearHiddenAnswers(config.fields, activeFields, values);
     const fields = config.enabled && allowed ? <PersonalizationFields
-			fields={config.fields}
+			fields={activeFields}
 			errors={errors}
 			color={textColor}
             values={values}
@@ -239,8 +244,23 @@ function render(nube: NubeSDK) {
             }, () => render(nube), !config.variantRestricted)}
 			onValueChange={(key, value, refresh = true) => {
                 if (productId !== renderProduct || draftGeneration !== renderGeneration) return;
-				values[key] = value;
-                errors = errors.filter(error => error.propertyName !== key);
+                if (hasFieldConditions(config.fields)) {
+                    const field = activeFields.find(candidate => keyOf(candidate) === key);
+                    if (!field || (field.visibilityCondition && revision !== conditionRevision)) return;
+                    values[key] = value;
+                    const next = visibleFields(config.fields, values);
+                    clearHiddenAnswers(config.fields, next, values);
+                    const nextKeys = new Set(next.map(keyOf));
+                    errors = errors.filter(error => error.propertyName !== key && nextKeys.has(error.propertyName));
+                    if (next.length !== activeFields.length || next.some((item, index) => item !== activeFields[index])) {
+                        conditionRevision++;
+                        render(nube);
+                        return;
+                    }
+                } else {
+                    values[key] = value;
+                    errors = errors.filter(error => error.propertyName !== key);
+                }
                 if (refresh) render(nube);
 			}}
         /> : config.paused ? <Text>{messages(config.locale).personalizationPaused}</Text> : <Column gap={0} />;
@@ -348,6 +368,10 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
         respond(nube, requestId, false, "complements_cart_review");
         return;
     }
+    if (inFlightProduct != null) {
+        respond(nube, requestId, false, "personalization_fields_loading");
+        return;
+    }
     if (!direct && !config.enabled && !complements.hasSelection()) {
         respond(nube, requestId, true);
         return;
@@ -358,7 +382,9 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
         ? null : requestedVariant;
     if (config.variantRestricted && !direct && variantId !== eligibleVariant) setVariant(nube, eligibleVariant);
     const allowed = personalizationAllowed(config, eligibleVariant);
-    const activeFields = allowed ? config.fields : [];
+    const conditional = hasFieldConditions(config.fields);
+    const activeFields = allowed ? visibleFields(config.fields, values) : [];
+    clearHiddenAnswers(config.fields, activeFields, values);
     const found = validate(activeFields, values, config.locale);
 	if (found.length > 0) {
 		errors = found;
@@ -368,7 +394,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 	}
 
 	const properties = toCartProperties(activeFields, values);
-    if (config.variantRestricted && config.fields.length && conflictsWithCart(state, productId, requestedVariant ?? variantId, properties)) {
+    if (!conditional && config.variantRestricted && config.fields.length && conflictsWithCart(state, productId, requestedVariant ?? variantId, properties)) {
         const conflictMessage = config.locale.startsWith("es")
             ? "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar."
             : "Esta variante já está no carrinho com outros dados. Revise o carrinho antes de continuar.";
@@ -398,7 +424,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
         return;
     }
 
-	if (!direct && !hasAnyValue(properties) && !complements.hasSelection()) {
+	if (!direct && !conditional && !hasAnyValue(properties) && !complements.hasSelection()) {
 		respond(nube, requestId, true);
 		return;
 	}

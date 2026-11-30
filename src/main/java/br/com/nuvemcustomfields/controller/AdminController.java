@@ -756,7 +756,13 @@ public class AdminController {
     ) {
         Store store = adminStoreService.requireCurrentStore(session);
         LOGGER.info("admin.fields.delete store_id={} product_id={} field_id={}", store.getStoreId(), productId, fieldId);
-        personalizationAdminService.deleteField(store.getStoreId(), productId, fieldId);
+        try {
+            personalizationAdminService.deleteField(store.getStoreId(), productId, fieldId);
+        } catch (IllegalArgumentException error) {
+            if (!"field.conditions.invalid".equals(error.getMessage())) throw error;
+            redirectAttributes.addFlashAttribute("error", messages.get(error.getMessage()));
+            return "redirect:/admin/products/{productId}/fields";
+        }
         redirectAttributes.addFlashAttribute("message", messages.get("flash.field.deleted"));
         return "redirect:/admin/products/{productId}/fields";
     }
@@ -777,6 +783,9 @@ public class AdminController {
     }
 
     private String imageConfigurationError(IllegalArgumentException error) {
+        if ("field.conditions.invalid".equals(error.getMessage()) || "field.conditions.unavailable".equals(error.getMessage())) {
+            return messages.get(error.getMessage());
+        }
         if ("temporal.configuration.invalid".equals(error.getMessage()) || "color.options.invalid".equals(error.getMessage()) || "checkbox.selections.invalid".equals(error.getMessage())
                 || "quantity.plan.unavailable".equals(error.getMessage()) || "quantity.limits.invalid".equals(error.getMessage()) || "quantity.columns.invalid".equals(error.getMessage())) return messages.get(error.getMessage());
         if (error instanceof ImagePlanLimitException limit) return messages.get(limit.getMessage(), limit.arguments());
@@ -813,6 +822,7 @@ public class AdminController {
         );
         model.addAttribute("store", store);
         model.addAttribute("rule", rule);
+        model.addAttribute("fieldConditionsAvailable", personalizationAdminService.fieldConditionsAvailable(store.getStoreId()));
         try {
             var variants = apiClient.listProductVariants(store, productId);
             model.addAttribute("productVariants", variants);

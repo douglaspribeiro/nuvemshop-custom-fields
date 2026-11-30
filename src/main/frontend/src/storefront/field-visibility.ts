@@ -1,0 +1,26 @@
+import type { PersonalizationField } from "../shared/config";
+import { keyOf, type ValueMap } from "./values";
+
+export function hasFieldConditions(fields: PersonalizationField[]): boolean {
+    return fields.some(field => field.visibilityCondition != null);
+}
+
+export function visibleFields(fields: PersonalizationField[], values: ValueMap): PersonalizationField[] {
+    if (!hasFieldConditions(fields)) return fields;
+    const sources = new Map(fields.filter(field => field.fieldType === "SELECT" && !field.visibilityCondition)
+        .map(field => [field.id, field]));
+    return fields.filter(field => {
+        const condition = field.visibilityCondition;
+        if (!condition) return true;
+        const source = sources.get(condition.sourceId);
+        return field.fieldType === "TEXT" && source != null && source.options.includes(condition.option)
+            && values[keyOf(source)] === condition.option;
+    });
+}
+
+export function clearHiddenAnswers(fields: PersonalizationField[], active: PersonalizationField[], values: ValueMap) {
+    const activeSet = new Set(active);
+    for (const field of fields) {
+        if (field.visibilityCondition && !activeSet.has(field)) delete values[keyOf(field)];
+    }
+}

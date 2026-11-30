@@ -53,5 +53,34 @@
     <p class="field-help" th:text="#{editor.preview.help}"></p>
     <div class="field-preview-control"></div>
 </section>
+<section th:fragment="conditions(draft, targetId)" class="field-visibility-condition" hidden>
+    <input type="hidden" name="conditionEdited" value="true" disabled>
+    <label>
+        <span th:text="#{field.conditions.source}"></span>
+        <select name="conditionSourceId" disabled>
+            <option value="" th:text="#{field.conditions.always}"></option>
+            <th:block th:each="source : ${rule.fields}">
+                <option th:if="${source.fieldType.name() == 'SELECT' and source.id != targetId}"
+                        th:value="${source.id}" th:text="${source.label}"
+                        th:selected="${source.id == draft.conditionSourceId}"></option>
+            </th:block>
+        </select>
+    </label>
+    <label>
+        <span th:text="#{field.conditions.option}"></span>
+        <select name="conditionOption" disabled>
+            <option value="" th:text="#{field.conditions.choose}"></option>
+            <th:block th:each="source : ${rule.fields}">
+                <th:block th:if="${source.fieldType.name() == 'SELECT' and source.id != targetId}">
+                    <option th:each="choice : ${source.options()}" th:attr="data-source-id=${source.id}"
+                            th:value="${choice}" th:text="${choice}" hidden disabled
+                            th:selected="${source.id == draft.conditionSourceId and choice == draft.conditionOption}"></option>
+                </th:block>
+            </th:block>
+        </select>
+    </label>
+    <small role="status" class="field-help" data-condition-preview
+           th:attr="data-match=#{field.conditions.preview.match},data-other=#{field.conditions.preview.other}"></small>
+</section>
 </body>
 </html>
