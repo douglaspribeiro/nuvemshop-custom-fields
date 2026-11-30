@@ -36,21 +36,84 @@
         </div>
     </section>
 
+    <section class="panel merchant-upgrade production-upgrade-card" th:if="${!isUltraProduction}">
+        <div>
+            <span class="eyebrow" th:text="#{production.upgrade.eyebrow}">Exclusivo plano Ultra</span>
+            <h2 th:text="#{production.upgrade.title}">Organize a produção sem limite de 50 pedidos</h2>
+            <p th:text="#{production.upgrade.detail}">No plano Ultra você controla o status de produção por pedido, filtra por período e exporta em CSV, Excel, PDF e ZIP.</p>
+        </div>
+        <a class="button primary" th:href="@{/admin/billing}" th:text="#{production.upgrade.cta}">Conhecer plano Ultra</a>
+    </section>
+
     <section class="panel">
         <div class="panel-title">
             <h2 th:text="#{admin.dashboard.orders.title}">Pedidos com personalizacao</h2>
-            <a class="button small" th:if="${summary.ordersAvailable and !#lists.isEmpty(summary.personalizedOrders)}" th:href="@{/admin/dashboard/export.csv}" th:text="#{admin.dashboard.export}">Exportar CSV</a>
-            <span class="muted" th:text="#{admin.dashboard.orders.subtitle}">Ultimos 50 pedidos</span>
+            <a class="button small" th:if="${!isUltraProduction and summary.ordersAvailable and !#lists.isEmpty(summary.personalizedOrders)}"
+               th:href="@{/admin/dashboard/export.csv}" th:text="#{admin.dashboard.export}">Exportar CSV</a>
+            <span class="muted" th:text="${isUltraProduction} ? #{production.orders.subtitle} : #{admin.dashboard.orders.subtitle}">Ultimos 50 pedidos</span>
         </div>
-        <p class="field-help" th:if="${summary.ordersAvailable and !#lists.isEmpty(summary.personalizedOrders)}" th:text="#{admin.dashboard.export.help}"></p>
+
+        <form class="production-filters" method="get" th:action="@{/admin/dashboard}" th:if="${isUltraProduction}">
+            <label>
+                <span th:text="#{production.filter.from}">De</span>
+                <input type="date" name="from" th:value="${productionFrom}" th:attr="max=${productionToday}">
+            </label>
+            <label>
+                <span th:text="#{production.filter.to}">Até</span>
+                <input type="date" name="to" th:value="${productionTo}" th:attr="max=${productionToday}">
+            </label>
+            <label>
+                <span th:text="#{production.filter.status}">Status de produção</span>
+                <select name="status">
+                    <option value="" th:selected="${#strings.isEmpty(productionStatus)}" th:text="#{production.filter.status.all}">Todos os status</option>
+                    <option th:each="state : ${productionStates}"
+                            th:value="${state.name()}"
+                            th:selected="${productionStatus == state.name()}"
+                            th:text="${#messages.msg(state.messageKey())}">Pendente</option>
+                </select>
+            </label>
+            <div class="production-filter-actions">
+                <button class="button primary small" type="submit" th:text="#{production.filter.apply}">Filtrar</button>
+                <a class="button small" th:href="@{/admin/dashboard}" th:text="#{production.filter.reset}">Últimos 30 dias</a>
+            </div>
+        </form>
+        <p class="field-help" th:if="${isUltraProduction}" th:text="#{production.filter.help}"></p>
+
+        <div class="production-export-bar" th:if="${isUltraProduction and summary.ordersAvailable and !#lists.isEmpty(productionOrders)}">
+            <a class="button small"
+               th:href="@{/admin/dashboard/export.csv(from=${productionFrom},to=${productionTo},status=${#strings.isEmpty(productionStatus) ? null : productionStatus})}"
+               th:text="#{production.export.csv}">Exportar CSV</a>
+            <a class="button small"
+               th:href="@{/admin/dashboard/export.xlsx(from=${productionFrom},to=${productionTo},status=${#strings.isEmpty(productionStatus) ? null : productionStatus})}"
+               th:text="#{production.export.xlsx}">Exportar Excel (XLSX)</a>
+            <a class="button small"
+               th:href="@{/admin/dashboard/export.pdf(from=${productionFrom},to=${productionTo},status=${#strings.isEmpty(productionStatus) ? null : productionStatus})}"
+               th:text="#{production.export.pdf}">Folha de produção (PDF)</a>
+            <a class="button primary small" id="production-zip-btn"
+               th:if="${productionHasFiles}"
+               th:href="@{/admin/dashboard/export-files.zip(from=${productionFrom},to=${productionTo},status=${#strings.isEmpty(productionStatus) ? null : productionStatus})}"
+               th:attr="data-base-href=@{/admin/dashboard/export-files.zip(from=${productionFrom},to=${productionTo},status=${#strings.isEmpty(productionStatus) ? null : productionStatus})},data-all-label=#{production.export.zip},data-selected-label=#{production.export.zipSelected}"
+               th:text="#{production.export.zip}">Baixar arquivos (.zip)</a>
+        </div>
+        <p class="field-help" th:if="${isUltraProduction and summary.ordersAvailable and !#lists.isEmpty(productionOrders)}" th:text="#{production.export.help}"></p>
+        <p class="field-help" th:if="${!isUltraProduction and summary.ordersAvailable and !#lists.isEmpty(summary.personalizedOrders)}" th:text="#{admin.dashboard.export.help}"></p>
+
+        <p class="notice success" role="status" th:if="${productionMessage != null}" th:text="${productionMessage}"></p>
+        <p class="notice error" role="alert" th:if="${productionError != null}" th:text="${productionError}"></p>
         <p class="notice error" th:if="${!summary.ordersAvailable}" th:text="${summary.ordersUnavailableReason == 'load_failed' ? #messages.msg('admin.dashboard.orders.load_failed') : #messages.msg('admin.dashboard.orders.unavailable')}">
             Reinstale o app para liberar a leitura de pedidos.
         </p>
-        <div class="empty" th:if="${summary.ordersAvailable and #lists.isEmpty(summary.personalizedOrders)}"
+
+        <div class="empty" th:if="${!isUltraProduction and summary.ordersAvailable and #lists.isEmpty(summary.personalizedOrders)}"
              th:text="#{admin.dashboard.orders.empty}">
             Nenhum pedido recente com propriedades de personalizacao.
         </div>
-        <div class="merchant-order-list" th:if="${summary.ordersAvailable and !#lists.isEmpty(summary.personalizedOrders)}">
+        <div class="empty" th:if="${isUltraProduction and productionError == null and summary.ordersAvailable and #lists.isEmpty(productionOrders)}"
+             th:text="#{production.orders.empty}">
+            Nenhum pedido personalizado encontrado.
+        </div>
+
+        <div class="merchant-order-list" th:if="${!isUltraProduction and summary.ordersAvailable and !#lists.isEmpty(summary.personalizedOrders)}">
             <article class="merchant-order" th:each="order : ${summary.personalizedOrders}">
                 <div><strong th:text="#{merchant.orders.order(${order.number})}">Pedido #123</strong><small th:attr="data-local-time=${order.createdAt}" th:text="${order.createdAt}">2026-06-02</small></div>
                 <ul class="merchant-order-items">
@@ -78,8 +141,132 @@
                 </ul>
             </article>
         </div>
+
+        <div class="merchant-order-list" th:if="${isUltraProduction and summary.ordersAvailable and !#lists.isEmpty(productionOrders)}"
+             th:attr="data-status-error=#{production.status.saveError}">
+            <article class="merchant-order production-order" th:each="entry : ${productionOrders}" th:with="order=${entry.details}">
+                <div class="production-order-meta" th:attr="data-updated-label=#{production.status.updatedAt}">
+                    <label class="production-order-select" th:if="${productionHasFiles}">
+                        <input type="checkbox" class="production-order-checkbox" th:value="${order.id}" th:aria-label="#{production.export.selectOrder}">
+                        <strong th:text="#{merchant.orders.order(${order.number})}">Pedido #123</strong>
+                    </label>
+                    <strong th:if="${!productionHasFiles}" th:text="#{merchant.orders.order(${order.number})}">Pedido #123</strong>
+                    <small th:attr="data-local-time=${order.createdAt}" th:text="${order.createdAt}">2026-06-02</small>
+                    <span class="production-status-badge" role="status"
+                          th:classappend="' is-' + ${#strings.toLowerCase(#strings.replace(entry.status.name(), '_', '-'))}"
+                          th:text="${#messages.msg(entry.status.messageKey())}">Pendente</span>
+                    <small class="production-updated-at" th:if="${entry.updatedAt != null}">
+                        <span th:text="#{production.status.updatedAt}">Atualizado em</span>
+                        <span th:attr="data-local-time=${entry.updatedAt}" th:text="${entry.updatedAt}"></span>
+                    </small>
+                    <form class="production-status-form" method="post"
+                          th:action="@{/admin/dashboard/orders/{id}/status(id=${order.id})}">
+                        <input type="hidden" name="from" th:value="${productionFrom}">
+                        <input type="hidden" name="to" th:value="${productionTo}">
+                        <input type="hidden" name="filterStatus" th:value="${productionStatus}">
+                        <select name="status" th:aria-label="#{production.status.label}">
+                            <option th:each="state : ${productionStates}"
+                                    th:value="${state.name()}"
+                                    th:selected="${entry.status == state}"
+                                    th:text="${#messages.msg(state.messageKey())}">Pendente</option>
+                        </select>
+                        <button class="button small" type="submit" th:text="#{production.status.update}">Atualizar status</button>
+                    </form>
+                </div>
+                <ul class="merchant-order-items">
+                    <li th:each="item : ${order.items}" class="merchant-order-item">
+                        <div th:replace="~{fragments/merchant-shell :: productThumbnail(${item.imageUrl})}"></div>
+                        <div class="merchant-product-details">
+                            <div class="merchant-order-item-header">
+                                <span class="muted" th:text="#{merchant.orders.item(${item.position})}">Item 1</span>
+                                <strong th:if="${!#strings.isEmpty(item.name)}" th:text="${item.name}">Produto</strong>
+                                <span class="muted" th:text="#{merchant.orders.productId(${item.productId})}">ID do produto: 5001</span>
+                                <span class="muted" th:if="${item.quantity > 0}"
+                                      th:text="#{merchant.orders.quantity(${item.quantity})}">Qtd.: 2</span>
+                            </div>
+                            <div class="merchant-order-fields">
+                                <section class="merchant-order-field" th:each="property : ${item.fieldGroups}">
+                                    <h3 th:text="${property.label}"></h3>
+                                    <p th:if="${#lists.isEmpty(property.files)}" th:text="${property.value}"></p>
+                                    <ul th:if="${!#lists.isEmpty(property.files)}" class="merchant-order-files">
+                                        <li th:each="file : ${property.files}"><span th:text="${file.name}"></span><a class="button small" th:href="@{/admin/buyer-uploads/{id}/download(id=${file.id})}" th:text="#{buyer.files.download}">Baixar</a></li>
+                                    </ul>
+                                </section>
+                            </div>
+                        </div>
+                    </li>
+                </ul>
+            </article>
+        </div>
     </section>
 </main>
+<script th:if="${isUltraProduction}">
+(function () {
+    var list = document.querySelector('.merchant-order-list[data-status-error]');
+    if (!list) return;
+    var errorMsg = list.getAttribute('data-status-error') || 'Error';
+    list.querySelectorAll('.production-status-form').forEach(function (form) {
+        form.addEventListener('submit', function (event) {
+            if (!window.fetch || form.elements.filterStatus.value) return;
+            event.preventDefault();
+            if (form.getAttribute('aria-busy') === 'true') return;
+            form.setAttribute('aria-busy', 'true');
+            var button = form.querySelector('button[type="submit"]');
+            var badge = form.closest('.production-order-meta').querySelector('.production-status-badge');
+            if (button) button.disabled = true;
+            var body = new URLSearchParams(new FormData(form));
+            fetch(form.action, {
+                method: 'POST',
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch', 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: body.toString()
+            }).then(function (res) {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.json();
+            }).then(function (data) {
+                var meta = form.closest('.production-order-meta');
+                if (badge && data && data.label && data.status) {
+                    badge.textContent = data.label;
+                    badge.className = 'production-status-badge is-' + String(data.status).toLowerCase().replace(/_/g, '-');
+                }
+                if (meta && data && data.updatedAt) {
+                    var updatedEl = meta.querySelector('.production-updated-at');
+                    if (!updatedEl) {
+                        updatedEl = document.createElement('small');
+                        updatedEl.className = 'production-updated-at';
+                        meta.insertBefore(updatedEl, form);
+                    }
+                    var labelText = meta.getAttribute('data-updated-label') || '';
+                    var formatted = new Date(data.updatedAt).toLocaleString();
+                    updatedEl.textContent = labelText ? labelText + ' ' + formatted : formatted;
+                }
+            }).catch(function () {
+                alert(errorMsg);
+            }).finally(function () {
+                form.removeAttribute('aria-busy');
+                if (button) button.disabled = false;
+            });
+        });
+    });
+
+    var zipBtn = document.getElementById('production-zip-btn');
+    if (zipBtn) {
+        var baseHref = zipBtn.getAttribute('data-base-href') || zipBtn.href;
+        var allLabel = zipBtn.getAttribute('data-all-label') || zipBtn.textContent;
+        var selLabel = zipBtn.getAttribute('data-selected-label') || allLabel;
+        var syncZipHref = function () {
+            var checked = Array.from(document.querySelectorAll('.production-order-checkbox:checked')).map(function (el) { return el.value; });
+            var url = new URL(baseHref, window.location.origin);
+            url.searchParams.delete('orderId');
+            checked.forEach(function (id) { url.searchParams.append('orderId', id); });
+            zipBtn.href = url.pathname + url.search;
+            zipBtn.textContent = checked.length > 0 ? selLabel + ' (' + checked.length + ')' : allLabel;
+        };
+        document.querySelectorAll('.production-order-checkbox').forEach(function (box) {
+            box.addEventListener('change', syncZipHref);
+        });
+    }
+})();
+</script>
 <th:block th:replace="~{fragments/nexo :: adminBridge}"></th:block>
 <th:block th:replace="~{fragments/merchant-shell :: footer}"></th:block>
 </body>

@@ -65,6 +65,10 @@ public class AdminController {
     @org.springframework.beans.factory.annotation.Autowired
     public void setCurrencyEstimates(br.com.nuvemcustomfields.service.CurrencyEstimateService service) { this.currencyEstimates = service; }
 
+    private br.com.nuvemcustomfields.service.OrderProductionService orderProductionService;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setOrderProductionService(br.com.nuvemcustomfields.service.OrderProductionService service) { this.orderProductionService = service; }
+
     private static final Logger LOGGER = LoggerFactory.getLogger(AdminController.class);
 
     private final AdminStoreService adminStoreService;
@@ -189,11 +193,56 @@ public class AdminController {
     }
 
     @GetMapping("/admin/dashboard")
-    public String dashboard(HttpSession session, Model model) {
+    public String dashboard(
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String status,
+            HttpSession session,
+            Model model
+    ) {
         Store store = adminStoreService.requireCurrentStore(session);
         LOGGER.debug("admin.dashboard.open store_id={}", store.getStoreId());
         model.addAttribute("store", store);
-        model.addAttribute("summary", reportService.dashboard(store));
+        boolean ultraProduction = br.com.nuvemcustomfields.service.OrderProductionService.allowed(store)
+                && orderProductionService != null;
+        model.addAttribute("isUltraProduction", ultraProduction);
+        if (!ultraProduction) {
+            model.addAttribute("summary", reportService.dashboard(store));
+            return "admin/dashboard";
+        }
+        var today = java.time.LocalDate.now(br.com.nuvemcustomfields.service.OrderProductionService.PRODUCTION_ZONE);
+        var defaultWindow = br.com.nuvemcustomfields.service.OrderProductionService.Window.resolve(null, null, today);
+        model.addAttribute("productionToday", today.toString());
+        model.addAttribute("productionStates", br.com.nuvemcustomfields.entity.OrderProductionStatus.State.values());
+        model.addAttribute("productionFrom", (from == null || from.isBlank()) ? defaultWindow.from().toString() : from.strip());
+        model.addAttribute("productionTo", (to == null || to.isBlank()) ? defaultWindow.to().toString() : to.strip());
+        model.addAttribute("productionStatus", (status == null || status.isBlank() || "ALL".equalsIgnoreCase(status.strip())) ? "" : status.strip().toUpperCase(Locale.ROOT));
+        model.addAttribute("productionHasFiles", false);
+        try {
+            var window = br.com.nuvemcustomfields.service.OrderProductionService.parseWindow(from, to, today);
+            var statusFilter = br.com.nuvemcustomfields.service.OrderProductionService.parseStatus(status);
+            model.addAttribute("productionFrom", window.from().toString());
+            model.addAttribute("productionTo", window.to().toString());
+            model.addAttribute("productionStatus", statusFilter == null ? "" : statusFilter.name());
+            var orders = orderProductionService.list(store, window, statusFilter);
+            var summaries = orders.stream().map(br.com.nuvemcustomfields.service.OrderProductionService.Order::details).toList();
+            boolean hasFiles = orders.stream().anyMatch(order -> order.details().items().stream()
+                    .anyMatch(item -> item.fieldGroups().stream().anyMatch(field -> !field.files().isEmpty())));
+            model.addAttribute("summary", reportService.dashboardSummary(store, true, null, summaries));
+            model.addAttribute("productionOrders", orders);
+            model.addAttribute("productionHasFiles", hasFiles);
+        } catch (org.springframework.web.server.ResponseStatusException ex) {
+            String reasonKey = ex.getReason();
+            if ("admin.dashboard.orders.unavailable".equals(reasonKey)) {
+                model.addAttribute("summary", reportService.dashboardSummary(store, false, null, List.of()));
+            } else if ("admin.dashboard.orders.load_failed".equals(reasonKey)) {
+                model.addAttribute("summary", reportService.dashboardSummary(store, false, "load_failed", List.of()));
+            } else {
+                model.addAttribute("summary", reportService.dashboardSummary(store, true, null, List.of()));
+                model.addAttribute("productionError", reasonKey != null ? messages.get(reasonKey) : messages.get("admin.dashboard.orders.load_failed"));
+            }
+            model.addAttribute("productionOrders", List.of());
+        }
         return "admin/dashboard";
     }
 
