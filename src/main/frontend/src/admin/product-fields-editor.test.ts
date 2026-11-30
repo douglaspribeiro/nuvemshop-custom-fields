@@ -193,6 +193,13 @@ it('prefills upload formats without overwriting a merchant restriction',()=>{
     select('[name="fieldType"]','TEXT');
     select('[name="fieldType"]','FILE_UPLOAD');
     expect(input('optionsText').value).toBe('PNG');
+    const preview = dom.window.document.querySelector('.field-live-preview')!;
+    expect(preview.querySelector<HTMLInputElement>('input[type=file]')!.accept).toBe('.png');
+    input('optionsText').value = 'heic, WebP\nJPG';
+    input('optionsText').dispatchEvent(new dom.window.Event('input', {bubbles:true}));
+    expect(preview.querySelector<HTMLInputElement>('input[type=file]')!.accept).toBe('.heic,.heif,.webp,.jpg,.jpeg');
+    expect(preview.querySelector('.field-preview-upload-help')!.textContent).toContain('HEIC, WEBP, JPG');
+    expect(preview.querySelector('.field-preview-upload-help')!.textContent).not.toContain('PDF');
 });
 
 it('previews named colors in configured order without submitting preview choices',()=>{

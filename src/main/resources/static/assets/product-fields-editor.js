@@ -115,6 +115,9 @@
                     || minimum != null && maximum != null && minimum > maximum);
             min.setCustomValidity(invalid ? (quantities ? min.dataset.quantityInvalid : min.dataset.invalid) : '');
         }
+        const uploadExtensions = {
+            JPEG: '.jpg,.jpeg', PNG: '.png', PDF: '.pdf', HEIC: '.heic,.heif', SVG: '.svg', WEBP: '.webp'
+        };
         function render() {
             validateSelections();
             target.replaceChildren();
@@ -125,11 +128,18 @@
             wrapper.append(title);
             let input;
             if(type.value === 'FILE_UPLOAD') {
-                input=document.createElement('input');input.type='file';input.multiple=Number(get('maxFiles')?.value || 1)>1;input.accept='.jpg,.jpeg,.png,.pdf';
+                input=document.createElement('input');input.type='file';input.multiple=Number(get('maxFiles')?.value || 1)>1;const configured = get('optionsText').value.trim();
+                const formats = configured
+                    ? [...new Set(configured.toUpperCase().split(/[,\s]+/).map(format => format === 'JPG' ? 'JPEG' : format))]
+                        .filter(format => Object.hasOwn(uploadExtensions, format))
+                    : Object.keys(uploadExtensions);
+                input.accept = formats.map(format => uploadExtensions[format]).join(',');
                 wrapper.className='field-preview-upload';
                 const help=document.createElement('small');help.className='field-preview-upload-help';
                 const maxFiles=Number(get('maxFiles')?.value || 1);
-                help.textContent=(preview.dataset.uploadHelp || 'JPG, PNG, PDF, HEIC, SVG ou WEBP · até {0} MB por arquivo').replace('{0}',preview.dataset.uploadMaxMb || '10');
+                help.textContent=(preview.dataset.uploadHelp || '{1} · até {0} MB por arquivo')
+                    .replace('{0}', preview.dataset.uploadMaxMb || '10')
+                    .replace('{1}', formats.map(format => format === 'JPEG' ? 'JPG' : format).join(', '));
                 if(maxFiles>1) help.textContent+=' · '+(preview.dataset.uploadCount || 'até {0} arquivos').replace('{0}',String(maxFiles));
                 const selected=document.createElement('div');selected.className='field-preview-upload-files';
                 input.addEventListener('change',()=>{selected.textContent=Array.from(input.files || []).map(file=>file.name).join(', ');});

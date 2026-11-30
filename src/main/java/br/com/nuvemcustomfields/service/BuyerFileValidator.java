@@ -6,7 +6,10 @@ import org.apache.pdfbox.cos.COSName;
 import org.springframework.stereotype.Component;
 import javax.imageio.ImageIO;
 import java.io.ByteArrayInputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 
 @Component
@@ -91,53 +94,202 @@ public class BuyerFileValidator {
             return new Validated(safe,type,format);
         } catch(Exception e) { throw new BuyerUploadLedger.Rejected("upload.content.invalid"); }
     }
-    private static boolean isWebp(byte[] b) {
-        if (b.length < 25 || !ascii(b,0,4).equals("RIFF") || !ascii(b,8,4).equals("WEBP")) return false;
-        long size=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(b,4,4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt());
-        if(size+8!=b.length) return false;
-        boolean image=false;
-        for(int i=12;i<b.length;) {
-            if(i+8>b.length) return false;
-            String chunk=ascii(b,i,4);
-            long length=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(b,i+4,4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt());
-            long next=(long)i+8+length+(length&1);
-            if(next>b.length) return false;
-            if(chunk.equals("VP8L")) image=length>=5 && b[i+8]==0x2f;
-            if(chunk.equals("VP8 ")) image=length>=10 && b[i+11]==(byte)0x9d && b[i+12]==0x01 && b[i+13]==0x2a;
-            if(chunk.equals("ANMF")) image=length>=16;
-            i=(int)next;
-        }
-        return image;
+    private static boolean isWebp(byte[] bytes) {
+        return bytes.length >= 20 && ascii(bytes, 0, 4).equals("RIFF")
+                && ascii(bytes, 8, 4).equals("WEBP")
+                && littleEndian(bytes, 4, 4) == bytes.length - 8
+                && webpImage(bytes, 12, bytes.length, true);
     }
-    private static boolean isHeic(byte[] b) {
-        if(b.length<40 || !ascii(b,4,4).equals("ftyp")) return false;
-        long size=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(b,0,4).getInt());
-        if(size<16 || size>b.length || size%4!=0) return false;
-        var brands=Set.of("heic","heix","hevc","hevx","heim","heis","hevm","hevs","mif1","msf1");
-        boolean brand=brands.contains(ascii(b,8,4));
-        for(int i=16;i+4<=size;i+=4) brand |= brands.contains(ascii(b,i,4));
-        if(!brand) return false;
-        boolean meta=false,media=false;
-        for(long pos=size;pos<b.length;) {
-            if(pos+8>b.length) return false;
-            int at=(int)pos;
-            long box=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(b,at,4).getInt());
-            String kind=ascii(b,at+4,4);
-            int header=8;
-            if(box==1) {
-                if(pos+16>b.length) return false;
-                box=java.nio.ByteBuffer.wrap(b,at+8,8).getLong();
-                header=16;
-            } else if(box==0) {
-                box=b.length-pos;
+
+    private static boolean webpImage(byte[] bytes, int start, int end, boolean outer) {
+        boolean still = false;
+        boolean animation = false;
+        boolean animationHeader = false;
+        boolean frame = false;
+        for (int chunk = start; chunk < end;) {
+            if (end - chunk < 8) return false;
+            int data = chunk + 8;
+            long length = littleEndian(bytes, chunk + 4, 4);
+            long paddedLength = length + (length & 1);
+            if (paddedLength > end - data) return false;
+            switch (ascii(bytes, chunk, 4)) {
+                case "VP8X" -> {
+                    if (!outer || chunk != start || length != 10) return false;
+                    animation = (bytes[data] & 2) != 0;
+                }
+                case "VP8L" -> {
+                    if (still || animation || length <= 5 || bytes[data] != 0x2f
+                            || (bytes[data + 4] & 0xe0) != 0) return false;
+                    still = true;
+                }
+                case "VP8 " -> {
+                    if (still || animation || length <= 10 || (bytes[data] & 1) != 0
+                            || bytes[data + 3] != (byte) 0x9d || bytes[data + 4] != 1 || bytes[data + 5] != 0x2a
+                            || (littleEndian(bytes, data + 6, 2) & 0x3fff) == 0
+                            || (littleEndian(bytes, data + 8, 2) & 0x3fff) == 0) return false;
+                    long partitionSize = littleEndian(bytes, data, 3) >>> 5;
+                    if (partitionSize == 0 || partitionSize > length - 10) return false;
+                    still = true;
+                }
+                case "ANIM" -> {
+                    if (!outer || !animation || animationHeader || length != 6) return false;
+                    animationHeader = true;
+                }
+                case "ANMF" -> {
+                    if (!outer || !animationHeader || length <= 16
+                            || !webpImage(bytes, data + 16, data + (int) length, false)) return false;
+                    frame = true;
+                }
+                default -> { }
             }
-            if(box<header || box>b.length-pos) return false;
-            if(kind.equals("meta") && box>=header+4) meta=true;
-            if(kind.equals("mdat") && box>header) media=true;
-            pos+=box;
+            chunk = data + (int) paddedLength;
         }
-        return meta && media;
+        return animation ? frame : still;
     }
+
+    private static long littleEndian(byte[] bytes, int start, int size) {
+        long value = 0;
+        for (int i = size - 1; i >= 0; i--) value = (value << 8) | Byte.toUnsignedInt(bytes[start + i]);
+        return value;
+    }
+
+    private record Box(String type, int data, int end) {
+        int length() { return end - data; }
+    }
+
+    private static Box readBox(byte[] bytes, int start, int end) {
+        if (end - start < 8) throw new IllegalArgumentException();
+        var header = ByteBuffer.wrap(bytes, start, end - start);
+        long size = Integer.toUnsignedLong(header.getInt());
+        String kind = ascii(bytes, start + 4, 4);
+        header.getInt();
+        if (size == 1) size = header.getLong();
+        else if (size == 0) size = end - start;
+        int headerSize = header.position() - start;
+        if (size < headerSize || size > end - start) throw new IllegalArgumentException();
+        return new Box(kind, start + headerSize, start + (int) size);
+    }
+
+    private static Map<String, Box> boxes(byte[] bytes, int start, int end) {
+        Map<String, Box> result = new HashMap<>();
+        int count = 0;
+        for (int offset = start; offset < end;) {
+            if (++count > 4096) throw new IllegalArgumentException();
+            Box box = readBox(bytes, offset, end);
+            result.putIfAbsent(box.type(), box);
+            offset = box.end();
+        }
+        return result;
+    }
+
+    private static boolean isHeic(byte[] bytes) {
+        if (bytes.length < 40 || !ascii(bytes, 4, 4).equals("ftyp")) return false;
+        Box type = readBox(bytes, 0, bytes.length);
+        if (type.length() < 8 || type.length() % 4 != 0) return false;
+        var brands = Set.of("heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1");
+        boolean compatible = brands.contains(ascii(bytes, type.data(), 4));
+        for (int i = type.data() + 8; i < type.end(); i += 4) compatible |= brands.contains(ascii(bytes, i, 4));
+        if (!compatible) return false;
+
+        var top = boxes(bytes, type.end(), bytes.length);
+        Box meta = top.get("meta");
+        if (meta == null || meta.length() < 4) return false;
+        var metadata = boxes(bytes, meta.data() + 4, meta.end());
+        Box handler = metadata.get("hdlr");
+        Box primary = metadata.get("pitm");
+        Box items = metadata.get("iinf");
+        Box locations = metadata.get("iloc");
+        Box properties = metadata.get("iprp");
+        if (handler == null || handler.length() < 12 || !ascii(bytes, handler.data() + 8, 4).equals("pict")
+                || primary == null || primary.length() < 6 || items == null || locations == null || properties == null)
+            return false;
+        var identifier = payload(bytes, primary);
+        int primaryVersion = identifier.getInt() >>> 24;
+        if (primaryVersion > 1) return false;
+        long itemId = readUnsigned(identifier, primaryVersion == 0 ? 2 : 4);
+
+        var propertyBoxes = boxes(bytes, properties.data(), properties.end());
+        Box definitions = propertyBoxes.get("ipco");
+        Box associations = propertyBoxes.get("ipma");
+        if (definitions == null || associations == null || associations.length() < 8) return false;
+        var imageProperties = boxes(bytes, definitions.data(), definitions.end());
+        Box dimensions = imageProperties.get("ispe");
+        Box codec = imageProperties.get("hvcC");
+        return itemId > 0 && dimensions != null && dimensions.length() >= 12
+                && ByteBuffer.wrap(bytes, dimensions.data() + 4, 8).getInt() > 0
+                && ByteBuffer.wrap(bytes, dimensions.data() + 8, 4).getInt() > 0
+                && codec != null && codec.length() > 23
+                && hasPrimaryImage(bytes, items, itemId)
+                && hasPrimaryImageData(payload(bytes, locations), itemId, top.get("mdat"), metadata.get("idat"));
+    }
+
+    private static boolean hasPrimaryImage(byte[] bytes, Box items, long itemId) {
+        var contents = payload(bytes, items);
+        int version = contents.getInt() >>> 24;
+        if (version > 1) return false;
+        long count = readUnsigned(contents, version == 0 ? 2 : 4);
+        for (long i = 0; i < count; i++) {
+            Box entry = readBox(bytes, items.data() + contents.position(), items.end());
+            contents.position(entry.end() - items.data());
+            if (!entry.type().equals("infe") || entry.length() < 12) continue;
+            var info = payload(bytes, entry);
+            int entryVersion = info.getInt() >>> 24;
+            if (entryVersion != 2 && entryVersion != 3) continue;
+            long id = readUnsigned(info, entryVersion == 2 ? 2 : 4);
+            if (id == itemId) {
+                info.getShort();
+                if (info.remaining() < 4) return false;
+                String kind = ascii(bytes, entry.data() + info.position(), 4);
+                return Set.of("hvc1", "hev1", "grid", "iovl", "iden").contains(kind);
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasPrimaryImageData(ByteBuffer location, long itemId, Box media, Box inline) {
+        int version = location.getInt() >>> 24;
+        if (version > 2) return false;
+        int offsets = Byte.toUnsignedInt(location.get());
+        int bases = Byte.toUnsignedInt(location.get());
+        int indexSize = version == 0 ? 0 : bases & 15;
+        int lengthSize = offsets & 15;
+        int idSize = version < 2 ? 2 : 4;
+        long count = readUnsigned(location, idSize);
+        for (long i = 0; i < count; i++) {
+            long id = readUnsigned(location, idSize);
+            int method = version == 0 ? 0 : location.getShort() & 15;
+            int reference = Short.toUnsignedInt(location.getShort());
+            long base = readUnsigned(location, bases >>> 4);
+            int extents = Short.toUnsignedInt(location.getShort());
+            boolean valid = extents > 0 && reference == 0 && method <= 1;
+            Box data = method == 0 ? media : inline;
+            for (int extent = 0; extent < extents; extent++) {
+                readUnsigned(location, indexSize);
+                long offset = readUnsigned(location, offsets >>> 4);
+                long length = readUnsigned(location, lengthSize);
+                if (id != itemId) continue;
+                long position = Math.addExact(base, offset);
+                if (method == 1 && data != null) position = Math.addExact(data.data(), position);
+                valid &= data != null && position >= data.data() && position < data.end()
+                        && (lengthSize == 0 || length > 0 && length <= data.end() - position);
+            }
+            if (id == itemId) return valid;
+        }
+        return false;
+    }
+
+    private static ByteBuffer payload(byte[] bytes, Box box) {
+        return ByteBuffer.wrap(bytes, box.data(), box.length()).slice();
+    }
+
+    private static long readUnsigned(ByteBuffer input, int size) {
+        if (size > 8) throw new IllegalArgumentException();
+        long value = 0;
+        for (int i = 0; i < size; i++) value = (value << 8) | Byte.toUnsignedInt(input.get());
+        if (value < 0) throw new IllegalArgumentException();
+        return value;
+    }
+
     private static String ascii(byte[] b,int offset,int length) { return new String(b,offset,length,StandardCharsets.US_ASCII); }
     private static void validateSvg(byte[] bytes) throws Exception {
         var f=javax.xml.parsers.DocumentBuilderFactory.newInstance();
