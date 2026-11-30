@@ -147,7 +147,7 @@
             <article class="merchant-order production-order" th:each="entry : ${productionOrders}" th:with="order=${entry.details}">
                 <div class="production-order-meta" th:attr="data-updated-label=#{production.status.updatedAt}">
                     <label class="production-order-select" th:if="${productionHasFiles}">
-                        <input type="checkbox" class="production-order-checkbox" th:value="${order.id}" th:aria-label="#{production.export.selectOrder}">
+                        <input type="checkbox" class="production-order-checkbox" th:value="${order.id}" th:aria-label="#{production.export.selectOrder(${order.number})}">
                         <strong th:text="#{merchant.orders.order(${order.number})}">Pedido #123</strong>
                     </label>
                     <strong th:if="${!productionHasFiles}" th:text="#{merchant.orders.order(${order.number})}">Pedido #123</strong>
@@ -164,13 +164,15 @@
                         <input type="hidden" name="from" th:value="${productionFrom}">
                         <input type="hidden" name="to" th:value="${productionTo}">
                         <input type="hidden" name="filterStatus" th:value="${productionStatus}">
-                        <select name="status" th:aria-label="#{production.status.label}">
+                        <select name="status" th:aria-label="#{production.status.label(${order.number})}">
                             <option th:each="state : ${productionStates}"
                                     th:value="${state.name()}"
                                     th:selected="${entry.status == state}"
                                     th:text="${#messages.msg(state.messageKey())}">Pendente</option>
                         </select>
-                        <button class="button small" type="submit" th:text="#{production.status.update}">Atualizar status</button>
+                        <button class="button small" type="submit"
+                                th:aria-label="#{production.status.updateOrder(${order.number})}"
+                                th:text="#{production.status.update}">Atualizar status</button>
                     </form>
                 </div>
                 <ul class="merchant-order-items">

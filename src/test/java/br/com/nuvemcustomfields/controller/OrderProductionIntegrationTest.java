@@ -154,6 +154,10 @@ class OrderProductionIntegrationTest {
         return order;
     }
 
+    private static String ariaLabel(String label) {
+        return "aria-label=\"" + label + "\"";
+    }
+
     private static MockMultipartFile pngFile(String fileName, int color) throws Exception {
         var img = new BufferedImage(12, 12, BufferedImage.TYPE_INT_RGB);
         img.setRGB(0, 0, color);
@@ -369,9 +373,10 @@ class OrderProductionIntegrationTest {
         }
     }
 
-    @Test
-    void streamsMultiTenantSafeZipOrganizedByOrderFolderWithSelectionFilter() throws Exception {
-        var storeA = createStore(PlanType.PREMIUM_ULTRA, "BR");
+    @ParameterizedTest
+    @ValueSource(strings = {"BR", "AR"})
+    void streamsMultiTenantSafeZipOrganizedByOrderFolderWithSelectionFilter(String country) throws Exception {
+        var storeA = createStore(PlanType.PREMIUM_ULTRA, country);
         var storeB = createStore(PlanType.PREMIUM_ULTRA, "BR");
         var sessionA = sessionFor(storeA);
 
@@ -420,6 +425,18 @@ class OrderProductionIntegrationTest {
         when(api.listOrdersForSales(any(), eq(1), eq(100), any(), any(), isNull(), isNull()))
                 .thenReturn(json.createArrayNode().add(order1).add(order2));
 
+        String dashboard = mvc.perform(get("/admin/dashboard").session(sessionA))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        boolean portuguese = country.equals("BR");
+        for (int orderNumber : new int[]{801, 802}) {
+            assertThat(dashboard).contains(
+                    ariaLabel((portuguese ? "Status de produção do pedido #" : "Estado de producción del pedido #") + orderNumber),
+                    ariaLabel((portuguese ? "Atualizar status do pedido #" : "Actualizar estado del pedido #") + orderNumber),
+                    ariaLabel(portuguese ? "Selecionar pedido #" + orderNumber + " para download em lote"
+                            : "Seleccionar pedido #" + orderNumber + " para descarga en lote"));
+        }
+
         // Full ZIP across both orders
         var result = mvc.perform(get("/admin/dashboard/export-files.zip").session(sessionA))
                 .andExpect(status().isOk())
@@ -447,7 +464,9 @@ class OrderProductionIntegrationTest {
                         .param("orderId", "99999")
                         .session(sessionA))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error").value("Nenhum arquivo disponível para download nos pedidos selecionados."));
+                .andExpect(jsonPath("$.error").value(portuguese
+                        ? "Nenhum arquivo disponível para download nos pedidos selecionados."
+                        : "No hay archivos disponibles para descargar en los pedidos seleccionados."));
     }
 
 
