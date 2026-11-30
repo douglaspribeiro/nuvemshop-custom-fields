@@ -258,7 +258,8 @@ public class AdminController {
         var subscription = paymentSubscriptionService.find(store.getStoreId()).orElse(null);
         if (subscription != null && (subscription.getUpgradePlan() != null
                 || (subscription.getProvider() == PaymentProviderType.EFI_PIX
-                    && subscription.getStatus() == PaymentSubscriptionStatus.PENDING))) {
+                    && subscription.getStatus() == PaymentSubscriptionStatus.PENDING
+                    && !subscription.isCancellationPending()))) {
             try {
                 paymentSubscriptionService.reconcile(store.getStoreId());
                 store = adminStoreService.requireCurrentStore(session);
@@ -962,6 +963,10 @@ public class AdminController {
 
     private boolean expirePendingCheckoutIfDue(Long storeId) {
         try {
+            if (paymentSubscriptionService.find(storeId)
+                    .filter(subscription -> subscription.getProvider() == PaymentProviderType.EFI_PIX).isPresent()) {
+                return false;
+            }
             return paymentSubscriptionService.expirePendingCheckout(storeId);
         } catch (RuntimeException ex) {
             LOGGER.warn("payments.pending_expiration_deferred store_id={} type={}",

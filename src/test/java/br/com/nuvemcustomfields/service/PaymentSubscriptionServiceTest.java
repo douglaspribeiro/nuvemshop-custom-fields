@@ -41,6 +41,26 @@ class PaymentSubscriptionServiceTest {
     );
 
     @Test
+    void pendingPixCancelRechecksTheSessionAttemptAfterAcquiringTheStoreLock() {
+        var newer = local();
+        newer.setProvider(PaymentProviderType.EFI_PIX);
+        newer.setStatus(PaymentSubscriptionStatus.PENDING);
+        newer.setAccessActive(false);
+        newer.setExternalReference("newer-attempt");
+        when(stores.findActiveByStoreIdForUpdate(123L)).thenReturn(Optional.of(store()));
+        when(subscriptions.findByStoreId(123L)).thenReturn(Optional.of(newer));
+
+        assertThat(service.cancelPendingEfiPix(123L, "previous-attempt")).isFalse();
+
+        var order = inOrder(stores, subscriptions);
+        order.verify(stores).findActiveByStoreIdForUpdate(123L);
+        order.verify(subscriptions).findByStoreId(123L);
+        order.verifyNoMoreInteractions();
+        verifyNoInteractions(router);
+        assertThat(newer.getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
+    }
+
+    @Test
     void repeatedCanceledContractReconciliationPreservesThePaidManualOverride() {
         PaymentSubscription local = local();
         local.setProvider(PaymentProviderType.EFI);

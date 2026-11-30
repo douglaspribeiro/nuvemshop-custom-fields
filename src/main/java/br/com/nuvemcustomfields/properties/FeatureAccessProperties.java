@@ -1,11 +1,20 @@
 package br.com.nuvemcustomfields.properties;
 
+import br.com.nuvemcustomfields.entity.Store;
 import java.util.Arrays;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /** Store-specific feature grants. Configuration errors deny every grant rather than widening access. */
 @ConfigurationProperties(prefix = "features")
-public record FeatureAccessProperties(String allowed) {
+public record FeatureAccessProperties(String allowed, boolean scheduledPixGlobalBr) {
+    @ConstructorBinding
+    public FeatureAccessProperties {}
+
+    public FeatureAccessProperties(String allowed) {
+        this(allowed, false);
+    }
+
     public enum Feature {
         APPS_MENU("apps-menu"),
         PRODUCT_COMPLEMENTS("product-complements"),
@@ -23,6 +32,21 @@ public record FeatureAccessProperties(String allowed) {
         String[] grants = value.split(",", -1);
         if (Arrays.stream(grants).anyMatch(grant -> !grant.strip().matches("[1-9][0-9]*:[a-z][a-z0-9_-]*"))) return false;
         return Arrays.stream(grants).map(String::strip).anyMatch((storeId + ":" + feature.key())::equals);
+    }
+
+    public boolean allowsScheduledPix(Store store) {
+        if (store == null) return false;
+        return allowsScheduledPix(store.getStoreId(), store.getStoreCountryCode());
+    }
+
+    public boolean allowsScheduledPix(Long storeId, String storeCountryCode) {
+        if (storeId == null || storeId <= 0) return false;
+        if (allows(storeId, Feature.SCHEDULED_PIX)) return true;
+        return scheduledPixGlobalBr && isBrazilCountry(storeCountryCode);
+    }
+
+    public static boolean isBrazilCountry(String countryCode) {
+        return countryCode != null && "BR".equalsIgnoreCase(countryCode.strip());
     }
 
     private String normalized() {

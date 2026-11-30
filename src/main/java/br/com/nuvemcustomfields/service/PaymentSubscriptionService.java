@@ -13,6 +13,7 @@ import br.com.nuvemcustomfields.payment.GatewayCheckout;
 import br.com.nuvemcustomfields.payment.GatewayInvoice;
 import br.com.nuvemcustomfields.payment.GatewaySubscription;
 import br.com.nuvemcustomfields.payment.EfiGateway;
+import br.com.nuvemcustomfields.payment.EfiScheduledPixGateway;
 import br.com.nuvemcustomfields.payment.PaymentGateway;
 import br.com.nuvemcustomfields.payment.PaymentGatewayException;
 import br.com.nuvemcustomfields.properties.MercadoPagoProperties;
@@ -205,6 +206,11 @@ public class PaymentSubscriptionService {
         if (plan == PlanType.PREMIUM_ULTRA && !efi.planAvailable(store, plan))
             throw new IllegalArgumentException("O Ultra ainda não está disponível para assinatura.");
         PaymentSubscription local = subscriptions.findByStoreId(storeId).orElse(null);
+        if (local != null && local.getProvider() == PaymentProviderType.EFI_PIX
+                && local.getStatus() == PaymentSubscriptionStatus.PENDING && !local.isAccessActive()
+                && !closePendingEfiPix(storeId, local.getExternalReference(), false, "cancelada", null)) {
+            throw new PaymentGatewayException("Já existe uma recorrência Pix. Confira sua assinatura antes de iniciar outro pagamento.");
+        }
         if (local != null && local.getProvider() == PaymentProviderType.EFI_PIX &&
                 (local.getStatus() != PaymentSubscriptionStatus.CANCELED || local.isAccessActive()))
             throw new IllegalArgumentException("Já existe uma recorrência Pix. Confira sua assinatura antes de iniciar outro pagamento.");
@@ -670,6 +676,7 @@ public class PaymentSubscriptionService {
             return synchronizeStripeCheckout(local.getProviderCheckoutId()).getStatus() != PaymentSubscriptionStatus.PENDING;
         }
         if (local.getProvider() == PaymentProviderType.EFI) return expirePendingEfi(storeId);
+        if (local.getProvider() == PaymentProviderType.EFI_PIX) return expirePendingEfiPix(storeId);
         if (local.getProvider().isDodo()) {
             if (!hasText(local.getProviderCheckoutId())) return false;
             return synchronizeDodoCheckout(local).getStatus() != PaymentSubscriptionStatus.PENDING;
@@ -726,6 +733,43 @@ public class PaymentSubscriptionService {
         subscriptions.save(local);
         LOGGER.info("payments.checkout.expired store_id={} provider={} checkout_id={} status={}",
                 local.getStoreId(), local.getProvider(), local.getProviderCheckoutId(), providerStatus);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public boolean expirePendingEfiPix(Long storeId) {
+        return closePendingEfiPix(storeId, null, true, "expirada", EXPIRED_ATTEMPT_MESSAGE);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public boolean cancelPendingEfiPix(Long storeId, String expectedAttempt) {
+        return closePendingEfiPix(storeId, expectedAttempt, false, "cancelada", null);
+    }
+
+    private boolean closePendingEfiPix(Long storeId, String expectedAttempt, boolean requireTimeout,
+            String recurrenceStatus, String errorMessage) {
+        Store store = stores.findActiveByStoreIdForUpdate(storeId).orElse(null);
+        if (store == null) return false;
+        PaymentSubscription local = subscriptions.findByStoreId(storeId).orElse(null);
+        if (local == null || local.getProvider() != PaymentProviderType.EFI_PIX
+                || local.getStatus() != PaymentSubscriptionStatus.PENDING || local.isAccessActive()
+                || (expectedAttempt != null && !expectedAttempt.equals(local.getExternalReference()))) return false;
+        boolean oldAttempt = pendingExpired(local, Instant.now());
+        if (requireTimeout && !oldAttempt) return false;
+        if (!hasText(local.getProviderSubscriptionId()) || !router.configured(PaymentProviderType.EFI_PIX)
+                || !(router.require(PaymentProviderType.EFI_PIX) instanceof EfiScheduledPixGateway pixGateway)) {
+            throw new PaymentGatewayException("Não foi possível verificar a tentativa Pix na Efí.");
+        }
+        var remote = pixGateway.closePending(local.getProviderSubscriptionId(), recurrenceStatus, oldAttempt);
+        if (remote.isPresent()) {
+            Optional<GatewayInvoice> invoice = latestInvoice(pixGateway, local, remote.get());
+            synchronize(local, remote.get(), invoice.orElse(null),
+                    requireTimeout ? "PENDING_TIMEOUT_RECONCILE" : "PAYMENT_RECONCILE");
+            return local.getStatus() == PaymentSubscriptionStatus.CANCELED;
+        }
+        store.setPixProvisionalAccess(null, null);
+        stores.save(store);
+        markExpiredCheckout(local, recurrenceStatus, errorMessage);
+        return true;
     }
 
     @Transactional(noRollbackFor = PaymentGatewayException.class)
@@ -887,6 +931,10 @@ public class PaymentSubscriptionService {
         if (local.isUpgradePaymentPending() || local.getUpgradePlan() != null)
             throw new IllegalArgumentException("Aguarde a confirmação do upgrade antes de cancelar. Se precisar, entre em contato com o suporte.");
         if (local.getStatus() == PaymentSubscriptionStatus.CANCELED) return;
+        if (local.getProvider() == PaymentProviderType.EFI_PIX
+                && local.getStatus() == PaymentSubscriptionStatus.PENDING && !local.isAccessActive()) {
+            throw new PaymentGatewayException("Use o checkout de Pix para cancelar uma tentativa pendente.");
+        }
         PaymentGateway gateway = router.require(local.getProvider());
         if (local.isAccessActive() && hasText(local.getProviderSubscriptionId())) {
             GatewaySubscription remote = gateway.getSubscription(local.getProviderSubscriptionId());
