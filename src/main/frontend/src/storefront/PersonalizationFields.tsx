@@ -2,6 +2,7 @@ import { Checkbox, NumberField, Button, Column, Field, Image, Link, Row, Select,
 import type { NubeComponent } from "@tiendanube/nube-sdk-types";
 import { styled } from "@tiendanube/nube-sdk-ui";
 import { quantityMap, quantityTotal, quantityColumns } from "./quantity-options";
+import { isTemporal, temporalPlaceholder, temporalRestrictionsHint } from "./temporal-fields";
 import { messages } from "../shared/i18n";
 import type { PersonalizationField } from "../shared/config";
 import { type FieldError, type FieldValue, type ValueMap, keyOf } from "./values";
@@ -69,6 +70,14 @@ function fieldGroup(
     selected?: FieldValue, locale?: string, namePrefix = "",
 ): NubeComponent[] {
 	const children: NubeComponent[] = [input(field, color, onValueChange, selected, locale, namePrefix)];
+	const temporalHint = temporalRestrictionsHint(field, locale);
+	if (temporalHint) {
+		children.push(
+			<Text color={color} style={{ fontSize: "13px", opacity: "0.8" }}>
+				{temporalHint}
+			</Text>,
+		);
+	}
 	const error = errors.find((candidate) => candidate.propertyName === keyOf(field));
 	if (error) {
 		children.push(
@@ -219,7 +228,7 @@ function input(
 			key={name} name={name}
 			label={label}
 			value={typeof selected === "string" ? selected : ""}
-			placeholder={field.placeholder ?? undefined}
+			placeholder={isTemporal(field.fieldType) ? temporalPlaceholder(field.fieldType) : field.placeholder ?? undefined}
 			onChange={handle}
 			style={{ label: labelStyle }}
 		/>

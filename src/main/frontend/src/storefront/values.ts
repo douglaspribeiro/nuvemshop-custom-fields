@@ -1,4 +1,5 @@
 import type { PersonalizationField } from "../shared/config";
+import { isTemporal, temporalValue } from "./temporal-fields";
 import { messages } from "../shared/i18n";
 import { uploadReferences, uploadValues, uploadDisplay } from "./buyer-uploads";
 
@@ -61,6 +62,13 @@ export function validate(
 		if (!value) {
 			continue;
 		}
+        if (isTemporal(field.fieldType)) {
+            const result = temporalValue(field, value);
+            if ("error" in result) {
+                errors.push({ propertyName: key, label: field.label, message: text.temporal[result.error] });
+            }
+            continue;
+        }
 		if (field.maxLength != null && value.length > field.maxLength) {
 			errors.push({
 				propertyName: key,
@@ -132,6 +140,12 @@ export function toCartProperties(
             const choices = Array.isArray(raw) ? raw : [];
             const selected = [...new Set(field.options)].filter(option => choices.includes(option));
             if (selected.length) properties[key] = selected.join(", ");
+        } else if (value && isTemporal(field.fieldType)) {
+            const result = temporalValue(field, value);
+            if ("display" in result) {
+                properties[key] = result.display;
+                if (field.id != null) properties[`_ncf_temporal_${field.id}`] = result.canonical;
+            }
         } else if (value && field.fieldType === "FILE_UPLOAD") {
             properties[key] = uploadReferences(value);
             properties[field.label.replace(/\[/g,"(").replace(/\]/g,")").trim()] = uploadDisplay(value).slice(0,500);

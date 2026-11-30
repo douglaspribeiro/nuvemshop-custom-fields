@@ -143,7 +143,7 @@
                 if (config.enabled && config.fields.length > 0) {
                     if (!form.querySelector(".ncf-personalization")) {
                         rememberFieldLabels(config.fields);
-                        renderFields(form, config.fields, config.style || styleConfig);
+                        renderFields(form, config.fields, config.style || styleConfig, config.locale);
                         bindProductValidation(form, config.fields);
                     }
                     prepared.add(form);
@@ -239,7 +239,7 @@
                 // Outra inicialização pode ter concluído durante a consulta/espera pelo SDK.
                 if (form.dataset.ncfInjected === "true" || form.querySelector(".ncf-personalization")) return;
                 form.dataset.ncfInjected = "true";
-                renderFields(form, config.fields, styleConfig);
+                renderFields(form, config.fields, styleConfig, config.locale);
                 if (!installComplements(form, config.fields, catalog)) bindProductValidation(form, config.fields);
                 renderCartProperties();
                 syncCartPropertyColors();
@@ -762,13 +762,13 @@
         return meta && meta.content ? meta.content : null;
     }
 
-    function renderFields(targetForm, fields, style) {
+    function renderFields(targetForm, fields, style, locale) {
         const container = document.createElement("div");
         container.className = "ncf-personalization";
         applyProductTextColor(container, style);
 
         fields.forEach((field) => {
-            container.appendChild(renderField(field));
+            container.appendChild(renderField(field, locale || style?.locale || document.documentElement.lang || ""));
         });
 
         insertBeforePurchase(targetForm, container);
@@ -878,8 +878,9 @@
         const validateFields = (event) => {
             for (const field of fields) {
                 const name = "properties[" + (field.propertyName || field.label) + "]";
-                const input = Array.from(targetForm.elements).find(element => element.name === name);
+                const input = Array.from(targetForm.elements).find(element => element.dataset.ncfTemporalProperty === name || element.name === name);
                 if (!input) continue;
+                input.ncfSyncTemporal?.();
                 if(field.fieldType === "FILE_UPLOAD" && ((field.required && !input.value) || (input.value && !/NCF-FILE:[a-f0-9-]{36}$/.test(input.value)))) {
                     event.preventDefault();event.stopImmediatePropagation();
                     const picker=input.closest(".ncf-field").querySelector("input[type=file]");
@@ -1248,7 +1249,133 @@
             ? color : surface >= 0.18 ? "#000000" : "#ffffff";
     }
 
-    function renderField(field) {
+    function renderTemporalField(field, wrapper, propertyName, locale) {
+        const input = document.createElement("input");
+        input.type = {DATE: "date", TIME: "time", DATE_TIME: "datetime-local"}[field.fieldType];
+        input.required = Boolean(field.required);
+        if (field.temporalMin) input.min = field.temporalMin;
+        if (field.temporalMax) input.max = field.temporalMax;
+        input.dataset.ncfTemporalProperty = "properties[" + propertyName + "]";
+        const display = document.createElement("input");
+        const canonical = document.createElement("input");
+        display.type = canonical.type = "hidden";
+        display.name = input.dataset.ncfTemporalProperty;
+        if (field.id != null) canonical.name = "properties[_ncf_temporal_" + field.id + "]";
+        const spanish = locale.toLowerCase().startsWith("es");
+        const say = (pt, es) => spanish ? es : pt;
+
+        input.ncfSyncTemporal = () => {
+            input.setCustomValidity("");
+            display.disabled = canonical.disabled = true;
+            const value = input.value;
+            if (!value) return;
+            const type = field.fieldType;
+            const hasDate = type !== "TIME";
+            const hasTime = type !== "DATE";
+            const [date, time] = type === "DATE_TIME" ? value.split("T") : hasDate ? [value, ""] : ["", value];
+            if (type === "DATE_TIME" && value !== date + "T" + time) {
+                input.setCustomValidity(say("Informe uma data ou hora válida no formato indicado.", "Ingresá una fecha u hora válida en el formato indicado."));
+                return;
+            }
+            if (hasTime && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time || "")) {
+                input.setCustomValidity(say("Informe uma data ou hora válida no formato indicado.", "Ingresá una fecha u hora válida en el formato indicado."));
+                return;
+            }
+            const dateStamp = Date.parse(date + "T00:00:00Z");
+            if (hasDate && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith("0000") || !Number.isFinite(dateStamp) || new Date(dateStamp).toISOString().slice(0, 10) !== date)) {
+                input.setCustomValidity(say("Informe uma data ou hora válida no formato indicado.", "Ingresá una fecha u hora válida en el formato indicado."));
+                return;
+            }
+            if ((field.temporalMin && value < field.temporalMin) || (field.temporalMax && value > field.temporalMax)) {
+                input.setCustomValidity(say("Informe um valor dentro dos limites permitidos.", "Ingresá un valor dentro de los límites permitidos."));
+                return;
+            }
+            const weekday = new Date(dateStamp).getUTCDay() || 7;
+            if (hasDate && field.temporalDays && !field.temporalDays.split(",").includes(String(weekday))) {
+                input.setCustomValidity(say("Selecione um dia da semana permitido.", "Seleccioná un día de la semana permitido."));
+                return;
+            }
+            const zone = type === "DATE_TIME" ? field.temporalZone : null;
+            const instant = zone ? resolveTemporalInstant(value, zone) : value;
+            if (!instant) {
+                input.setCustomValidity(say("Escolha um horário que ocorra uma única vez no fuso da loja.", "Elegí un horario que ocurra una sola vez en la zona horaria de la tienda."));
+                return;
+            }
+            const localized = [hasDate ? date.split("-").reverse().join("/") : "", time].filter(Boolean).join(" ");
+            display.value = zone ? localized + " (" + zone + ")" : localized;
+            canonical.value = instant;
+            display.disabled = canonical.disabled = false;
+        };
+        input.addEventListener("input", input.ncfSyncTemporal);
+        input.addEventListener("change", input.ncfSyncTemporal);
+        input.ncfSyncTemporal();
+        wrapper.append(input, display, canonical);
+        const hintText = formatTemporalRestrictionsHint(field, spanish);
+        if (hintText) {
+            const hint = document.createElement("small");
+            hint.className = "ncf-temporal-help";
+            hint.textContent = hintText;
+            wrapper.append(hint);
+        }
+        return wrapper;
+    }
+
+    function formatTemporalBound(value) {
+        const parts = String(value).split("T");
+        if (/^\d{4}-\d{2}-\d{2}$/.test(parts[0])) {
+            const date = parts[0].split("-").reverse().join("/");
+            return parts[1] ? date + " " + parts[1] : date;
+        }
+        return String(value);
+    }
+
+    function formatTemporalRestrictionsHint(field, spanish) {
+        const parts = [];
+        if (field.temporalMin && field.temporalMax) {
+            parts.push("De " + formatTemporalBound(field.temporalMin) + " a " + formatTemporalBound(field.temporalMax));
+        } else if (field.temporalMin) {
+            parts.push((spanish ? "Desde " : "A partir de ") + formatTemporalBound(field.temporalMin));
+        } else if (field.temporalMax) {
+            parts.push((spanish ? "Hasta " : "Até ") + formatTemporalBound(field.temporalMax));
+        }
+        if (field.fieldType !== "TIME" && field.temporalDays) {
+            const names = spanish
+                ? ["", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+                : ["", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+            const days = field.temporalDays.split(",").map(day => names[Number(day)]).filter(Boolean);
+            if (days.length) {
+                parts.push((spanish ? "Días permitidos: " : "Dias permitidos: ") + days.join(", "));
+            }
+        }
+        if (field.fieldType === "DATE_TIME" && field.temporalZone) {
+            parts.push((spanish ? "Zona horaria: " : "Fuso: ") + field.temporalZone);
+        }
+        return parts.join(" · ");
+    }
+
+    // Keep the legacy instant resolution in sync with storefront/temporal-fields.ts.
+    function resolveTemporalInstant(local, zone) {
+        try {
+            const clock = new Intl.DateTimeFormat("en-CA", {
+                timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+                hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+            });
+            const wallAt = stamp => {
+                const parts = Object.fromEntries(clock.formatToParts(stamp).map(part => [part.type, part.value]));
+                return parts.year.padStart(4, "0") + "-" + parts.month + "-" + parts.day + "T" + parts.hour + ":" + parts.minute + ":" + parts.second;
+            };
+            const localSeconds = local + ":00";
+            const wall = Date.parse(localSeconds + "Z");
+            const day = 86400000;
+            const offsets = new Set([wall - day, wall, wall + day].map(stamp => Date.parse(wallAt(stamp) + "Z") - stamp));
+            const matches = [...offsets].map(offset => wall - offset).filter(stamp => wallAt(stamp) === localSeconds);
+            return matches.length === 1 ? new Date(matches[0]).toISOString() : null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function renderField(field, locale) {
         if (field.fieldType === "FILE_UPLOAD") {
             const host=document.createElement("div");host.className="ncf-field";
             const blocked=document.createElement("input");blocked.name="properties["+(field.propertyName||field.label)+"]";
@@ -1279,6 +1406,10 @@
         text.className = "ncf-label";
         text.textContent = field.label;
         wrapper.appendChild(text);
+
+        if (["DATE", "TIME", "DATE_TIME"].includes(field.fieldType)) {
+            return renderTemporalField(field, wrapper, field.propertyName || field.label, locale);
+        }
 
         const input = createInput(field);
         input.name = "properties[" + (field.propertyName || field.label) + "]";

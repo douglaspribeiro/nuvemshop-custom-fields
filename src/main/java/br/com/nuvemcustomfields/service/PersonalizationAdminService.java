@@ -187,6 +187,7 @@ public class PersonalizationAdminService {
     }
 
     void applyForm(PersonalizationField field, FieldForm form) {
+        if (!form.isTemporalConfigurationValid()) throw new IllegalArgumentException("temporal.configuration.invalid");
         if (!form.isCheckboxSelectionsValid()) throw new IllegalArgumentException(
                 form.getFieldType() == FieldType.QUANTITY_SELECT ? "quantity.limits.invalid" : "checkbox.selections.invalid");
         if (!form.isColorOptionsValid()) throw new IllegalArgumentException("color.options.invalid");
@@ -218,6 +219,18 @@ public class PersonalizationAdminService {
         if (form.getFieldType() == FieldType.FILE_UPLOAD) {
             field.setOptionsText(String.join("\n", BuyerUploadService.formats(form.getOptionsText()).stream().sorted().toList()));
             field.setMaxLength(100);
+            field.setValidationPattern(null);
+        }
+        boolean temporal = form.getFieldType().isTemporal();
+        field.setTemporalMin(temporal ? TemporalFieldConfiguration.optional(form.getTemporalMin()) : null);
+        field.setTemporalMax(temporal ? TemporalFieldConfiguration.optional(form.getTemporalMax()) : null);
+        field.setTemporalDays(temporal && form.getFieldType() != FieldType.TIME
+                ? TemporalFieldConfiguration.normalizeDays(form.getTemporalDays()) : null);
+        field.setTemporalZone(form.getFieldType() == FieldType.DATE_TIME
+                ? TemporalFieldConfiguration.optional(form.getTemporalZone()) : null);
+        if (temporal) {
+            field.setOptionsText(null);
+            field.setPlaceholder(null);
             field.setValidationPattern(null);
         }
         field.setSortOrder(form.getSortOrder() == null ? 0 : form.getSortOrder());
