@@ -298,6 +298,29 @@ class MysqlMigrationContractIT {
         });
     }
 
+    @Test void upgradesPopulatedV96WithoutRestrictingExistingPersonalization() {
+        isolatedDatabase(source -> {
+            var jdbc = new JdbcTemplate(source);
+            flyway(source, "96").migrate();
+            jdbc.update("INSERT INTO stores(store_id,access_token,plan) VALUES(900096,'test-only','FREE')");
+            jdbc.update("INSERT INTO personalization_rules(store_id,product_id) VALUES(900096,123)");
+            Long rule = jdbc.queryForObject("SELECT id FROM personalization_rules WHERE store_id=900096", Long.class);
+            jdbc.update("""
+                    INSERT INTO personalization_fields(rule_id,label,field_type,temporal_min,temporal_days)
+                    VALUES (?,'Data de entrega','DATE','2028-02-29','2')
+                    """, rule);
+
+            assertThat(flyway(source, "97").migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT variant_restricted FROM personalization_rules WHERE id=?",
+                    Boolean.class, rule)).isFalse();
+            assertThat(jdbc.queryForObject("SELECT personalization_variant_ids FROM personalization_rules WHERE id=?",
+                    String.class, rule)).isNull();
+            assertThat(jdbc.queryForMap("SELECT label,temporal_min,temporal_days FROM personalization_fields WHERE rule_id=?", rule))
+                    .containsEntry("label", "Data de entrega").containsEntry("temporal_min", "2028-02-29")
+                    .containsEntry("temporal_days", "2");
+        });
+    }
+
     @Test void freshInstallationMigratesAndValidatesAllEntityMappings() {
         isolatedDatabase(source -> {
             var migrations = flyway(source, null);

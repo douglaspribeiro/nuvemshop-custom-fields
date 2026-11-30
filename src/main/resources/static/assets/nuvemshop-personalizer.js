@@ -143,19 +143,22 @@
                 if (config.enabled && config.fields.length > 0) {
                     if (!form.querySelector(".ncf-personalization")) {
                         rememberFieldLabels(config.fields);
-                        renderFields(form, config.fields, config.style || styleConfig, config.locale);
+                        renderFields(form, config.fields, config.style || styleConfig, config);
                         bindProductValidation(form, config.fields);
                     }
                     prepared.add(form);
-                    track("quick_buy_fields", { storeId: storeId, productId: card.dataset.productId });
-                    // Opening the theme panel is safe; an add/submit must wait for buyer input.
-                    const opener = card.querySelector(".js-item-buy-open, .js-quickshop-modal-open, .js-quickshop-open");
-                    const opening = event.type === "click" && control === opener;
-                    if (!opening) {
-                        if (opener) { replaying.add(opener); try { opener.click(); } finally { replaying.delete(opener); } }
-                        const input = form.querySelector(".ncf-personalization input:not([type=hidden]), .ncf-personalization select, .ncf-personalization textarea");
-                        if (input) input.focus();
-                        return;
+                    const allowed = form.ncfSyncVariant ? form.ncfSyncVariant() !== false : true;
+                    if (allowed) {
+                        track("quick_buy_fields", { storeId: storeId, productId: card.dataset.productId });
+                        // Opening the theme panel is safe; an add/submit must wait for buyer input.
+                        const opener = card.querySelector(".js-item-buy-open, .js-quickshop-modal-open, .js-quickshop-open");
+                        const opening = event.type === "click" && control === opener;
+                        if (!opening) {
+                            if (opener) { replaying.add(opener); try { opener.click(); } finally { replaying.delete(opener); } }
+                            const input = form.querySelector(".ncf-personalization input:not([type=hidden]), .ncf-personalization select, .ncf-personalization textarea");
+                            if (input) input.focus();
+                            return;
+                        }
                     }
                 }
                 replaying.add(control);
@@ -239,7 +242,7 @@
                 // Outra inicialização pode ter concluído durante a consulta/espera pelo SDK.
                 if (form.dataset.ncfInjected === "true" || form.querySelector(".ncf-personalization")) return;
                 form.dataset.ncfInjected = "true";
-                renderFields(form, config.fields, styleConfig, config.locale);
+                renderFields(form, config.fields, styleConfig, config);
                 if (!installComplements(form, config.fields, catalog)) bindProductValidation(form, config.fields);
                 renderCartProperties();
                 syncCartPropertyColors();
@@ -762,16 +765,71 @@
         return meta && meta.content ? meta.content : null;
     }
 
-    function renderFields(targetForm, fields, style, locale) {
+    function renderFields(targetForm, fields, style, config) {
         const container = document.createElement("div");
         container.className = "ncf-personalization";
         applyProductTextColor(container, style);
 
-        fields.forEach((field) => {
-            container.appendChild(renderField(field, locale || style?.locale || document.documentElement.lang || ""));
-        });
+        const locale = config?.locale || style?.locale || document.documentElement.lang || "";
+        function populate() {
+            container.replaceChildren(...fields.map(field => renderField(field, locale, !config?.variantRestricted)));
+        }
 
         insertBeforePurchase(targetForm, container);
+        targetForm.ncfVariantConfig = config || null;
+        if (!config?.variantRestricted) {
+            populate();
+            return;
+        }
+
+        let previous;
+        const sync = () => {
+            const selected = Number(formVariantId(targetForm));
+            const allowed = config.variantIds?.includes(selected) === true;
+            const conflictNotice = targetForm.querySelector(".ncf-cart-conflict");
+            if (conflictNotice) conflictNotice.remove();
+            if (previous !== allowed) {
+                container.querySelectorAll(".ncf-field").forEach(widget =>
+                    widget.dispatchEvent(new Event("ncf-upload-consumed")));
+                container.replaceChildren();
+                container.hidden = !allowed;
+                previous = allowed;
+                if (allowed) populate();
+            }
+            return allowed;
+        };
+        targetForm.ncfSyncVariant = sync;
+        targetForm.addEventListener("change", event => {
+            if (!container.contains(event.target)) {
+                sync();
+                setTimeout(sync, 0);
+            }
+        });
+        const observer = new MutationObserver(() => {
+            if (!targetForm.isConnected) observer.disconnect();
+            else sync();
+        });
+        observer.observe(targetForm, {subtree:true, attributes:true, attributeFilter:["value", "checked", "selected"]});
+        sync();
+    }
+
+    function formVariantId(form) {
+        const variant = form.elements.namedItem("variant_id") || form.elements.namedItem("variation_id");
+        if (variant?.value) return variant.value;
+        const raw = form.closest("[data-variants]")?.getAttribute("data-variants");
+        if (!raw) return form.dataset.variantId || null;
+        try {
+            const variants = JSON.parse(raw);
+            const options = [...form.querySelectorAll("select[name^='variation['], input[name^='variation[']:checked")];
+            if (!options.length) return variants.length === 1 ? variants[0].id : null;
+            const matches = variants.filter(candidate => options.every(option => {
+                const index = /^variation\[(\d+)\]$/.exec(option.name)?.[1];
+                return index && String(candidate["option" + index]) === option.value;
+            }));
+            return matches.length === 1 ? matches[0].id : null;
+        } catch {
+            return null;
+        }
     }
 
     function insertBeforePurchase(targetForm, container) {
@@ -875,8 +933,45 @@
         }
         targetForm.dataset.ncfValidationBound = "true";
         let checkingUploads=false,uploadsApproved=false;
+        function legacyCartConflict(form, activeFields) {
+            const variantCfg = form.ncfVariantConfig;
+            if (!variantCfg?.variantRestricted) return false;
+            const variant = Number(formVariantId(form));
+            const prodId = Number(findProductId(form) || findGlobalProductId());
+            if (!Number.isSafeInteger(variant) || variant <= 0 || !Number.isSafeInteger(prodId) || prodId <= 0) return false;
+            const draftProps = {};
+            const controls = Array.from(form.elements);
+            function includeProperty(key) {
+                const input = controls.find(element => element.name === "properties[" + key + "]");
+                const value = input && !input.disabled && typeof input.value === "string" ? input.value.trim() : "";
+                if (value) draftProps[key] = value;
+            }
+            for (const field of activeFields) {
+                includeProperty(field.propertyName || field.label);
+                if (field.id != null && ["DATE", "TIME", "DATE_TIME"].includes(field.fieldType)) {
+                    includeProperty("_ncf_temporal_" + field.id);
+                }
+            }
+            const sig = props => JSON.stringify(Object.entries(props).sort(([a], [b]) => a.localeCompare(b)));
+            const normalizeItemProps = raw => {
+                if (Array.isArray(raw)) return Object.fromEntries(raw.filter(p => p && typeof p === "object")
+                    .map(p => [p.name ?? p.label ?? p.key, String(p.value ?? p.text ?? "").trim()]).filter(([k, v]) => k && v));
+                if (raw && typeof raw === "object") return Object.fromEntries(Object.entries(raw)
+                    .map(([k, v]) => [k, String(v ?? "").trim()]).filter(([k, v]) => k && v));
+                return {};
+            };
+            const items = cartItemsFromEvent || window.LS?.cart?.items || window.LS?.cart?.products || [];
+            const expected = sig(draftProps);
+            return items.some(item => Number(item.product_id ?? item.productId) === prodId
+                && Number(item.variant_id ?? item.variantId) === variant
+                && sig(normalizeItemProps(item.properties)) !== expected);
+        }
+
         const validateFields = (event) => {
-            for (const field of fields) {
+            const currentFields = targetForm.ncfSyncVariant?.() === false ? [] : fields;
+            const staleConflict = targetForm.querySelector(".ncf-cart-conflict");
+            if (staleConflict) staleConflict.remove();
+            for (const field of currentFields) {
                 const name = "properties[" + (field.propertyName || field.label) + "]";
                 const input = Array.from(targetForm.elements).find(element => element.dataset.ncfTemporalProperty === name || element.name === name);
                 if (!input) continue;
@@ -905,15 +1000,31 @@
                     return;
                 }
             }
-            const uploads=fields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>Array.from(targetForm.elements).find(element=>element.name==="properties["+(field.propertyName||field.label)+"]")).filter(input=>input&&input.value);
+            if (legacyCartConflict(targetForm, currentFields)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                const notice = document.createElement("p");
+                notice.className = "ncf-cart-conflict";
+                notice.setAttribute("role", "alert");
+                notice.textContent = (targetForm.ncfVariantConfig?.locale || document.documentElement.lang || "").toLowerCase().startsWith("es")
+                    ? "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar."
+                    : "Esta variante já está no carrinho com outros dados. Revise o carrinho antes de continuar.";
+                const anchor = targetForm.querySelector(".ncf-personalization");
+                if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(notice, anchor.nextSibling);
+                else targetForm.appendChild(notice);
+                return;
+            }
+            const uploads=currentFields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>Array.from(targetForm.elements).find(element=>element.name==="properties["+(field.propertyName||field.label)+"]")).filter(input=>input&&input.value);
             if(uploads.length && !uploadsApproved) {
                 event.preventDefault();event.stopImmediatePropagation();if(checkingUploads)return;checkingUploads=true;
                 const button=event.type === "click" ? event.target.closest("button[type='submit'], input[type='submit'], .js-addtocart, .js-buy-now") : event.submitter;
+                const selectedVariant = formVariantId(targetForm);
                 Promise.all(uploads.map(input=>{
                     const widget=input.closest(".ncf-field");
                     if(!widget?.ncfValidateUpload)throw new Error("Envio indisponível. Atualize a página e tente novamente.");
                     return widget.ncfValidateUpload();
                 })).then(()=>{
+                    if (formVariantId(targetForm) !== selectedVariant || targetForm.ncfSyncVariant?.() === false) return;
                     uploadsApproved=true;
                     try{if(button)button.click();else targetForm.requestSubmit();}
                     finally{setTimeout(()=>{uploadsApproved=false;},0);}
@@ -924,7 +1035,7 @@
             }
             if (purchaseComplements?.(event)) return;
             if(event.type === "submit") queueMicrotask(()=>{
-                consumeUploads(targetForm, fields);
+                consumeUploads(targetForm, currentFields);
             });
         };
         targetForm.addEventListener("submit", validateFields, true);
@@ -1375,7 +1486,7 @@
         }
     }
 
-    function renderField(field, locale) {
+    function renderField(field, locale, restoreUploads = true) {
         if (field.fieldType === "FILE_UPLOAD") {
             const host=document.createElement("div");host.className="ncf-field";
             const blocked=document.createElement("input");blocked.name="properties["+(field.propertyName||field.label)+"]";
@@ -1384,7 +1495,7 @@
             const text=document.createElement("p");text.textContent=field.label+" — Carregando envio de arquivo…";host.append(text,blocked);
             const mount=()=>{
                 if(!window.ncfBuyerUploadControl || !host.isConnected)return;
-                const control=window.ncfBuyerUploadControl(Number(storeId),Number(field.productId || findProductId(findProductForm())),field);
+                const control=window.ncfBuyerUploadControl(Number(storeId),Number(field.productId || findProductId(host.closest("form"))),field,restoreUploads);
                 host.replaceChildren(control.wrapper);
             };
             if(window.ncfBuyerUploadControl) setTimeout(mount,0);

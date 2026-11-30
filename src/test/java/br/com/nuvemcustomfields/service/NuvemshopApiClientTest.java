@@ -216,6 +216,52 @@ class NuvemshopApiClientTest {
         var noToken=store();noToken.setAccessToken(null);assertThat(client.getStorePublicUrl(noToken)).isNull();server.verify();
     }
 
+    @Test
+    void listProductVariantsLocalizesValuesFiltersMismatchesAndHandlesEmptyValues() {
+        var builder = RestClient.builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new NuvemshopApiClient(properties(), builder);
+
+        String payload = """
+                {
+                  "id": 456,
+                  "variants": [
+                    {"id": 101, "product_id": 456, "price": "50.00", "values": [{"pt": "Azul", "es": "Azul"}, {"pt": "Sem estampa", "es": "Sin estampa"}]},
+                    {"id": 102, "product_id": 456, "price": "60.00", "values": []},
+                    {"id": 0, "product_id": 456, "price": "10.00", "values": [{"pt": "Invalida"}]},
+                    {"id": 103, "product_id": 999, "price": "70.00", "values": [{"pt": "Outro produto"}]}
+                  ]
+                }
+                """;
+
+        Store brStore = store();
+        brStore.setStoreCountryCode("BR");
+        server.expect(requestTo("https://api.example.com/v1/123/products/456"))
+                .andExpect(header("Authentication", "bearer store-token"))
+                .andRespond(withSuccess(payload, MediaType.APPLICATION_JSON));
+
+        var brVariants = client.listProductVariants(brStore, 456L);
+        assertThat(brVariants).containsExactly(
+                new NuvemshopApiClient.ProductVariant(101L, "Azul / Sem estampa", "50.00"),
+                new NuvemshopApiClient.ProductVariant(102L, "", "60.00")
+        );
+
+        server.verify();
+        server.reset();
+        Store arStore = store();
+        arStore.setStoreCountryCode("AR");
+        server.expect(requestTo("https://api.example.com/v1/123/products/456"))
+                .andExpect(header("Authentication", "bearer store-token"))
+                .andRespond(withSuccess(payload, MediaType.APPLICATION_JSON));
+
+        var arVariants = client.listProductVariants(arStore, 456L);
+        assertThat(arVariants).containsExactly(
+                new NuvemshopApiClient.ProductVariant(101L, "Azul / Sin estampa", "50.00"),
+                new NuvemshopApiClient.ProductVariant(102L, "", "60.00")
+        );
+        server.verify();
+    }
+
     private Store store() {
         Store store = new Store();
         store.setStoreId(123L);

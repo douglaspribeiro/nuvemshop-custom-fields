@@ -142,7 +142,9 @@ public class PublicPersonalizationController {
                 true,
                 fields,
                 PersonalizationStyleResponse.from(store),
-                StoreLocale.tagFor(store.getStoreCountryCode())
+                StoreLocale.tagFor(store.getStoreCountryCode()),
+                false, false, rule.isVariantRestricted(),
+                rule.getVariantIds()
         ));
     }
 

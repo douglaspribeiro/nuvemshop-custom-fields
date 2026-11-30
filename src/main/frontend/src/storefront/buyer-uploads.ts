@@ -13,8 +13,14 @@ const fallbackStorage: Storage = {
 };
 export function setUploadSession(store:number,token:string) { fallbackStorage.setItem(`ncf-upload-session-${store}`,token); }
 const pendingSessions=new Map<number,Promise<string>>();
-export function createBuyerUploads(store: number, product: number, storage: Storage = fallbackStorage) {
+export function createBuyerUploads(store: number, product: number, storage: Storage = fallbackStorage, persistDraft = true) {
     let token: Promise<string> | null = null;
+    const drafts = new Map<number | undefined, string>();
+    const draftKey = (field: PersonalizationField) => `ncf-upload-${store}-${product}-${field.id}`;
+    const getDraft = (field: PersonalizationField) =>
+        persistDraft ? storage.getItem(draftKey(field)) : drafts.get(field.id);
+    const setDraft = (field: PersonalizationField, value: string) =>
+        persistDraft ? storage.setItem(draftKey(field), value) : drafts.set(field.id, value);
     const prefix = `${appOrigin()}/public/stores/${store}/buyer-uploads`;
     async function session(): Promise<string> {
         if (!token) {
@@ -48,24 +54,24 @@ export function createBuyerUploads(store: number, product: number, storage: Stor
             }
         },
         async restore(field: PersonalizationField): Promise<string> {
-            const value = await storage.getItem(`ncf-upload-${store}-${product}-${field.id}`);
+            const value = await getDraft(field);
             if (!value || !uploadValues(value).length) return "";
             try {
                 for (const part of uploadValues(value)) await result(await fetch(`${prefix}/${uploadId(part)}/validate`, { method: "POST", headers: { "X-Upload-Session": await session() } }));
                 return value;
-            } catch { await storage.setItem(`ncf-upload-${store}-${product}-${field.id}`, "");return ""; }
+            } catch { await setDraft(field, "");return ""; }
         },
         async upload(field: PersonalizationField, file: File, progress: (text: string) => void, append = false): Promise<string> {
             const maxBytes = field.maxFileBytes ?? 20_000_000;
             if (!file.size || file.size > maxBytes) throw new Error(field.locale?.startsWith("es") ? `Envía un archivo de hasta ${maxBytes / 1_000_000} MB.` : `Envie um arquivo de até ${maxBytes / 1_000_000} MB.`);
             const request = crypto.randomUUID();
-            const previous = await storage.getItem(`ncf-upload-${store}-${product}-${field.id}`);
+            const previous = await getDraft(field);
             const previousId = previous ? uploadId(previous) : undefined;
             if (append && uploadValues(previous || "").length >= (field.maxFiles ?? 1)) throw new Error(`Envie no máximo ${field.maxFiles ?? 1} arquivos.`);
             if(previousId && !append) {
                 try {await result(await fetch(`${prefix}/${previousId}`, { method: "DELETE", headers: { "X-Upload-Session": await session() } }));}
                 catch(error) {if(!["upload.not.found","upload.expired","upload.not.temporary"].includes((error as {code?:string}).code || ""))throw error;}
-                await storage.setItem(`ncf-upload-${store}-${product}-${field.id}`, "");
+                await setDraft(field, "");
             }
             const data = new FormData();
             data.append("file", file); data.append("productId", String(product)); data.append("fieldId", String(field.id));
@@ -85,17 +91,17 @@ export function createBuyerUploads(store: number, product: number, storage: Stor
             await result(await fetch(`${prefix}/${uploaded.id}/validate`, { method: "POST", headers: { "X-Upload-Session": await session() } }));
             const single = `${uploaded.name} (${uploaded.size} bytes) — ${appOrigin()}/admin/buyer-uploads/${uploaded.id}/download — ${uploaded.reference}`;
             const value = append && previous ? previous + "\n" + single : single;
-            await storage.setItem(`ncf-upload-${store}-${product}-${field.id}`, value);
+            await setDraft(field, value);
             progress(`Enviado: ${uploaded.name} (${uploaded.size} bytes).`);
             return value;
         },
         async remove(field: PersonalizationField, value: string) {
             for (const part of uploadValues(value)) await result(await fetch(`${prefix}/${uploadId(part)}`, { method: "DELETE", headers: { "X-Upload-Session": await session() } }));
-            const previous = await storage.getItem(`ncf-upload-${store}-${product}-${field.id}`) || "";
+            const previous = await getDraft(field) || "";
             const remaining = uploadValues(previous).filter(part => !uploadValues(value).some(removed => uploadId(removed) === uploadId(part))).join("\n");
-            await storage.setItem(`ncf-upload-${store}-${product}-${field.id}`, remaining);
+            await setDraft(field, remaining);
             return remaining;
         },
-        async forget(field: PersonalizationField) { await storage.setItem(`ncf-upload-${store}-${product}-${field.id}`, ""); },
+        async forget(field: PersonalizationField) { await setDraft(field, ""); },
     };
 }
