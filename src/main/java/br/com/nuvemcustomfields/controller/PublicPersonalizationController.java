@@ -6,6 +6,7 @@ import br.com.nuvemcustomfields.dto.FieldResponse;
 import br.com.nuvemcustomfields.dto.PersonalizationResponse;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.dto.PersonalizationStyleResponse;
+import br.com.nuvemcustomfields.entity.FieldType;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
@@ -138,12 +139,18 @@ public class PublicPersonalizationController {
         if (fields.isEmpty()) return new CachedPersonalization(true, rule.getFields().isEmpty()
                 ? PersonalizationResponse.disabled()
                 : PersonalizationResponse.paused(StoreLocale.tagFor(store.getStoreCountryCode()), PersonalizationStyleResponse.from(store)));
-        return new CachedPersonalization(true, new PersonalizationResponse(
+        var response = new PersonalizationResponse(
                 true,
                 fields,
                 PersonalizationStyleResponse.from(store),
                 StoreLocale.tagFor(store.getStoreCountryCode())
-        ));
+        );
+        var preview = rule.getLivePreview();
+        if (features.allows(storeId, FeatureAccessProperties.Feature.LIVE_PREVIEW) && preview != null && preview.valid()
+                && fields.stream().anyMatch(field -> preview.fieldId().equals(field.id()) && field.fieldType() == FieldType.TEXT)) {
+            response = response.withLivePreview(preview);
+        }
+        return new CachedPersonalization(true, response);
     }
 
     @GetMapping("/public/stores/{storeId}/style")

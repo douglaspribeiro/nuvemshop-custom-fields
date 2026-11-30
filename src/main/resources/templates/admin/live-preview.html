@@ -1,0 +1,85 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="#{live.preview.title}"></title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+    <link rel="stylesheet" th:href="@{/styles/merchant.css(v=${assetVersion})}">
+    <script th:src="@{/assets/admin-live-preview.js(v=${assetVersion})}" defer></script>
+</head>
+<body class="merchant-page">
+<th:block th:replace="~{fragments/merchant-shell :: navigation('products')}"></th:block>
+<main class="shell" th:with="preview=${rule.livePreview}">
+    <header class="page-header">
+        <div>
+            <h1 th:text="#{live.preview.title}"></h1>
+            <p th:text="${rule.productName} ?: #{admin.fields.product.fallback(${rule.productId})}"></p>
+        </div>
+        <a class="button" th:href="@{/admin/products/{id}/fields(id=${rule.productId})}" th:text="#{live.preview.back}"></a>
+    </header>
+    <p class="notice" role="status" th:if="${previewSaved}" th:text="#{live.preview.saved}"></p>
+    <p class="notice" role="status" th:if="${previewRemoved}" th:text="#{live.preview.removed}"></p>
+    <p class="notice error" role="alert" th:if="${previewError}" th:text="#{${previewError}}"></p>
+    <p class="notice error" role="alert" th:if="${catalogUnavailable == true and previewError != 'live.preview.catalog.error'}"
+       th:text="#{live.preview.catalog.error}"></p>
+    <section class="panel">
+        <p th:text="#{live.preview.intro}"></p>
+        <p class="muted" th:if="${#lists.isEmpty(textFields)}" th:text="#{live.preview.no.fields}"></p>
+        <p class="muted" th:if="${catalogUnavailable != true and #lists.isEmpty(catalogImages)}" th:text="#{live.preview.no.images}"></p>
+        <form class="form" data-live-preview-form th:if="${!#lists.isEmpty(textFields) and !#lists.isEmpty(catalogImages)}"
+              th:action="@{/admin/products/{id}/live-preview(id=${rule.productId})}" method="post">
+            <input type="hidden" name="token" th:value="${previewToken}">
+            <label>
+                <span th:text="#{live.preview.image}"></span>
+                <select name="imageId" required>
+                    <option value="" th:text="#{live.preview.choose.image}"></option>
+                    <option th:each="photo : ${catalogImages}" th:value="${photo.id}"
+                            th:selected="${preview != null and photo.id == preview.imageId}"
+                            th:attr="data-image-url=${photo.url}"
+                            th:text="#{live.preview.image.number(${photo.position})}"></option>
+                </select>
+            </label>
+            <label>
+                <span th:text="#{live.preview.field}"></span>
+                <select name="fieldId" required>
+                    <option value="" th:text="#{live.preview.choose.field}"></option>
+                    <option th:each="field : ${textFields}" th:value="${field.id}"
+                            th:selected="${preview != null and field.id == preview.fieldId}" th:text="${field.label}"></option>
+                </select>
+            </label>
+            <fieldset aria-describedby="preview-area-help">
+                <legend th:text="#{live.preview.area}"></legend>
+                <p class="muted" id="preview-area-help" th:text="#{live.preview.area.help}"></p>
+                <div class="form">
+                    <label><span th:text="#{live.preview.left}"></span>
+                        <input name="left" type="number" required min="0" max="90" th:value="${preview?.left ?: 20}"></label>
+                    <label><span th:text="#{live.preview.top}"></span>
+                        <input name="top" type="number" required min="0" max="90" th:value="${preview?.top ?: 40}"></label>
+                    <label><span th:text="#{live.preview.width}"></span>
+                        <input name="width" type="number" required min="10" max="100" th:value="${preview?.width ?: 60}"></label>
+                    <label><span th:text="#{live.preview.height}"></span>
+                        <input name="height" type="number" required min="10" max="100" th:value="${preview?.height ?: 20}"></label>
+                </div>
+            </fieldset>
+            <figure data-live-preview-figure hidden
+                    style="position:relative; overflow:hidden; margin:0; width:min(100%,360px)">
+                <img data-live-preview-image th:alt="#{live.preview.image}" width="360" referrerpolicy="no-referrer"
+                     style="display:block; width:100%; height:auto">
+                <span data-live-preview-area hidden aria-hidden="true"
+                      style="position:absolute; box-sizing:border-box; border:2px dashed white; box-shadow:0 0 0 1px #232323; pointer-events:none"></span>
+            </figure>
+            <p role="status" class="muted" data-live-preview-status
+               th:attr="data-loading=#{live.preview.image.loading},data-error=#{live.preview.image.error},data-invalid=#{live.preview.area.invalid}"></p>
+            <div><button type="submit" class="button primary" th:text="#{live.preview.save}"></button></div>
+        </form>
+    </section>
+    <section class="panel" th:if="${preview != null}">
+        <form th:action="@{/admin/products/{id}/live-preview/remove(id=${rule.productId})}" method="post">
+            <input type="hidden" name="token" th:value="${previewToken}">
+            <button type="submit" class="button" th:text="#{live.preview.remove}"></button>
+        </form>
+    </section>
+</main>
+</body>
+</html>
