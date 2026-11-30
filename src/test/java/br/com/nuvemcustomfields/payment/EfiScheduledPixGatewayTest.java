@@ -79,6 +79,24 @@ class EfiScheduledPixGatewayTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"\"inválido\"", "42", "false", "{}"})
+    void rejectsNonArrayDebitsWithoutCancellingOrUpdatingPendingAttempt(String field) throws Exception {
+        stubPendingRecurrence(PAYMENT_ID);
+        var remote = mapper.createArrayNode();
+        remote.addObject().put("idProprio", REFERENCE)
+                .put("identificadorPagamento", PAYMENT_ID).put("valor", "10.00").put("status", "pendente")
+                .set("recorrencias", mapper.readTree(field));
+        when(client.list(any(), any())).thenReturn(remote);
+
+        assertThatThrownBy(() -> gateway.closePending(12L, REFERENCE, "cancelada", false))
+                .isInstanceOf(PaymentGatewayException.class);
+
+        verify(client, never()).cancel(anyString());
+        verify(db).query(contains("and store_id=?"), any(RowMapper.class), eq(REFERENCE), eq(ENVIRONMENT), eq(12L));
+        verifyNoMoreInteractions(db);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"ativa", "cancelada"})
     void reconcilesRemoteAuthorizationPaymentOrTerminalStatusWithoutRequestingCancellation(String status) throws Exception {
         stubPendingRecurrence(PAYMENT_ID);

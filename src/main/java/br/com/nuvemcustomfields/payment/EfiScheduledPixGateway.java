@@ -137,6 +137,10 @@ public class EfiScheduledPixGateway implements PaymentGateway {
         boolean awaitingConsent = Set.of("pendente", "reenvio").contains(local.status());
         if (found.isPresent()) {
             JsonNode remote = found.get();
+            JsonNode debits = remote.path("recorrencias");
+            if (remote.hasNonNull("recorrencias") && !debits.isArray()) {
+                throw new PaymentGatewayException("Dados da recorrência Pix inválidos.");
+            }
             String status = remote.path("status").asText();
             GatewaySubscription verified;
             try {
@@ -148,7 +152,7 @@ public class EfiScheduledPixGateway implements PaymentGateway {
                 return Optional.of(readSubscription(requestId, local, remote, true));
             }
             if (!awaitingConsent || !"pendente".equals(status) || !"pending".equals(verified.status())
-                    || !remote.path("recorrencias").isEmpty()) {
+                    || !debits.isEmpty()) {
                 throw new PaymentGatewayException("A tentativa Pix ainda precisa ser conciliada.");
             }
             paymentId = remote.path("identificadorPagamento").asText();
