@@ -40,6 +40,8 @@ export type PersonalizationStyle = {
 
 /** Espelha br.com.nuvemcustomfields.dto.PersonalizationResponse. */
 export type PersonalizationConfig = {
+    variantRestricted?: boolean;
+    variantIds?: number[];
 	enabled: boolean;
     paused?: boolean;
     complements?: boolean;
@@ -105,6 +107,8 @@ function normalize(config: PersonalizationConfig): PersonalizationConfig {
 	return {
 		enabled: true,
         complements: config.complements === true,
+        variantRestricted: config.variantRestricted === true,
+        variantIds: (config.variantIds ?? []).filter(id => Number.isSafeInteger(id) && id > 0),
 		fields: (config.fields ?? []).filter((field) => !!field?.label).map(field => ({
             ...field,
             locale: config.locale,

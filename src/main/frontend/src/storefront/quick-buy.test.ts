@@ -192,3 +192,44 @@ it("keeps action event identifiers separate for two configured cards",async()=>{
  const first=render.mock.calls.filter(([slot])=>slot==='modal_content').slice(-1)[0][1];
  expect(nodes(first).some(n=>n.name==='ncf-quickbuy-456-Moagem')).toBe(true);
 });
+
+it("clears values when switching through a variant without personalization",async()=>{
+    fetchPolicy.mockResolvedValue({ok:true,json:async()=>({...configured,variantRestricted:true,variantIds:[789]})});
+    const item={...product,variants:[...product.variants,{id:790,values:[{pt:"Sem personalização"}]}]};
+    listeners.get("quickbuy:open")!({...state,eventPayload:item} as unknown as NubeSDKState);
+    await vi.waitFor(()=>expect(control("ncf-quickbuy-variant")).toBeDefined());
+    expect(control("ncf-quickbuy-456-Moagem")).toBeUndefined();
+    control("ncf-quickbuy-variant").onChange!({value:"789"});
+    const old=control("ncf-quickbuy-456-Moagem");
+    old.onChange!({value:"Molido"});
+    control("ncf-quickbuy-variant").onChange!({value:"790"});
+    expect(control("ncf-quickbuy-456-Moagem")).toBeUndefined();
+    button().onClick!();
+    expect(additions()).toEqual([{product_id:456,variant_id:790,quantity:1,properties:{}}]);
+    quick.finished({...state,eventPayload:{product_id:456,variant_id:790,properties:{}}} as NubeSDKState,true);
+    control("ncf-quickbuy-variant").onChange!({value:"789"});
+    old.onChange!({value:"Molido"});
+    expect(control("ncf-quickbuy-456-Moagem").value).toBe("");
+    button().onClick!();
+    expect(additions()).toHaveLength(1);
+});
+
+it("shows conflict message on quick-buy simple variant when cart already has conflicting variant properties", async () => {
+    fetchPolicy.mockResolvedValue({
+        ok: true,
+        json: async () => ({ ...configured, variantRestricted: true, variantIds: [789] }),
+    } as Response);
+    state = {
+        ...state,
+        cart: { items: [{ id: 1, product_id: 456, variant_id: 790, properties: { Moagem: "Grão" } }] },
+    } as unknown as NubeSDKState;
+    const handled = quick.intercept(add(456, 1, 2, 790));
+    expect(handled).toBe(true);
+    await vi.waitFor(() => expect(answer()).toEqual({
+        request_id: "native",
+        proceed: false,
+        reason: "personalization_cart_conflict",
+    }));
+    const notice = render.mock.calls.find(([slot]) => slot === "before_main_content")?.[1];
+    expect(JSON.stringify(notice)).toContain("já está no carrinho com outros dados");
+});

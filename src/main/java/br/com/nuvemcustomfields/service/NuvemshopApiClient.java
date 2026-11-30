@@ -270,6 +270,24 @@ public class NuvemshopApiClient {
                 .header("Authentication","bearer "+store.getAccessToken()).retrieve().body(JsonNode.class);
     }
 
+    public record ProductVariant(Long id, String name, String price) {}
+
+    public java.util.List<ProductVariant> listProductVariants(Store store, long productId) {
+        JsonNode product = getCatalogProduct(store, productId);
+        var variants = new java.util.ArrayList<ProductVariant>();
+        for (JsonNode variant : product.path("variants")) {
+            if (variant.path("id").asLong() <= 0 || variant.path("product_id").asLong(productId) != productId) continue;
+            var names = new java.util.ArrayList<String>();
+            String language = br.com.nuvemcustomfields.i18n.StoreLocale.forCountry(store.getStoreCountryCode()).getLanguage();
+            for (JsonNode value : variant.path("values")) {
+                String preferred = value.path(language).asText("");
+                names.add(preferred.isBlank() ? localizedName(value, "") : preferred);
+            }
+            variants.add(new ProductVariant(variant.path("id").asLong(), String.join(" / ", names), variant.path("price").asText()));
+        }
+        return java.util.List.copyOf(variants);
+    }
+
     public ProductSummary getProduct(Store store,long productId) {
         JsonNode product = getCatalogProduct(store, productId);
         return new ProductSummary(productId, localizedName(product.path("name"), "Produto"), productImageUrl(product));
