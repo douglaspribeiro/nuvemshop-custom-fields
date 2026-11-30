@@ -1,11 +1,13 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.entity.LivePreviewComposition;
 import br.com.nuvemcustomfields.i18n.AppLocaleResolver;
 import br.com.nuvemcustomfields.i18n.Messages;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.service.BuyerUploadLedger;
 import br.com.nuvemcustomfields.service.BuyerUploadPolicy;
 import br.com.nuvemcustomfields.service.BuyerUploadService;
+import br.com.nuvemcustomfields.service.LivePreviewArtwork;
 import br.com.nuvemcustomfields.service.OrderProductionService;
 import br.com.nuvemcustomfields.service.ProductionAccessService;
 import br.com.nuvemcustomfields.service.ProductionItemExportService;
@@ -59,16 +61,18 @@ public class ProductionItemsController {
     private final BuyerUploadService uploads;
     private final ProductionMediaService media;
     private final ProductionItemExportService exports;
+    private final LivePreviewArtwork artwork;
     private final Messages messages;
 
     public ProductionItemsController(ProductionAccessService access, ProductionItemService items,
                                      BuyerUploadService uploads, ProductionMediaService media, Messages messages,
-                                     ProductionItemExportService exports) {
+                                     ProductionItemExportService exports, LivePreviewArtwork artwork) {
         this.access = access;
         this.items = items;
         this.uploads = uploads;
         this.media = media;
         this.exports = exports;
+        this.artwork = artwork;
         this.messages = messages;
     }
 
@@ -153,8 +157,33 @@ public class ProductionItemsController {
         model.addAttribute("item", item);
         model.addAttribute("history", items.history(authorization.store(), key));
         model.addAttribute("files", items.files(authorization.store(), item));
+        model.addAttribute("artwork", artwork.faces(authorization.store().getStoreId(), key));
         model.addAttribute("imagesAvailable", Instant.now().isBefore(item.createdAt().plus(BuyerUploadPolicy.ORDER_RETENTION)));
         return "production/item";
+    }
+
+    @GetMapping("/production/orders/{orderId}/items/{itemId}/artwork/{face}/{layer}")
+    ResponseEntity<StreamingResponseBody> artwork(@PathVariable long orderId, @PathVariable long itemId,
+            @PathVariable int face, @PathVariable String layer, @RequestParam(defaultValue = "false") boolean download,
+            HttpServletRequest request) {
+        var authorization = require(request);
+        var key = new Key(orderId, itemId);
+        var store = authorization.store();
+        items.get(store, key);
+        if (face < 1 || face > LivePreviewComposition.MAX_FACES
+                || !(layer.equals("presentation") || layer.equals("overlay"))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        var body = artwork.image(store.getStoreId(), key, face, layer.equals("overlay"));
+        if (body == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var disposition = download ? ContentDisposition.attachment() : ContentDisposition.inline();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.filename("face-" + face + "-" + layer + ".png").build().toString())
+                .contentType(MediaType.IMAGE_PNG).contentLength(body.length)
+                .body(output -> {
+                    access.require(authorization.member().id());
+                    output.write(body);
+                });
     }
 
     @PostMapping("/production/orders/{orderId}/items/{itemId}")
@@ -242,6 +271,17 @@ public class ProductionItemsController {
         var item = items.get(store, new Key(orderId, itemId));
         if (items.files(store, item).stream().noneMatch(file -> file.id().equals(id))) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        String composition = items.compositionFile(store, item, id);
+        if (composition != null) {
+            byte[] body = composition.getBytes(StandardCharsets.UTF_8);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("composicao.json").build().toString())
+                    .contentType(MediaType.APPLICATION_JSON).contentLength(body.length)
+                    .body(output -> {
+                        access.require(authorization.member().id());
+                        output.write(body);
+                    });
         }
         BuyerUploadService.ArchiveFile file;
         try {

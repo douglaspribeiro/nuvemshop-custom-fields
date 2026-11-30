@@ -48,7 +48,7 @@ RUN rm -rf /opt/java/openjdk
 COPY --from=runtime-java /jdk/ /opt/java/openjdk/
 ENV JAVA_VERSION=25.0.5.1.2
 RUN grep -Fx 'IMPLEMENTOR_VERSION="Corretto-25.0.5.1.2"' "$JAVA_HOME/release" && java -version
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && apt-get install -y --no-install-recommends curl fontconfig fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 ARG APP_VERSION=unknown

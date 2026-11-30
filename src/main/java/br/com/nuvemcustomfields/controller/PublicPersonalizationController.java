@@ -6,6 +6,7 @@ import br.com.nuvemcustomfields.dto.FieldResponse;
 import br.com.nuvemcustomfields.dto.PersonalizationResponse;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.dto.PersonalizationStyleResponse;
+import br.com.nuvemcustomfields.entity.FieldType;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
@@ -13,7 +14,11 @@ import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
 import br.com.nuvemcustomfields.service.PlanLimitService;
+import br.com.nuvemcustomfields.service.LivePreviewPurchases;
+import br.com.nuvemcustomfields.service.OrderProductionService;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -143,14 +148,29 @@ public class PublicPersonalizationController {
         if (fields.isEmpty()) return new CachedPersonalization(true, rule.getFields().isEmpty()
                 ? PersonalizationResponse.disabled()
                 : PersonalizationResponse.paused(StoreLocale.tagFor(store.getStoreCountryCode()), PersonalizationStyleResponse.from(store)));
-        return new CachedPersonalization(true, new PersonalizationResponse(
+        var response = new PersonalizationResponse(
                 true,
                 fields,
                 PersonalizationStyleResponse.from(store),
                 StoreLocale.tagFor(store.getStoreCountryCode()),
                 false, false, rule.isVariantRestricted(),
-                rule.getVariantIds()
-        ));
+                rule.getVariantIds(), null, List.of(), null
+        );
+        if (features.allows(storeId, FeatureAccessProperties.Feature.LIVE_PREVIEW)) {
+            response = withLivePreview(response, rule, OrderProductionService.allowed(store));
+        }
+        return new CachedPersonalization(true, response);
+    }
+
+    private PersonalizationResponse withLivePreview(PersonalizationResponse response, PersonalizationRule rule,
+                                                    boolean confirmable) {
+        var fieldIds = response.fields().stream().filter(field -> field.id() != null && field.fieldType() == FieldType.TEXT)
+                .map(FieldResponse::id).collect(Collectors.toSet());
+        var faces = LivePreviewPurchases.visibleFaces(rule, fieldIds);
+        if (faces.isEmpty()) return response;
+        var visible = rule.getLivePreviewFacesJson() == null
+                ? response.withLivePreview(rule.getLivePreview()) : response.withLivePreviewFaces(faces);
+        return confirmable ? visible.withLivePreviewRevision(LivePreviewPurchases.revision(faces, response.fields())) : visible;
     }
 
     @GetMapping("/public/stores/{storeId}/style")
