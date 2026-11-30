@@ -5,6 +5,8 @@ import br.com.nuvemcustomfields.repository.*;
 import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -85,6 +87,25 @@ class MerchantRateBoxServiceTest {
         service.rate(42L,entry.getId(),5,null);verify(ratings,times(1)).saveAndFlush(entry);
         assertThatThrownBy(()->service.rate(42L,entry.getId(),4,"Different")).hasMessage("ratebox.unavailable");
     }
+    @ParameterizedTest
+    @CsvSource({
+            "BR, https://www.nuvemshop.com.br/loja-aplicativos-nuvem/campos-personalizados7/rating",
+            ", https://www.nuvemshop.com.br/loja-aplicativos-nuvem/campos-personalizados7/rating",
+            "AR, https://www.tiendanube.com/tienda-aplicaciones-nube/campos-personalizados7/rating",
+            "MX, https://www.tiendanube.com/tienda-aplicaciones-nube/campos-personalizados7/rating",
+            "CL, https://www.tiendanube.com/tienda-aplicaciones-nube/campos-personalizados7/rating",
+            "CO, https://www.tiendanube.com/tienda-aplicaciones-nube/campos-personalizados7/rating"
+    })
+    void fiveStarsReturnsTheLocalizedReviewUrlOnFirstSubmissionAndRetry(String country, String expectedUrl) {
+        store.setStoreCountryCode(country);
+        var entry = new MerchantRating(42L, now.minusSeconds(10));
+        when(ratings.findByIdAndStoreId(entry.getId(), 42L)).thenReturn(Optional.of(entry));
+
+        assertThat(service.rate(42L, entry.getId(), 5, null).reviewUrl()).isEqualTo(expectedUrl);
+        assertThat(service.rate(42L, entry.getId(), 5, null).reviewUrl()).isEqualTo(expectedUrl);
+        verify(ratings, times(1)).saveAndFlush(entry);
+    }
+
     @Test void oneToFourStoreFeedbackAndRejectInvalidOrAnotherStoresPrompt(){
         for(int score=1;score<=4;score++){
             var entry=new MerchantRating(42L,now);when(ratings.findByIdAndStoreId(entry.getId(),42L)).thenReturn(Optional.of(entry));

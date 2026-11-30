@@ -43,6 +43,20 @@ class MessageBundleParityTest {
                 .isLessThan(pt.stringPropertyNames().size() / 4);
     }
 
+    @Test
+    void publicReviewMessagesUseTheLocalMarketplaceBrand() throws IOException {
+        Properties pt = load("/messages.properties");
+        Properties es = load("/messages_es.properties");
+
+        assertThat(pt.getProperty("ratebox.public.question")).endsWith("da Nuvemshop?");
+        assertThat(pt.getProperty("ratebox.public.action")).isEqualTo("Avaliar na Nuvemshop");
+        assertThat(pt.getProperty("ratebox.public.help")).endsWith("na Nuvemshop.");
+
+        assertThat(es.getProperty("ratebox.public.question")).endsWith("de Tiendanube?");
+        assertThat(es.getProperty("ratebox.public.action")).isEqualTo("Evaluar en Tiendanube");
+        assertThat(es.getProperty("ratebox.public.help")).endsWith("de Tiendanube.");
+    }
+
     private Properties load(String resource) throws IOException {
         Properties properties = new Properties();
         try (InputStream stream = getClass().getResourceAsStream(resource)) {
