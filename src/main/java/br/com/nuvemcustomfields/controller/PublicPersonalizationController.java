@@ -6,6 +6,8 @@ import br.com.nuvemcustomfields.dto.FieldResponse;
 import br.com.nuvemcustomfields.dto.PersonalizationResponse;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.dto.PersonalizationStyleResponse;
+import br.com.nuvemcustomfields.entity.FieldType;
+import br.com.nuvemcustomfields.entity.LivePreviewComposition;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
@@ -14,6 +16,8 @@ import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
 import br.com.nuvemcustomfields.service.PlanLimitService;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -143,14 +147,33 @@ public class PublicPersonalizationController {
         if (fields.isEmpty()) return new CachedPersonalization(true, rule.getFields().isEmpty()
                 ? PersonalizationResponse.disabled()
                 : PersonalizationResponse.paused(StoreLocale.tagFor(store.getStoreCountryCode()), PersonalizationStyleResponse.from(store)));
-        return new CachedPersonalization(true, new PersonalizationResponse(
+        var response = new PersonalizationResponse(
                 true,
                 fields,
                 PersonalizationStyleResponse.from(store),
                 StoreLocale.tagFor(store.getStoreCountryCode()),
                 false, false, rule.isVariantRestricted(),
-                rule.getVariantIds()
-        ));
+                rule.getVariantIds(), null, List.of()
+        );
+        if (features.allows(storeId, FeatureAccessProperties.Feature.LIVE_PREVIEW)) {
+            response = withLivePreview(response, rule);
+        }
+        return new CachedPersonalization(true, response);
+    }
+
+    private PersonalizationResponse withLivePreview(PersonalizationResponse response, PersonalizationRule rule) {
+        var fieldIds = response.fields().stream().filter(field -> field.id() != null && field.fieldType() == FieldType.TEXT)
+                .map(FieldResponse::id).collect(Collectors.toSet());
+        if (rule.getLivePreviewFacesJson() != null) {
+            try {
+                return response.withLivePreviewFaces(LivePreviewComposition.fromJson(rule.getLivePreviewFacesJson()).visible(fieldIds));
+            } catch (IllegalArgumentException invalid) {
+                return response;
+            }
+        }
+        var preview = rule.getLivePreview();
+        return preview != null && preview.valid() && fieldIds.contains(preview.fieldId())
+                ? response.withLivePreview(preview) : response;
     }
 
     @GetMapping("/public/stores/{storeId}/style")

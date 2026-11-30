@@ -143,6 +143,87 @@ describe("SDK storefront without a legacy script", () => {
         expect(send.mock.calls.some(([event]) => event === "cart:open")).toBe(true);
     });
 
+    it("updates only the preview slot while typing and sends the original cart properties", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true,
+            fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+            livePreview: {imageUrl: "https://cdn.example.test/base.jpg", fieldId: 14, left: 10, top: 20, width: 70, height: 40},
+        })}));
+        await boot();
+        const preview = () => {
+            const updates = render.mock.calls.filter(([slot]) => slot === "after_product_detail_price");
+            return JSON.stringify(updates[updates.length - 1]?.[1]);
+        };
+        expect(preview()).toContain("Preencha");
+        const form = currentTree();
+        render.mockClear();
+        field(form)!.onChange!({value: "Ana"});
+        expect(render.mock.calls.map(([slot]) => slot)).toEqual(["after_product_detail_price"]);
+        expect(preview()).toContain("Ana");
+        expect(preview()).toContain("20%");
+        action(form)!.onClick!();
+        expect(send.mock.calls.find(([event]) => event === "cart:add")![1]().cart.items[0].properties).toEqual({Nome: "Ana"});
+        listeners.get("location:updated")!({...state, location: {page: {type: "home"}}} as unknown as NubeSDKState);
+        expect(nube.clearSlot).toHaveBeenCalledWith("after_product_detail_price");
+    });
+
+    it.each([
+        {description: "an accent in the curve", value: "Jose\u0301", expected: "e\u0301", truncated: false, segmenter: true},
+        {description: "an accent at the truncation boundary", value: "Jose\u0301!!", expected: "e\u0301", truncated: true, segmenter: true},
+        {description: "a browser without grapheme segmentation", value: "Jose\u0301!!", expected: "Jose\u0301!!", truncated: false, segmenter: false},
+    ])("preserves $description when switching faces and keeps the exact cart text", async ({value, expected, truncated, segmenter}) => {
+        if (!segmenter) {
+            vi.stubGlobal("Intl", Object.create(Intl, {Segmenter: {value: undefined}}));
+        }
+        const area = {fieldId: 14, left: 12, top: 20, width: 30, height: 45, font: "SERIF", color: "#813433",
+            size: 10, alignment: "END", rotation: -15, curve: 25};
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true,
+            fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+            livePreviewFaces: [
+                {name: "Frente", imageUrl: "https://cdn.example.test/front.jpg", areas: [{...area, curve: 0}]},
+                {name: "Verso", imageUrl: "https://cdn.example.test/back.jpg", areas: [area]},
+            ],
+        })}));
+        await boot();
+        const form = currentTree();
+        const previewTree = () => {
+            const updates = render.mock.calls.filter(([slot]) => slot === "after_product_detail_price");
+            return updates[updates.length - 1][1] as Node;
+        };
+        field(form)!.onChange!({value});
+        expect(JSON.stringify(previewTree())).toContain("front.jpg");
+        const select = field(previewTree())!;
+        expect(select.options?.map(item => item.label)).toEqual(["Frente", "Verso"]);
+        render.mockClear();
+        select.onChange!({value: "1"});
+        expect(render.mock.calls.map(([slot]) => slot)).toEqual(["after_product_detail_price"]);
+        expect(JSON.stringify(previewTree())).toContain("back.jpg");
+        expect(JSON.stringify(previewTree())).toContain("rotate(-15deg)");
+        expect(JSON.stringify(previewTree())).toContain("serif");
+        expect(JSON.stringify(previewTree())).toContain("#813433");
+        const curved = JSON.stringify(previewTree());
+        expect(curved).toContain(JSON.stringify(expected));
+        expect(curved).not.toContain(JSON.stringify("\u0301"));
+        expect(curved.includes(JSON.stringify("…"))).toBe(truncated);
+        expect(curved).not.toContain("Preencha");
+        field(previewTree())!.onChange!({value: "0"});
+        expect(JSON.stringify(previewTree())).toContain(value);
+        action(form)!.onClick!();
+        expect(send.mock.calls.find(([event]) => event === "cart:add")![1]().cart.items[0].properties).toEqual({Nome: value});
+    });
+
+    it("keeps the standard form when the preview configuration is invalid", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true,
+            fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+            livePreview: {imageUrl: "https://cdn.example.test/base.jpg", fieldId: 14, left: 90, top: 20, width: 70, height: 40},
+        })}));
+        await boot();
+        expect(field(currentTree())?.name).toBe("Nome");
+        expect(render.mock.calls.every(([slot]) => slot === "before_product_detail_add_to_cart")).toBe(true);
+    });
+
     it("clips typed or pasted text at the configured limit", async () => {
         await boot();
         field(render.mock.calls[render.mock.calls.length - 1][1])!.onChange!({value:"A".repeat(31)});
@@ -275,15 +356,17 @@ describe("SDK storefront without a legacy script", () => {
 
 
     it("hides excluded variants, drops stale drafts and reopens empty required fields", async () => {
-        const fields = [{label:"Nome",propertyName:"Nome",fieldType:"TEXT",required:true,maxLength:30,options:[]}];
-        vi.mocked(fetch).mockResolvedValue({ok:true,json:async()=>({...DISABLED,enabled:true,variantRestricted:true,variantIds:[101],fields})} as Response);
+        const fields = [{id:14,label:"Nome",propertyName:"Nome",fieldType:"TEXT",required:true,maxLength:30,options:[]}];
+        const livePreview = {imageUrl: "https://cdn.example.test/base.jpg", fieldId: 14, left: 10, top: 20, width: 70, height: 40};
+        vi.mocked(fetch).mockResolvedValue({ok:true,json:async()=>({...DISABLED,enabled:true,variantRestricted:true,variantIds:[101],fields,livePreview})} as Response);
         await boot();
         const page = state.location.page;
         if (page?.type === "product") page.data.product.variants.push({id:999} as typeof page.data.product.variants[number]);
         const original = field(render.mock.calls[render.mock.calls.length - 1][1])!;
+        expect(render).toHaveBeenCalledWith("after_product_detail_price", expect.anything());
         original.onChange!({value:"Ana"});
         listeners.get("product:variant_selected")!({...state,eventPayload:{variant_id:999}} as unknown as NubeSDKState);
-        expect(nube.clearSlot).toHaveBeenCalled();
+        expect(nube.clearSlot).toHaveBeenCalledWith("after_product_detail_price");
         send.mockClear();add("plain",999);
         expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(true);
         expect(send.mock.calls.some(c=>c[0]==="cart:add")).toBe(false);
