@@ -35,10 +35,20 @@ export type PersonalizationStyle = {
 };
 
 /** Espelha br.com.nuvemcustomfields.dto.PersonalizationResponse. */
+export type LivePreviewConfig = {
+    imageUrl: string;
+    fieldId: number;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+};
+
 export type PersonalizationConfig = {
 	enabled: boolean;
     paused?: boolean;
     complements?: boolean;
+    livePreview?: LivePreviewConfig;
 	fields: PersonalizationField[];
 	style: PersonalizationStyle;
 	locale: string;
@@ -97,10 +107,25 @@ export async function fetchConfigRequired(store: number, productId: number, time
         : body.complements === true ? {...DISABLED, complements: true} : DISABLED;
 }
 
+function normalizeLivePreview(preview: LivePreviewConfig | undefined): LivePreviewConfig | undefined {
+    if (!preview || typeof preview.imageUrl !== "string" || !Number.isSafeInteger(preview.fieldId) || preview.fieldId <= 0)
+        return undefined;
+    const {left, top, width, height} = preview;
+    if (![left, top, width, height].every(Number.isInteger) || left < 0 || top < 0 || width < 10 || height < 10
+            || left + width > 100 || top + height > 100) return undefined;
+    try {
+        const url = new URL(preview.imageUrl);
+        return url.protocol === "https:" && !url.username && !url.password && !url.hash ? preview : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
 function normalize(config: PersonalizationConfig): PersonalizationConfig {
 	return {
 		enabled: true,
         complements: config.complements === true,
+        ...(config.livePreview ? {livePreview: normalizeLivePreview(config.livePreview)} : {}),
 		fields: (config.fields ?? []).filter((field) => !!field?.label).map(field => ({
             ...field,
             locale: config.locale,

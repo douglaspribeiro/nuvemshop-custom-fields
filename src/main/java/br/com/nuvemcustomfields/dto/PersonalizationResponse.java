@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.dto;
 
 import br.com.nuvemcustomfields.i18n.StoreLocale;
+import br.com.nuvemcustomfields.entity.LivePreview;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
@@ -15,19 +16,27 @@ public record PersonalizationResponse(
         PersonalizationStyleResponse style,
         String locale,
         boolean paused,
-        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean complements
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean complements,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Preview livePreview
 ) {
 
     public PersonalizationResponse(boolean enabled, List<FieldResponse> fields, PersonalizationStyleResponse style, String locale) {
-        this(enabled, fields, style, locale, false, false);
+        this(enabled, fields, style, locale, false, false, null);
     }
 
     public PersonalizationResponse withComplements() {
-        return new PersonalizationResponse(enabled, fields, style, locale, paused, true);
+        return new PersonalizationResponse(enabled, fields, style, locale, paused, true, livePreview);
+    }
+
+    public record Preview(String imageUrl, Long fieldId, int left, int top, int width, int height) {}
+
+    public PersonalizationResponse withLivePreview(LivePreview value) {
+        return new PersonalizationResponse(enabled, fields, style, locale, paused, complements,
+                new Preview(value.imageUrl(), value.fieldId(), value.left(), value.top(), value.width(), value.height()));
     }
 
     public static PersonalizationResponse paused(String locale, PersonalizationStyleResponse style) {
-        return new PersonalizationResponse(false, List.of(), style, locale, true, false);
+        return new PersonalizationResponse(false, List.of(), style, locale, true, false, null);
     }
 
     public static PersonalizationResponse disabled() {

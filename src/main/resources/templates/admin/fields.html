@@ -17,7 +17,11 @@
             <h1 th:text="${rule.productName} ?: #{admin.fields.product.fallback(${rule.productId})}">Produto</h1>
             <p th:text="#{merchant.fields.intro}">Defina os dados preenchidos pelo cliente.</p>
         </div>
-        <a class="button" th:href="@{/admin/products}" th:text="#{admin.products.title}">Produtos</a>
+        <div>
+            <a class="button" th:if="${livePreviewVisible}"
+               th:href="@{/admin/products/{id}/live-preview(id=${rule.productId})}" th:text="#{live.preview.title}"></a>
+            <a class="button" th:href="@{/admin/products}" th:text="#{admin.products.title}">Produtos</a>
+        </div>
     </section>
 
     <div id="template-ui" hidden th:attr="data-copy-prompt=#{template.copy.prompt},data-failed=#{template.failed},data-saved=#{template.saved}"></div>
