@@ -54,6 +54,13 @@ public class BuyerFileValidator {
                     for (var page:pdf.getPages()) if (!page.getAnnotations().isEmpty()) throw new IllegalArgumentException();
                 }
                 format="PDF";
+            } else if (isWebp(bytes)) {
+                format="WEBP";
+            } else if (isHeic(bytes)) {
+                format="HEIC";
+            } else if (safe.toLowerCase(java.util.Locale.ROOT).endsWith(".svg")) {
+                validateSvg(bytes);
+                format="SVG";
             } else {
                 try (var stream=ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
                     var readers=ImageIO.getImageReaders(stream);
@@ -75,8 +82,119 @@ public class BuyerFileValidator {
                 if (format.equals("JPEG") && (bytes[bytes.length-2]!=(byte)0xff || bytes[bytes.length-1]!=(byte)0xd9)) throw new IllegalArgumentException();
                 if (format.equals("PNG") && (bytes.length<12 || !new String(bytes,bytes.length-8,4,StandardCharsets.US_ASCII).equals("IEND"))) throw new IllegalArgumentException();
             }
-            if (!allowed.contains(format)) throw new IllegalArgumentException();
-            return new Validated(safe,format.equals("PDF")?"application/pdf":format.equals("PNG")?"image/png":"image/jpeg",format);
+            String extension=safe.contains(".") ? safe.substring(safe.lastIndexOf('.')+1).toUpperCase(java.util.Locale.ROOT) : "";
+            if (!allowed.contains(format) || !(extension.equals(format)
+                    || (format.equals("JPEG") && extension.equals("JPG"))
+                    || (format.equals("HEIC") && extension.equals("HEIF")))) throw new IllegalArgumentException();
+            String type=switch(format) { case "PDF" -> "application/pdf"; case "PNG" -> "image/png";
+                case "WEBP" -> "image/webp"; case "HEIC" -> "image/heic"; case "SVG" -> "image/svg+xml"; default -> "image/jpeg"; };
+            return new Validated(safe,type,format);
         } catch(Exception e) { throw new BuyerUploadLedger.Rejected("upload.content.invalid"); }
     }
+    private static boolean isWebp(byte[] b) {
+        if (b.length < 25 || !ascii(b,0,4).equals("RIFF") || !ascii(b,8,4).equals("WEBP")) return false;
+        long size=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(b,4,4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt());
+        if(size+8!=b.length) return false;
+        boolean image=false;
+        for(int i=12;i<b.length;) {
+            if(i+8>b.length) return false;
+            String chunk=ascii(b,i,4);
+            long length=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(b,i+4,4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt());
+            long next=(long)i+8+length+(length&1);
+            if(next>b.length) return false;
+            if(chunk.equals("VP8L")) image=length>=5 && b[i+8]==0x2f;
+            if(chunk.equals("VP8 ")) image=length>=10 && b[i+11]==(byte)0x9d && b[i+12]==0x01 && b[i+13]==0x2a;
+            if(chunk.equals("ANMF")) image=length>=16;
+            i=(int)next;
+        }
+        return image;
+    }
+    private static boolean isHeic(byte[] b) {
+        if(b.length<40 || !ascii(b,4,4).equals("ftyp")) return false;
+        long size=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(b,0,4).getInt());
+        if(size<16 || size>b.length || size%4!=0) return false;
+        var brands=Set.of("heic","heix","hevc","hevx","heim","heis","hevm","hevs","mif1","msf1");
+        boolean brand=brands.contains(ascii(b,8,4));
+        for(int i=16;i+4<=size;i+=4) brand |= brands.contains(ascii(b,i,4));
+        if(!brand) return false;
+        boolean meta=false,media=false;
+        for(long pos=size;pos<b.length;) {
+            if(pos+8>b.length) return false;
+            int at=(int)pos;
+            long box=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(b,at,4).getInt());
+            String kind=ascii(b,at+4,4);
+            int header=8;
+            if(box==1) {
+                if(pos+16>b.length) return false;
+                box=java.nio.ByteBuffer.wrap(b,at+8,8).getLong();
+                header=16;
+            } else if(box==0) {
+                box=b.length-pos;
+            }
+            if(box<header || box>b.length-pos) return false;
+            if(kind.equals("meta") && box>=header+4) meta=true;
+            if(kind.equals("mdat") && box>header) media=true;
+            pos+=box;
+        }
+        return meta && media;
+    }
+    private static String ascii(byte[] b,int offset,int length) { return new String(b,offset,length,StandardCharsets.US_ASCII); }
+    private static void validateSvg(byte[] bytes) throws Exception {
+        var f=javax.xml.parsers.DocumentBuilderFactory.newInstance();
+        f.setNamespaceAware(true);
+        f.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);
+        f.setFeature("http://xml.org/sax/features/external-general-entities",false);
+        f.setFeature("http://xml.org/sax/features/external-parameter-entities",false);
+        f.setXIncludeAware(false); f.setExpandEntityReferences(false);
+        f.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD,"");
+        f.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA,"");
+        var builder=f.newDocumentBuilder();
+        builder.setErrorHandler(new org.xml.sax.helpers.DefaultHandler() {
+            @Override public void error(org.xml.sax.SAXParseException e) throws org.xml.sax.SAXException {throw e;}
+            @Override public void fatalError(org.xml.sax.SAXParseException e) throws org.xml.sax.SAXException {throw e;}
+        });
+        var doc=builder.parse(new ByteArrayInputStream(bytes));
+        var root=doc.getDocumentElement();
+        if(!"svg".equals(root.getLocalName()) || !"http://www.w3.org/2000/svg".equals(root.getNamespaceURI())) throw new IllegalArgumentException();
+        var nodes=doc.getElementsByTagName("*");
+        if(nodes.getLength()>100_000) throw new IllegalArgumentException();
+        var elementsById=new java.util.HashMap<String,org.w3c.dom.Element>();
+        var useTargets=new java.util.ArrayList<String>();
+        for(int i=0;i<nodes.getLength();i++) {
+            var node=(org.w3c.dom.Element)nodes.item(i);
+            if(!"http://www.w3.org/2000/svg".equals(node.getNamespaceURI())) throw new IllegalArgumentException();
+            var tag=node.getLocalName().toLowerCase(java.util.Locale.ROOT);
+            if(Set.of("script","foreignobject","style","animate","animatetransform","animatemotion","set","handler","listener").contains(tag)) throw new IllegalArgumentException();
+            String id=node.getAttribute("id");
+            if(id!=null && !id.isBlank()) elementsById.put(id,node);
+            var attrs=node.getAttributes();
+            for(int j=0;j<attrs.getLength();j++) {
+                var attr=attrs.item(j); String key=attr.getLocalName().toLowerCase(java.util.Locale.ROOT);
+                String value=attr.getNodeValue().strip().toLowerCase(java.util.Locale.ROOT);
+                String compact=value.replaceAll("\\s+", "");
+                if(("base".equals(key) && javax.xml.XMLConstants.XML_NS_URI.equals(attr.getNamespaceURI()))
+                        || key.startsWith("on") || key.equals("style") || compact.contains("javascript:") || compact.contains("data:") || compact.contains("url(") || value.contains("\\")) throw new IllegalArgumentException();
+                if(key.equals("href")) {
+                    if(!value.matches("#[a-z0-9_.:-]+")) throw new IllegalArgumentException();
+                    if("use".equals(tag)) useTargets.add(attr.getNodeValue().strip().substring(1));
+                }
+            }
+        }
+        if(useTargets.size()>32) throw new IllegalArgumentException();
+        for(String targetId:useTargets) {
+            var target=elementsById.get(targetId);
+            if(target!=null) {
+                if("use".equalsIgnoreCase(target.getLocalName()) || target.getElementsByTagNameNS("http://www.w3.org/2000/svg","use").getLength()>0)
+                    throw new IllegalArgumentException();
+            }
+        }
+        var walk=new java.util.ArrayDeque<org.w3c.dom.Node>();
+        walk.add(doc);
+        while(!walk.isEmpty()) {
+            var current=walk.removeFirst();
+            if(current.getNodeType()==org.w3c.dom.Node.PROCESSING_INSTRUCTION_NODE) throw new IllegalArgumentException();
+            for(var child=current.getFirstChild();child!=null;child=child.getNextSibling()) walk.add(child);
+        }
+    }
+
 }

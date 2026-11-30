@@ -188,7 +188,7 @@ it('prefills upload formats without overwriting a merchant restriction',()=>{
     boot();
     input('optionsText').value='';
     select('[name="fieldType"]','FILE_UPLOAD');
-    expect(input('optionsText').value).toBe('JPEG\nPNG\nPDF');
+    expect(input('optionsText').value).toBe('JPEG\nPNG\nPDF\nHEIC\nSVG\nWEBP');
     input('optionsText').value='PNG';
     select('[name="fieldType"]','TEXT');
     select('[name="fieldType"]','FILE_UPLOAD');
