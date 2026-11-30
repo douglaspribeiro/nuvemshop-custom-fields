@@ -91,6 +91,7 @@ class DodoWinbackIntegrationTest {
     @AfterEach void cleanup() {
         jdbc.update("delete from winback_email_events where email_id in (select id from winback_emails where campaign_id=?)",campaign.getId());
         jdbc.update("delete from winback_emails where campaign_id=?",campaign.getId());jdbc.update("delete from winback_coupons where store_id=?",ID);
+        jdbc.update("delete from email_dispatch_once_guard where store_id=?",ID);
         jdbc.update("delete from winback_campaigns where store_id=?",ID);jdbc.update("delete from payment_notification_outbox where store_id=?",ID);
         jdbc.update("delete from plan_events where store_id=?",ID);jdbc.update("delete from payment_attempts where store_id=?",ID);
         jdbc.update("delete from payment_subscriptions where store_id=?",ID);jdbc.update("delete from stores where store_id=?",ID);
