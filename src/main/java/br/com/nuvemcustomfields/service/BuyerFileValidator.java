@@ -8,6 +8,7 @@ import javax.imageio.ImageIO;
 import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -106,6 +107,8 @@ public class BuyerFileValidator {
         boolean animation = false;
         boolean animationHeader = false;
         boolean frame = false;
+        long canvasWidth = 0;
+        long canvasHeight = 0;
         for (int chunk = start; chunk < end;) {
             if (end - chunk < 8) return false;
             int data = chunk + 8;
@@ -116,6 +119,8 @@ public class BuyerFileValidator {
                 case "VP8X" -> {
                     if (!outer || chunk != start || length != 10) return false;
                     animation = (bytes[data] & 2) != 0;
+                    canvasWidth = littleEndian(bytes, data + 4, 3) + 1;
+                    canvasHeight = littleEndian(bytes, data + 7, 3) + 1;
                 }
                 case "VP8L" -> {
                     if (still || animation || length <= 5 || bytes[data] != 0x2f
@@ -137,6 +142,7 @@ public class BuyerFileValidator {
                 }
                 case "ANMF" -> {
                     if (!outer || !animationHeader || length <= 16
+                            || !webpFrameFits(bytes, data, canvasWidth, canvasHeight)
                             || !webpImage(bytes, data + 16, data + (int) length, false)) return false;
                     frame = true;
                 }
@@ -145,6 +151,14 @@ public class BuyerFileValidator {
             chunk = data + (int) paddedLength;
         }
         return animation ? frame : still;
+    }
+
+    private static boolean webpFrameFits(byte[] bytes, int start, long canvasWidth, long canvasHeight) {
+        long x = 2 * littleEndian(bytes, start, 3);
+        long y = 2 * littleEndian(bytes, start + 3, 3);
+        long width = littleEndian(bytes, start + 6, 3) + 1;
+        long height = littleEndian(bytes, start + 9, 3) + 1;
+        return x + width <= canvasWidth && y + height <= canvasHeight;
     }
 
     private static long littleEndian(byte[] bytes, int start, int size) {
@@ -212,21 +226,58 @@ public class BuyerFileValidator {
         Box definitions = propertyBoxes.get("ipco");
         Box associations = propertyBoxes.get("ipma");
         if (definitions == null || associations == null || associations.length() < 8) return false;
-        var imageProperties = boxes(bytes, definitions.data(), definitions.end());
-        Box dimensions = imageProperties.get("ispe");
-        Box codec = imageProperties.get("hvcC");
-        return itemId > 0 && dimensions != null && dimensions.length() >= 12
-                && ByteBuffer.wrap(bytes, dimensions.data() + 4, 8).getInt() > 0
-                && ByteBuffer.wrap(bytes, dimensions.data() + 8, 4).getInt() > 0
-                && codec != null && codec.length() > 23
-                && hasPrimaryImage(bytes, items, itemId)
+        String imageType = primaryImageType(bytes, items, itemId);
+        return itemId > 0 && Set.of("hvc1", "hev1", "grid", "iovl", "iden").contains(imageType)
+                && hasPrimaryImageProperties(bytes, definitions, associations, itemId, imageType)
                 && hasPrimaryImageData(payload(bytes, locations), itemId, top.get("mdat"), metadata.get("idat"));
     }
 
-    private static boolean hasPrimaryImage(byte[] bytes, Box items, long itemId) {
+    private static boolean hasPrimaryImageProperties(byte[] bytes, Box definitions, Box associations,
+                                                     long itemId, String imageType) {
+        var properties = new ArrayList<Box>();
+        for (int offset = definitions.data(); offset < definitions.end();) {
+            if (properties.size() == 4096) return false;
+            Box property = readBox(bytes, offset, definitions.end());
+            properties.add(property);
+            offset = property.end();
+        }
+        var entries = payload(bytes, associations);
+        int versionAndFlags = entries.getInt();
+        int version = versionAndFlags >>> 24;
+        if (version > 1) return false;
+        boolean wideIndex = (versionAndFlags & 1) != 0;
+        long entryCount = readUnsigned(entries, 4);
+        boolean dimensions = false;
+        boolean codec = false;
+        for (long entry = 0; entry < entryCount; entry++) {
+            long associatedItem = readUnsigned(entries, version == 0 ? 2 : 4);
+            int associationCount = Byte.toUnsignedInt(entries.get());
+            for (int association = 0; association < associationCount; association++) {
+                int index = (int) readUnsigned(entries, wideIndex ? 2 : 1) & (wideIndex ? 0x7fff : 0x7f);
+                if (associatedItem != itemId || index == 0) continue;
+                if (index > properties.size()) return false;
+                Box property = properties.get(index - 1);
+                if (property.type().equals("ispe")) {
+                    if (dimensions || property.length() < 12) return false;
+                    var extent = payload(bytes, property);
+                    extent.getInt();
+                    dimensions = extent.getInt() > 0 && extent.getInt() > 0;
+                    if (!dimensions) return false;
+                } else if (property.type().equals("hvcC")) {
+                    if (codec || property.length() <= 23 || bytes[property.data()] != 1) return false;
+                    codec = true;
+                }
+            }
+        }
+        boolean codedImage = imageType.equals("hvc1") || imageType.equals("hev1");
+        // Derived items describe their layout separately and use the codec of their source items.
+        return dimensions && (codedImage ? codec : !codec);
+    }
+
+    private static String primaryImageType(byte[] bytes, Box items, long itemId) {
         var contents = payload(bytes, items);
         int version = contents.getInt() >>> 24;
-        if (version > 1) return false;
+        if (version > 1) return "";
         long count = readUnsigned(contents, version == 0 ? 2 : 4);
         for (long i = 0; i < count; i++) {
             Box entry = readBox(bytes, items.data() + contents.position(), items.end());
@@ -238,12 +289,12 @@ public class BuyerFileValidator {
             long id = readUnsigned(info, entryVersion == 2 ? 2 : 4);
             if (id == itemId) {
                 info.getShort();
-                if (info.remaining() < 4) return false;
+                if (info.remaining() < 4) return "";
                 String kind = ascii(bytes, entry.data() + info.position(), 4);
-                return Set.of("hvc1", "hev1", "grid", "iovl", "iden").contains(kind);
+                return kind;
             }
         }
-        return false;
+        return "";
     }
 
     private static boolean hasPrimaryImageData(ByteBuffer location, long itemId, Box media, Box inline) {

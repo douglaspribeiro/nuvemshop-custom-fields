@@ -64,6 +64,30 @@ class BuyerFileValidatorTest {
                 () -> validator.validate(animation, "foto.webp", Set.of("WEBP")));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"13,2", "15,0", "17,0", "18,127"})
+    void rejectsMissingOrInconsistentHeicPrimaryProperties(int relativeOffset, int value) throws Exception {
+        byte[] image = fixture("sample.heic");
+        int associations = new String(image, java.nio.charset.StandardCharsets.ISO_8859_1).indexOf("ipma");
+        assertTrue(associations > 0);
+        // Version-0 fixture: item ID ends at +13; property indices start at +15.
+        image[associations + relativeOffset] = (byte) value;
+        assertThrows(BuyerUploadLedger.Rejected.class,
+                () -> validator.validate(image, "foto.heif", Set.of("HEIC")));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"8,1", "11,1", "14,32", "17,32"})
+    void rejectsAnimatedWebpFrameOutsideCanvas(int relativeOffset, int value) throws Exception {
+        byte[] image = fixture("sample-animated.webp");
+        int frame = new String(image, java.nio.charset.StandardCharsets.ISO_8859_1).indexOf("ANMF");
+        assertTrue(frame > 0);
+        // Offsets are relative to the chunk tag: X, Y, width minus one, height minus one.
+        image[frame + relativeOffset] = (byte) value;
+        assertThrows(BuyerUploadLedger.Rejected.class,
+                () -> validator.validate(image, "foto.webp", Set.of("WEBP")));
+    }
+
     @Test void acceptsSafeSvg() {
         String svg = "<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0 L1 1'/></svg>";
         assertEquals("image/svg+xml", validator.validate(svg.getBytes(java.nio.charset.StandardCharsets.UTF_8),
