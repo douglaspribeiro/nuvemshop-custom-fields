@@ -38,6 +38,13 @@ As descrições completas têm no máximo **2.000 caracteres**, contando espaço
 quebras de linha. Os arquivos `.txt` estão prontos para copiar no Portal; os `.md`
 incluem também a descrição curta e permanecem dentro do mesmo limite.
 
+## Ícone da página do aplicativo
+
+Os dois arquivos têm exatamente **200 × 200 px** e até **400 KB**.
+
+- [WebP animado](imagens/icone-campo-personalizado-animado.webp) · etiqueta em loop de 4 segundos.
+- [PNG estático](imagens/icone-campo-personalizado.png) · use se o portal exibir apenas um quadro.
+
 ## Origem e limites das imagens
 
 As telas administrativas usam os templates e CSS reais do aplicativo, renderizados
