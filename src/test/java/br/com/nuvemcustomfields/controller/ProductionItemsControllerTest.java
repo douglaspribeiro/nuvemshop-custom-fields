@@ -18,6 +18,7 @@ import br.com.nuvemcustomfields.service.ProductionAccessService;
 import br.com.nuvemcustomfields.service.ProductionAccessService.Member;
 import br.com.nuvemcustomfields.service.ProductionAccessService.Role;
 import br.com.nuvemcustomfields.service.ProductionItemService;
+import br.com.nuvemcustomfields.service.ProductionItemExportService;
 import br.com.nuvemcustomfields.service.ProductionItemService.*;
 import br.com.nuvemcustomfields.service.ProductionMediaService;
 import java.time.Instant;
@@ -42,8 +43,9 @@ class ProductionItemsControllerTest {
     private final ProductionAccessService access = mock(ProductionAccessService.class);
     private final ProductionItemService items = mock(ProductionItemService.class);
     private final BuyerUploadService uploads = mock(BuyerUploadService.class);
+    private final ProductionItemExportService exports = mock(ProductionItemExportService.class);
     private final ProductionItemsController controller = new ProductionItemsController(access, items, uploads,
-            mock(ProductionMediaService.class), mock(Messages.class));
+            mock(ProductionMediaService.class), mock(Messages.class), exports);
     private final Member operator = new Member("operator-1", 10, "Operador", Role.OPERATOR);
 
     @Test
@@ -101,6 +103,46 @@ class ProductionItemsControllerTest {
     }
 
     @Test
+    void exportRequiresProductionSessionAndRechecksRevocationBeforeReturningBytes() throws Exception {
+        var request = new MockHttpServletRequest();
+        var page = new ExtendedModelMap();
+        controller.login(request.getSession(), page);
+        String csrf = (String) page.get("csrf");
+        LocalDate today = LocalDate.now(OrderProductionService.PRODUCTION_ZONE);
+        var item = fixture();
+        var selected = List.of("700:8580000801:6");
+
+        assertForbidden(() -> controller.export(today.toString(), today.toString(), "", "", "", null,
+                selected, ProductionItemExportService.Format.XLSX, csrf, request));
+        verifyNoInteractions(exports);
+
+        var store = new Store();
+        store.setStoreId(10L);
+        var authorization = new ProductionAccessService.Access(operator, store);
+        when(access.login("code")).thenReturn(authorization);
+        controller.login("code", csrf, request);
+        controller.login(request.getSession(), page);
+
+        String exportCsrf = (String) page.get("csrf");
+        var window = OrderProductionService.Window.resolve(today, today, today);
+        var filter = new Filter("", "", "", null);
+        var selection = new ProductionItemExportService.Selection(10L, window, filter, List.of(item));
+        when(exports.select(store, window, filter, Map.of(item.key(), 6L))).thenReturn(selection);
+        when(exports.write(store, selection, ProductionItemExportService.Format.LABELS_PREVIEW))
+                .thenReturn(new byte[] {1, 2, 3});
+        when(access.require(operator.id())).thenReturn(authorization, authorization, authorization)
+                .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+
+        var response = controller.export(today.toString(), today.toString(), "", "", "", null,
+                selected, ProductionItemExportService.Format.LABELS_PREVIEW, exportCsrf, request);
+        assertThat(response.getHeaders().getContentDisposition().isInline()).isTrue();
+        assertThat(response.getBody()).containsExactly(1, 2, 3);
+
+        assertForbidden(() -> controller.export(today.toString(), today.toString(), "", "", "", null,
+                selected, ProductionItemExportService.Format.LABELS_PREVIEW, exportCsrf, request));
+    }
+
+    @Test
     void rendersQueueAndHistoricalFileWithoutExposingSettingsOrUnescapedAnswers() {
         var resolver = new ClassLoaderTemplateResolver();
         resolver.setPrefix("templates/");
@@ -123,7 +165,8 @@ class ProductionItemsControllerTest {
                 "items", List.of(item), "fileCounts", Map.of(item.key(), 1));
         var pt = new WebContext(exchange, Locale.forLanguageTag("pt-BR"), variables);
         String queue = engine.process("production/queue", pt);
-        assertThat(queue).contains("Fila de produção", "Pedido #7", "8580000801", "Arquivos disponíveis: 1")
+        assertThat(queue).contains("Fila de produção", "Pedido #7", "8580000801", "Arquivos disponíveis: 1",
+                        "formaction=\"/production/export/preview\"")
                 .doesNotContain("/admin/billing", "/admin/products", "/production/team");
 
         var es = new WebContext(exchange, Locale.forLanguageTag("es"), variables);
@@ -132,6 +175,12 @@ class ProductionItemsControllerTest {
         es.setVariable("files", List.of(new PersonalizedOrderSummary.Upload("recognized", "Arte.png")));
         es.setVariable("history", List.of(new History(6, Instant.parse("2026-11-30T19:00:00Z"), "Rita",
                 Operation.UPDATED, item.work(), item.work(), Review.NONE)));
+        es.setVariable("quantity", 2L);
+        es.setVariable("maxItems", 100);
+        es.setVariable("filtered", false);
+        assertThat(engine.process("production/export", es)).contains("Exportar ítems de producción",
+                "700:8580000801:6", "LABELS_PREVIEW", "formtarget=\"_blank\"")
+                .doesNotContain("/admin/billing", "/admin/products");
         assertThat(engine.process("production/item", es)).contains("Instrucciones originales", "Descargar composición confirmada",
                 "Rita", "&lt;script&gt;María&lt;/script&gt;").doesNotContain("<script>María</script>");
     }

@@ -1,0 +1,61 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{production/fragments :: head(#{production.export.title})}"></head>
+<body class="merchant-page">
+<main class="shell">
+    <header th:replace="~{production/fragments :: navigation}"></header>
+    <div class="page-header">
+        <div>
+            <h1 th:text="#{production.export.title}"></h1>
+            <p th:text="${#messages.msg(filtered ? 'production.export.filtered' : 'production.export.selected')}"></p>
+        </div>
+        <a class="button"
+           th:href="@{/production(from=${window.from()},to=${window.to()},order=${filter.order()},product=${filter.product()},variant=${filter.variant()},state=${filter.state()})}"
+           th:text="#{production.export.backToResults}"></a>
+    </div>
+    <section class="panel">
+        <h2 th:text="#{production.export.scope}"></h2>
+        <p th:text="#{production.export.period(${window.from()},${window.to()})}"></p>
+        <dl>
+            <dt th:text="#{production.item.order}"></dt><dd th:text="${filter.order().isBlank() ? '—' : filter.order()}"></dd>
+            <dt th:text="#{production.item.product}"></dt><dd th:text="${filter.product().isBlank() ? '—' : filter.product()}"></dd>
+            <dt th:text="#{production.item.variant}"></dt><dd th:text="${filter.variant().isBlank() ? '—' : filter.variant()}"></dd>
+            <dt th:text="#{production.filter.status}"></dt><dd th:text="${filter.state() == null ? #messages.msg('production.filter.status.all') : #messages.msg('production.item.state.' + filter.state().name())}"></dd>
+        </dl>
+        <p th:text="#{production.export.summary(${items.size()},${quantity})}"></p>
+        <p class="field-help" th:text="#{production.export.limits(${maxItems})}"></p>
+    </section>
+    <form method="post" th:action="@{/production/export/download}" class="panel">
+        <input type="hidden" name="csrf" th:value="${csrf}">
+        <th:block th:replace="~{production/fragments :: filterFields(${window},${filter})}"></th:block>
+        <input type="hidden" name="filterState" th:value="${filter.state()}">
+        <input type="hidden" name="selected" th:each="item : ${items}"
+               th:value="${item.key().orderId() + ':' + item.key().itemId() + ':' + item.revision()}">
+        <h2 th:text="#{production.export.formats}"></h2>
+        <div class="production-export-bar">
+            <button class="button" type="submit" name="format" value="CSV" th:text="#{production.export.csv}"></button>
+            <button class="button" type="submit" name="format" value="XLSX" th:text="#{production.export.xlsx}"></button>
+            <button class="button" type="submit" name="format" value="SHEETS_PREVIEW" formtarget="_blank"
+                    th:text="#{production.export.previewSheets}"></button>
+            <button class="button" type="submit" name="format" value="SHEETS" th:text="#{production.export.sheets}"></button>
+            <button class="button" type="submit" name="format" value="LABELS_PREVIEW" formtarget="_blank"
+                    th:disabled="${labelReview == true}" th:text="#{production.export.previewLabels}"></button>
+            <button class="button primary" type="submit" name="format" value="LABELS" th:disabled="${labelReview == true}" th:text="#{production.export.labels}"></button>
+        </div>
+        <p class="field-help" th:if="${labelReview == true}" th:text="#{production.export.print.review}"></p>
+        <p class="field-help" th:text="#{production.export.printHelp}"></p>
+    </form>
+    <section class="panel">
+        <h2 th:text="#{production.export.included}"></h2>
+        <ul>
+            <li th:each="item : ${items}">
+                <a th:href="@{/production/orders/{order}/items/{item}(order=${item.key().orderId()},item=${item.key().itemId()})}"
+                   th:text="#{production.item.line(${item.snapshot().orderNumber()},${item.key().itemId()},${item.snapshot().name()})}"></a>
+                <span th:text="#{production.export.itemQuantity(${item.productionSnapshot().quantity()})}"></span>
+                <span th:if="${item.review().name() != 'NONE'}" th:text="${#messages.msg('production.item.review.' + item.review().name())}"></span>
+            </li>
+        </ul>
+    </section>
+</main>
+</body>
+</html>

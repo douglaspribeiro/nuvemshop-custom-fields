@@ -38,8 +38,15 @@
             </select></label>
             <button class="button primary" type="submit" th:text="#{production.item.applySelected}"></button>
         </fieldset>
+        <fieldset class="production-filters">
+            <legend th:text="#{production.export.title}"></legend>
+            <button class="button" type="submit" name="filtered" value="false" formnovalidate
+                    th:formaction="@{/production/export/preview}" th:text="#{production.export.previewSelected}"></button>
+            <button class="button" type="submit" name="filtered" value="true" formnovalidate
+                    th:formaction="@{/production/export/preview}" th:text="#{production.export.previewFiltered}"></button>
+        </fieldset>
         <article th:each="item : ${items}" class="panel production-line" th:with="snapshot=${item.snapshot()}">
-            <label class="production-order-select" th:if="${item.review().name() == 'NONE'}">
+            <label class="production-order-select">
                 <input type="checkbox" name="selected" th:value="${item.key().orderId() + ':' + item.key().itemId() + ':' + item.revision()}">
                 <span th:text="#{production.item.select(${snapshot.orderNumber()},${item.key().itemId()})}"></span>
             </label>

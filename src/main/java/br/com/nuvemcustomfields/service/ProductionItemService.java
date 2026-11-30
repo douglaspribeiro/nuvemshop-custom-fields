@@ -50,9 +50,27 @@ public class ProductionItemService {
                            List<Property> fields, List<String> fileIds, List<ProductionMediaService.Choice> images, String composition) {}
     public record Work(State state, Priority priority, LocalDate dueDate, String notes) {}
     public record Item(Key key, Instant createdAt, Snapshot snapshot, Snapshot current,
-                       Review review, Work work, long revision) {}
+                       Review review, Work work, long revision) {
+        public Snapshot productionSnapshot() {
+            return review == Review.NONE && current != null ? current : snapshot;
+        }
+    }
     public record History(long revision, Instant changedAt, String actor, Operation operation, Work before, Work after, Review review) {}
     public record Filter(String order, String product, String variant, State state) {
+        public Filter {
+            order = filterText(order, 80);
+            product = filterText(product, 160);
+            variant = filterText(variant, 160);
+        }
+
+        private static String filterText(String value, int maxLength) {
+            String text = Objects.toString(value, "").strip();
+            if (text.length() > maxLength) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "production.filter.invalid");
+            }
+            return text;
+        }
+
         boolean matches(Item item) {
             Snapshot snapshot = item.snapshot();
             return includes(order, snapshot.orderNumber(), Long.toString(item.key().orderId()))

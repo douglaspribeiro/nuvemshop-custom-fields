@@ -8,15 +8,18 @@ import br.com.nuvemcustomfields.service.BuyerUploadPolicy;
 import br.com.nuvemcustomfields.service.BuyerUploadService;
 import br.com.nuvemcustomfields.service.OrderProductionService;
 import br.com.nuvemcustomfields.service.ProductionAccessService;
+import br.com.nuvemcustomfields.service.ProductionItemExportService;
+import br.com.nuvemcustomfields.service.ProductionItemExportService.Format;
 import br.com.nuvemcustomfields.service.ProductionItemService;
-import br.com.nuvemcustomfields.service.ProductionMediaService;
 import br.com.nuvemcustomfields.service.ProductionItemService.Filter;
 import br.com.nuvemcustomfields.service.ProductionItemService.Key;
 import br.com.nuvemcustomfields.service.ProductionItemService.Priority;
 import br.com.nuvemcustomfields.service.ProductionItemService.State;
+import br.com.nuvemcustomfields.service.ProductionMediaService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -55,14 +58,17 @@ public class ProductionItemsController {
     private final ProductionItemService items;
     private final BuyerUploadService uploads;
     private final ProductionMediaService media;
+    private final ProductionItemExportService exports;
     private final Messages messages;
 
     public ProductionItemsController(ProductionAccessService access, ProductionItemService items,
-                                     BuyerUploadService uploads, ProductionMediaService media, Messages messages) {
+                                     BuyerUploadService uploads, ProductionMediaService media, Messages messages,
+                                     ProductionItemExportService exports) {
         this.access = access;
         this.items = items;
         this.uploads = uploads;
         this.media = media;
+        this.exports = exports;
         this.messages = messages;
     }
 
@@ -180,6 +186,52 @@ public class ProductionItemsController {
         if (filterState != null) redirect.addAttribute("state", filterState);
         redirect.addFlashAttribute("saved", true);
         return "redirect:/production";
+    }
+
+    @PostMapping("/production/export/preview")
+    String exportPreview(@RequestParam String from, @RequestParam String to,
+                         @RequestParam(defaultValue = "") String order, @RequestParam(defaultValue = "") String product,
+                         @RequestParam(defaultValue = "") String variant, @RequestParam(required = false) State filterState,
+                         @RequestParam(name = "selected", required = false) List<String> requested,
+                         @RequestParam(defaultValue = "false") boolean filtered, @RequestParam String csrf,
+                         HttpServletRequest request, Model model) {
+        verify(request.getSession(false), csrf);
+        var authorization = view(request, model);
+        var window = OrderProductionService.parseWindow(from, to);
+        var filter = new Filter(order, product, variant, filterState);
+        var selection = exports.select(authorization.store(), window, filter, filtered ? null : selected(requested));
+        model.addAttribute("window", window);
+        model.addAttribute("filter", filter);
+        model.addAttribute("items", selection.items());
+        model.addAttribute("filtered", filtered);
+        model.addAttribute("labelReview", selection.items().stream()
+                .anyMatch(item -> item.review() != ProductionItemService.Review.NONE));
+        model.addAttribute("quantity", selection.items().stream().mapToLong(item -> item.productionSnapshot().quantity()).sum());
+        model.addAttribute("maxItems", ProductionItemExportService.MAX_ITEMS);
+        return "production/export";
+    }
+
+    @PostMapping("/production/export/download")
+    ResponseEntity<byte[]> export(@RequestParam String from, @RequestParam String to,
+                                  @RequestParam(defaultValue = "") String order, @RequestParam(defaultValue = "") String product,
+                                  @RequestParam(defaultValue = "") String variant, @RequestParam(required = false) State filterState,
+                                  @RequestParam(name = "selected") List<String> requested, @RequestParam Format format,
+                                  @RequestParam String csrf, HttpServletRequest request) {
+        var authorization = change(request, csrf);
+        var window = OrderProductionService.parseWindow(from, to);
+        var filter = new Filter(order, product, variant, filterState);
+        var selection = exports.select(authorization.store(), window, filter, selected(requested));
+        byte[] body;
+        try {
+            body = exports.write(authorization.store(), selection, format);
+        } catch (IOException ex) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "production.export.failed", ex);
+        }
+        require(request);
+        var disposition = format.inline() ? ContentDisposition.inline() : ContentDisposition.attachment();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.filename(format.fileName()).build().toString())
+                .contentType(format.contentType()).contentLength(body.length).body(body);
     }
 
     @GetMapping("/production/orders/{orderId}/items/{itemId}/files/{id}")
