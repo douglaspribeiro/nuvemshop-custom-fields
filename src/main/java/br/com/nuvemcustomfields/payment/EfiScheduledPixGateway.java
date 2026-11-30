@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -13,7 +14,12 @@ public class EfiScheduledPixGateway implements PaymentGateway {
     public static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
     public static final String PENDING_CONFIRMATION_MESSAGE = "Aguardando confirmação da recorrência Pix pela Efí.";
     private static final Set<String> TERMINAL = Set.of("cancelada", "cancelado", "concluída", "concluida", "expirada");
-    private record Recurrence(String paymentId, BigDecimal amount, LocalDate firstDebit, String status) {}
+    private record Recurrence(long storeId, String paymentId, BigDecimal amount, LocalDate firstDebit, String status) {}
+    private static final String RECURRENCE_QUERY =
+            "select store_id, payment_id, amount, first_debit, status from efi_pix_recurrences where request_id=? and environment=?";
+    private static final RowMapper<Recurrence> RECURRENCE_ROW = (rs, i) -> new Recurrence(rs.getLong("store_id"),
+            rs.getString("payment_id"), rs.getBigDecimal("amount"), rs.getDate("first_debit").toLocalDate(),
+            rs.getString("status"));
 
     private final EfiRecurringPixClient client;
     private final EfiRecurringPixClient.Settings settings;
@@ -48,10 +54,7 @@ public class EfiScheduledPixGateway implements PaymentGateway {
     }
 
     private Recurrence recurrence(String id) {
-        return db.query("select payment_id, amount, first_debit, status from efi_pix_recurrences where request_id=? and environment=?",
-                (rs, i) -> new Recurrence(rs.getString("payment_id"), rs.getBigDecimal("amount"),
-                        rs.getDate("first_debit").toLocalDate(), rs.getString("status")),
-                id, environment().name()).stream().findFirst().orElse(null);
+        return db.query(RECURRENCE_QUERY, RECURRENCE_ROW, id, environment().name()).stream().findFirst().orElse(null);
     }
 
     private Optional<JsonNode> findRemote(String id, Recurrence local) {
@@ -84,7 +87,8 @@ public class EfiScheduledPixGateway implements PaymentGateway {
             if ("aceito".equals(state) && !date.isAfter(LocalDate.now(ZONE)) && (latestPaid == null || date.isAfter(latestPaid))) latestPaid = date;
         }
         if (persist) {
-            db.update("update efi_pix_recurrences set payment_id=?,status=? where request_id=?",paymentId,status,id);
+            db.update("update efi_pix_recurrences set payment_id=?,status=? where request_id=? and environment=? and store_id=?",
+                    paymentId, status, id, environment().name(), local.storeId());
         }
         Instant end = latestPaid == null ? null : latestPaid.plusMonths(1).atStartOfDay(ZONE).toInstant();
         if ("ativa".equals(status) && latestPaid == null && !failed) {
@@ -116,8 +120,9 @@ public class EfiScheduledPixGateway implements PaymentGateway {
      * Checks Efí before closing an unconfirmed Pix recurrence. A provider failure leaves the
      * original attempt available for reconciliation or retry.
      */
-    public Optional<GatewaySubscription> closePending(String requestId, String targetLocalStatus, boolean oldAttempt) {
-        Recurrence local = recurrence(requestId);
+    public Optional<GatewaySubscription> closePending(long storeId, String requestId, String targetLocalStatus, boolean oldAttempt) {
+        Recurrence local = db.query(RECURRENCE_QUERY + " and store_id=?", RECURRENCE_ROW,
+                requestId, environment().name(), storeId).stream().findFirst().orElse(null);
         if (local == null) {
             throw new PaymentGatewayException("A tentativa Pix ainda precisa ser conciliada.");
         }
@@ -132,13 +137,22 @@ public class EfiScheduledPixGateway implements PaymentGateway {
         boolean awaitingConsent = Set.of("pendente", "reenvio").contains(local.status());
         if (found.isPresent()) {
             JsonNode remote = found.get();
+            JsonNode debits = remote.path("recorrencias");
+            if (remote.hasNonNull("recorrencias") && !debits.isArray()) {
+                throw new PaymentGatewayException("Dados da recorrência Pix inválidos.");
+            }
             String status = remote.path("status").asText();
-            GatewaySubscription verified = readSubscription(requestId, local, remote, false);
+            GatewaySubscription verified;
+            try {
+                verified = readSubscription(requestId, local, remote, false);
+            } catch (IllegalArgumentException | DateTimeException ex) {
+                throw new PaymentGatewayException("Dados da recorrência Pix inválidos.", ex);
+            }
             if (TERMINAL.contains(status) || "ativa".equals(status) || "active".equals(verified.status())) {
                 return Optional.of(readSubscription(requestId, local, remote, true));
             }
             if (!awaitingConsent || !"pendente".equals(status) || !"pending".equals(verified.status())
-                    || !remote.path("recorrencias").isEmpty()) {
+                    || !debits.isEmpty()) {
                 throw new PaymentGatewayException("A tentativa Pix ainda precisa ser conciliada.");
             }
             paymentId = remote.path("identificadorPagamento").asText();
@@ -150,15 +164,17 @@ public class EfiScheduledPixGateway implements PaymentGateway {
             try {
                 JsonNode cancelled = client.cancel(paymentId);
                 if (cancelled == null || !paymentId.equals(cancelled.path("identificadorPagamento").asText())
-                        || !Set.of("cancelado", "cancelada").contains(cancelled.path("status").asText())) {
+                        || !Set.of("cancelado", "cancelada").contains(cancelled.path("status").asText())
+                        || cancelled.hasNonNull("recorrencias")
+                            && (!cancelled.path("recorrencias").isArray() || !cancelled.path("recorrencias").isEmpty())) {
                     throw new PaymentGatewayException("A Efí não confirmou o cancelamento da tentativa Pix.");
                 }
             } catch (EfiRecurringPixClient.PaymentNotFound ignored) {
                 // A Efí confirmou que o pagamento identificado não existe.
             }
         }
-        int updated = db.update("update efi_pix_recurrences set status=? where request_id=? and environment=? and status in ('pendente','reenvio')",
-                targetLocalStatus, requestId, environment().name());
+        int updated = db.update("update efi_pix_recurrences set status=? where request_id=? and environment=? and store_id=? and status in ('pendente','reenvio')",
+                targetLocalStatus, requestId, environment().name(), storeId);
         if (updated != 1) throw new PaymentGatewayException("A tentativa Pix foi atualizada. Confira o status da assinatura.");
         return Optional.empty();
     }

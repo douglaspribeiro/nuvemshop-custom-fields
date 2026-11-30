@@ -25,17 +25,22 @@ class FeatureAccessPropertiesTest {
         var access = new FeatureAccessProperties("42:scheduled-pix");
         assertThat(access.scheduledPixGlobalBr()).isFalse();
         assertThat(access.allowsScheduledPix(42L, "BR")).isTrue();
-        assertThat(access.allowsScheduledPix(42L, "AR")).isTrue();
+        assertThat(access.allowsScheduledPix(42L, "AR")).isFalse();
         assertThat(access.allowsScheduledPix(99L, "BR")).isFalse();
         assertThat(access.allowsScheduledPix(99L, "AR")).isFalse();
     }
 
     @Test void scheduledPixGlobalBrAllowsAnyBrazilStoreAndBlocksLatAmStores() {
-        var access = new FeatureAccessProperties("", true);
+        var access = new FeatureAccessProperties("42:scheduled-pix", true);
+        assertThat(access.allowsScheduledPix(42L, " BR ")).isTrue();
         assertThat(access.allowsScheduledPix(99L, "BR")).isTrue();
         assertThat(access.allowsScheduledPix(99L, "br")).isTrue();
-        for (String country : new String[]{"AR", "MX", "CL", "CO", "", null}) {
+        for (String country : new String[]{"AR", "MX", "CL", "CO", "", " ", null}) {
             assertThat(access.allowsScheduledPix(99L, country)).isFalse();
+            assertThat(access.allowsScheduledPix(42L, country)).isFalse();
+            assertThat(new FeatureAccessProperties("42:scheduled-pix").allowsScheduledPix(42L, country)).isFalse();
         }
+        assertThat(access.allowsScheduledPix(0L, "BR")).isFalse();
+        assertThat(access.allowsScheduledPix(null, "BR")).isFalse();
     }
 }

@@ -43,8 +43,8 @@ public class FeatureAppsMenuModelAdvice {
         var session = request.getSession(false);
         if (session == null || !(session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY) instanceof Long id)
                 || scheduledPixGateway == null || !scheduledPixGateway.configured()) return false;
-        if (features.allows(id, FeatureAccessProperties.Feature.SCHEDULED_PIX)) return true;
-        return features.scheduledPixGlobalBr() && stores != null
+        return id > 0 && stores != null
+                && (features.scheduledPixGlobalBr() || features.allows(id, FeatureAccessProperties.Feature.SCHEDULED_PIX))
                 && stores.findByStoreId(id).map(features::allowsScheduledPix).orElse(false);
     }
 }
