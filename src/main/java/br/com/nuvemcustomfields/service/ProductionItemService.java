@@ -42,12 +42,16 @@ public class ProductionItemService {
     public enum State { PENDING, IN_PRODUCTION, READY, COMPLETED }
     public enum Priority { NORMAL, HIGH, URGENT }
     public enum Review { NONE, CHANGED, REMOVED, CANCELLED }
-    public enum Operation { IMPORTED, PLATFORM_CHANGE, UPDATED, REVIEWED }
+    public enum Operation { IMPORTED, PLATFORM_CHANGE, UPDATED, REVIEWED, COMPOSITION_CONFIRMED }
 
     public record Key(long orderId, long itemId) {}
     public record Snapshot(String orderNumber, long productId, long variantId, String name,
                            List<String> variant, int quantity, String imageUrl,
-                           List<Property> fields, List<String> fileIds, List<ProductionMediaService.Choice> images, String composition) {}
+                           List<Property> fields, List<String> fileIds, List<ProductionMediaService.Choice> images, String composition) {
+        private Snapshot withComposition(String artifact) {
+            return new Snapshot(orderNumber, productId, variantId, name, variant, quantity, imageUrl, fields, fileIds, images, artifact);
+        }
+    }
     public record Work(State state, Priority priority, LocalDate dueDate, String notes) {}
     public record Item(Key key, Instant createdAt, Snapshot snapshot, Snapshot current,
                        Review review, Work work, long revision) {
@@ -72,7 +76,7 @@ public class ProductionItemService {
         }
 
         boolean matches(Item item) {
-            Snapshot snapshot = item.snapshot();
+            Snapshot snapshot = item.productionSnapshot();
             return includes(order, snapshot.orderNumber(), Long.toString(item.key().orderId()))
                     && includes(product, snapshot.name(), Long.toString(snapshot.productId()))
                     && includes(variant, String.join(" ", snapshot.variant()), Long.toString(snapshot.variantId()))
@@ -249,11 +253,15 @@ public class ProductionItemService {
         if (!changed) {
             if (source != null && source.snapshot() != null && source.snapshot().composition() != null
                     && (item.current() == null || item.current().composition() == null)) {
+                Snapshot current = item.current() == null
+                        ? source.snapshot() : item.current().withComposition(source.snapshot().composition());
+                long revision = item.revision() + 1;
                 jdbc.update("""
-                        update production_items set source_updated_at=?,current_snapshot=?
+                        update production_items set source_updated_at=?,current_snapshot=?,revision=?
                         where store_id=? and order_id=? and item_id=?
-                        """, Timestamp.from(updatedAt), encode(source.snapshot()),
+                        """, Timestamp.from(updatedAt), encode(current), revision,
                         storeId, item.key().orderId(), item.key().itemId());
+                history(storeId, item.key(), revision, "Nuvemshop", Operation.COMPOSITION_CONFIRMED, Map.of());
             } else if (updatedAt.isAfter(stored.updatedAt())) {
                 jdbc.update("update production_items set source_updated_at=? where store_id=? and order_id=? and item_id=?",
                         Timestamp.from(updatedAt), storeId, item.key().orderId(), item.key().itemId());

@@ -152,11 +152,15 @@ class ProductionItemExportServiceTest {
     }
 
     @Test
-    void labelsUseReviewedQuantityAndKeepSuspendedLinesAvailableInSheets() throws Exception {
+    void filtersAndExportsUseReviewedVariantAndQuantityWhilePendingLinesKeepTheirOriginalDetails() throws Exception {
         var original = item(8_500_000_022L, "Ana", 1);
-        var edited = item(original.key().itemId(), "Ana", 3).snapshot();
+        var edited = new Snapshot("12", 5, 42, "Caneca", List.of("Verde"), 3, null,
+                original.snapshot().fields(), List.of(), List.of(), null);
+        var newVariant = new Filter("12", "Caneca", "Verde", State.READY);
         var changed = new Item(original.key(), original.createdAt(), original.snapshot(), edited,
                 Review.CHANGED, original.work(), original.revision() + 1);
+        assertThat(newVariant.matches(changed)).isFalse();
+        assertThat(filter.matches(changed)).isTrue();
         when(items.list(store, window, filter)).thenReturn(List.of(changed));
         var pending = service.select(store, window, filter, null);
         assertThatThrownBy(() -> service.write(store, pending, Format.LABELS_PREVIEW))
@@ -165,10 +169,20 @@ class ProductionItemExportServiceTest {
 
         var reviewed = new Item(original.key(), original.createdAt(), original.snapshot(), edited,
                 Review.NONE, original.work(), original.revision() + 2);
-        when(items.list(store, window, filter)).thenReturn(List.of(reviewed));
+        assertThat(filter.matches(reviewed)).isFalse();
+        assertThat(newVariant.matches(reviewed)).isTrue();
+        assertThat(new Filter("", "", "42", null).matches(reviewed)).isTrue();
+        when(items.list(store, window, newVariant)).thenReturn(List.of(reviewed));
+        var selection = service.select(store, window, newVariant, Map.of(reviewed.key(), reviewed.revision()));
+        try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(service.write(store, selection, Format.XLSX)))) {
+            var row = workbook.getSheetAt(0).getRow(1);
+            assertThat(row.getCell(6).getStringCellValue()).isEqualTo("42");
+            assertThat(row.getCell(7).getStringCellValue()).isEqualTo("[\"Verde\"]");
+            assertThat(row.getCell(8).getStringCellValue()).isEqualTo("3");
+        }
         LocaleContextHolder.setLocale(Locale.forLanguageTag("pt-BR"));
-        try (var labels = Loader.loadPDF(service.write(store, service.select(store, window, filter, null), Format.LABELS))) {
-            assertThat(new PDFTextStripper().getText(labels)).contains("Unidade 3/3").doesNotContain("Unidade 1/1");
+        try (var labels = Loader.loadPDF(service.write(store, selection, Format.LABELS))) {
+            assertThat(new PDFTextStripper().getText(labels)).contains("Verde", "Unidade 3/3").doesNotContain("Unidade 1/1");
         } finally {
             LocaleContextHolder.resetLocaleContext();
         }

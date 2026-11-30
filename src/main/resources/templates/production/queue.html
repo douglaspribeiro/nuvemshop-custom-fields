@@ -45,7 +45,7 @@
             <button class="button" type="submit" name="filtered" value="true" formnovalidate
                     th:formaction="@{/production/export/preview}" th:text="#{production.export.previewFiltered}"></button>
         </fieldset>
-        <article th:each="item : ${items}" class="panel production-line" th:with="snapshot=${item.snapshot()}">
+        <article th:each="item : ${items}" class="panel production-line" th:with="snapshot=${item.productionSnapshot()}">
             <label class="production-order-select">
                 <input type="checkbox" name="selected" th:value="${item.key().orderId() + ':' + item.key().itemId() + ':' + item.revision()}">
                 <span th:text="#{production.item.select(${snapshot.orderNumber()},${item.key().itemId()})}"></span>

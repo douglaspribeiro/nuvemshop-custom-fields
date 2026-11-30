@@ -18,6 +18,7 @@ import br.com.nuvemcustomfields.dto.PersonalizedOrderSummary.Property;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.StoreRepository;
+import br.com.nuvemcustomfields.properties.NuvemshopProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
@@ -49,8 +50,10 @@ class ProductionItemServiceTest {
     private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
     private final Store store = new Store();
+    private final NuvemshopProperties properties = mock(NuvemshopProperties.class);
+    private final ProductionMediaService media = new ProductionMediaService(jdbc, mock(OptionImageStorage.class), properties);
     private final ProductionItemService service = new ProductionItemService(jdbc, stores,
-            new TransactionTemplate(manager), reports, json, api, access, mock(ProductionMediaService.class), attachments);
+            new TransactionTemplate(manager), reports, json, api, access, media, attachments);
     private final List<Object[]> inserts = new ArrayList<>();
 
     @BeforeEach
@@ -182,8 +185,55 @@ class ProductionItemServiceTest {
         verify(jdbc, never()).update(anyString(), any(Object[].class));
     }
 
+    @Test
     @SuppressWarnings("unchecked")
-    private void existing(Object[] params, String state, long revision) throws Exception {
+    void lateConfirmedCompositionChangesRevisionAndInvalidatesAnEarlierSelection() throws Exception {
+        String artifact = "00000000-0000-4000-8000-000000000001";
+        var order = order("open", "2026-11-30T14:00:00Z", """
+                {"id":801,"product_id":5,"variant_id":20,"quantity":1,
+                 "properties":{"Nome":"Ana","_ncf_composition_v1":"NCF-FILE:%s"}}
+                """.formatted(artifact));
+        service.synchronize(store, order);
+        ResultSet stored = existing(inserts.getFirst(), "READY", 4L);
+        when(jdbc.query(contains("from production_items where store_id=? and order_created_at>=?"),
+                any(RowMapper.class), any(Object[].class)))
+                .thenAnswer(inv -> List.of(((RowMapper<?>) inv.getArgument(1)).mapRow(stored, 0)));
+        var exports = new ProductionItemExportService(service, json, properties, mock(ProductionItemPrintService.class));
+        var window = OrderProductionService.Window.resolve(null, null, LocalDate.of(2026, 11, 30));
+        var filter = new ProductionItemService.Filter("", "", "", null);
+        var key = new ProductionItemService.Key(100, 801);
+        var preview = exports.select(store, window, filter, Map.of(key, 4L));
+        assertThat(preview.items().getFirst().current().composition()).isNull();
+
+        when(jdbc.queryForList(contains("u.order_item_id=c.item_id"), eq(String.class),
+                eq(10L), eq(100L), eq(801L), eq(artifact))).thenReturn(List.of(artifact));
+        service.synchronize(store, order);
+
+        var current = ArgumentCaptor.forClass(String.class);
+        var revision = ArgumentCaptor.forClass(Long.class);
+        verify(jdbc).update(contains("set source_updated_at=?,current_snapshot=?,revision=?"),
+                eq((Timestamp) inserts.getFirst()[4]), current.capture(), revision.capture(), eq(10L), eq(100L), eq(801L));
+        assertThat(revision.getValue()).isEqualTo(5L);
+        when(stored.getString("current_snapshot")).thenReturn(current.getValue());
+        when(stored.getLong("revision")).thenReturn(revision.getValue());
+
+        assertThatThrownBy(() -> exports.select(store, window, filter, Map.of(key, 4L)))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        var updated = exports.select(store, window, filter, Map.of(key, 5L)).items().getFirst();
+        assertThat(updated.productionSnapshot().composition()).isEqualTo(artifact);
+        assertThat(updated.productionSnapshot()).usingRecursiveComparison().ignoringFields("composition")
+                .isEqualTo(preview.items().getFirst().current());
+        assertThat(updated.snapshot().composition()).isNull();
+        assertThat(updated.work().state()).isEqualTo(ProductionItemService.State.READY);
+
+        clearInvocations(jdbc);
+        service.synchronize(store, order);
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+
+    @SuppressWarnings("unchecked")
+    private ResultSet existing(Object[] params, String state, long revision) throws Exception {
         ResultSet rs = mock(ResultSet.class);
         when(rs.getLong("order_id")).thenReturn(100L);
         when(rs.getLong("item_id")).thenReturn(801L);
@@ -199,6 +249,7 @@ class ProductionItemServiceTest {
         when(rs.getLong("revision")).thenReturn(revision);
         when(jdbc.query(contains("from production_items where store_id=? and order_id=?"), any(RowMapper.class),
                 any(Object[].class))).thenAnswer(inv -> List.of(((RowMapper<?>) inv.getArgument(1)).mapRow(rs, 0)));
+        return rs;
     }
 
     private JsonNode order(String status, String updated, String lines) throws Exception {

@@ -48,10 +48,10 @@
     <section class="panel">
         <h2 th:text="#{production.export.included}"></h2>
         <ul>
-            <li th:each="item : ${items}">
+            <li th:each="item : ${items}" th:with="snapshot=${item.productionSnapshot()}">
                 <a th:href="@{/production/orders/{order}/items/{item}(order=${item.key().orderId()},item=${item.key().itemId()})}"
-                   th:text="#{production.item.line(${item.snapshot().orderNumber()},${item.key().itemId()},${item.snapshot().name()})}"></a>
-                <span th:text="#{production.export.itemQuantity(${item.productionSnapshot().quantity()})}"></span>
+                   th:text="#{production.item.line(${snapshot.orderNumber()},${item.key().itemId()},${snapshot.name()})}"></a>
+                <span th:text="#{production.export.itemQuantity(${snapshot.quantity()})}"></span>
                 <span th:if="${item.review().name() != 'NONE'}" th:text="${#messages.msg('production.item.review.' + item.review().name())}"></span>
             </li>
         </ul>

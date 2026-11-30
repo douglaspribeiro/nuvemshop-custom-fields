@@ -155,7 +155,11 @@ class ProductionItemsControllerTest {
         engine.setTemplateResolver(resolver);
         engine.setTemplateEngineMessageSource(source);
 
-        var item = fixture();
+        var original = fixture();
+        var effective = new Snapshot("7", 5, 42, "Caneca revisada", List.of("Verde"), 3, null,
+                original.snapshot().fields(), List.of(), List.of(), "recognized");
+        var item = new Item(original.key(), original.createdAt(), original.snapshot(), effective,
+                Review.NONE, original.work(), original.revision());
         var context = new MockServletContext();
         var exchange = JakartaServletWebApplication.buildApplication(context)
                 .buildExchange(new MockHttpServletRequest(context), new MockHttpServletResponse());
@@ -166,8 +170,8 @@ class ProductionItemsControllerTest {
         var pt = new WebContext(exchange, Locale.forLanguageTag("pt-BR"), variables);
         String queue = engine.process("production/queue", pt);
         assertThat(queue).contains("Fila de produção", "Pedido #7", "8580000801", "Arquivos disponíveis: 1",
-                        "formaction=\"/production/export/preview\"")
-                .doesNotContain("/admin/billing", "/admin/products", "/production/team");
+                        "formaction=\"/production/export/preview\"", "Caneca revisada", "Variação 42", "Quantidade 3", "Verde")
+                .doesNotContain("/admin/billing", "/admin/products", "/production/team", "Quantidade 2", "Azul");
 
         var es = new WebContext(exchange, Locale.forLanguageTag("es"), variables);
         es.setVariable("item", item);
@@ -175,14 +179,14 @@ class ProductionItemsControllerTest {
         es.setVariable("files", List.of(new PersonalizedOrderSummary.Upload("recognized", "Arte.png")));
         es.setVariable("history", List.of(new History(6, Instant.parse("2026-11-30T19:00:00Z"), "Rita",
                 Operation.UPDATED, item.work(), item.work(), Review.NONE)));
-        es.setVariable("quantity", 2L);
+        es.setVariable("quantity", 3L);
         es.setVariable("maxItems", 100);
         es.setVariable("filtered", false);
         assertThat(engine.process("production/export", es)).contains("Exportar ítems de producción",
-                "700:8580000801:6", "LABELS_PREVIEW", "formtarget=\"_blank\"")
+                "700:8580000801:6", "LABELS_PREVIEW", "formtarget=\"_blank\"", "Caneca revisada", "3 unidades")
                 .doesNotContain("/admin/billing", "/admin/products");
         assertThat(engine.process("production/item", es)).contains("Instrucciones originales", "Descargar composición confirmada",
-                "Rita", "&lt;script&gt;María&lt;/script&gt;").doesNotContain("<script>María</script>");
+                "Rita", "Azul", "Verde", "&lt;script&gt;María&lt;/script&gt;").doesNotContain("<script>María</script>");
     }
 
     private static Item fixture() {
