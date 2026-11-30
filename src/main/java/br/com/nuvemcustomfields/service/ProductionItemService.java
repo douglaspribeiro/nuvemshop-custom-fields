@@ -111,11 +111,12 @@ public class ProductionItemService {
     private final TransactionTemplate transactions;
     private final ReportService reports;
     private final BuyerUploadOrders attachments;
+    private final LivePreviewPurchases compositions;
     private final ObjectMapper json;
 
     public ProductionItemService(JdbcTemplate jdbc, StoreRepository stores, TransactionTemplate transactions,
                                  ReportService reports, ObjectMapper json, NuvemshopApiClient api, ProductionAccessService access,
-                                 ProductionMediaService media, BuyerUploadOrders attachments) {
+                                 ProductionMediaService media, BuyerUploadOrders attachments, LivePreviewPurchases compositions) {
         this.jdbc = jdbc;
         this.stores = stores;
         this.transactions = transactions;
@@ -125,6 +126,7 @@ public class ProductionItemService {
         this.access = access;
         this.media = media;
         this.attachments = attachments;
+        this.compositions = compositions;
     }
 
     public void synchronize(long storeId, JsonNode order) {
@@ -185,6 +187,7 @@ public class ProductionItemService {
             if (existing.stream().anyMatch(item -> item.updatedAt().isAfter(updatedAt))) return;
 
             if (reprocessing) attachments.reprocess(store.getStoreId(), order);
+            compositions.reconcile(store.getStoreId(), orderId, order, createdAt);
             Map<Long, Source> lines = sources(store, order, orderId, createdAt);
             boolean complete = lines.size() == order.path("products").size();
             for (Stored record : existing) {
@@ -299,12 +302,25 @@ public class ProductionItemService {
 
     public List<Upload> files(Store store, Item item) {
         OrderProductionService.requireUltra(store);
-        return jdbc.query("""
+        var attachments = jdbc.query("""
                 select id,original_name from buyer_uploads
                 where store_id=? and order_id=? and order_item_id=? and state='ORDERED'
                 and expires_at>current_timestamp(6) order by created_at,id
                 """, (rs, row) -> new Upload(rs.getString(1), rs.getString(2)), store.getStoreId(),
                 item.key().orderId(), item.key().itemId());
+        var composition = jdbc.queryForList("""
+                select id from live_preview_purchases where store_id=? and order_id=? and item_id=?
+                and expires_at>current_timestamp(6)
+                """, String.class, store.getStoreId(), item.key().orderId(), item.key().itemId());
+        if (composition.isEmpty()) return attachments;
+        var files = new ArrayList<>(attachments);
+        files.add(new Upload(composition.getFirst(), "composicao.json"));
+        return List.copyOf(files);
+    }
+
+    public String compositionFile(Store store, Item item, String id) {
+        OrderProductionService.requireUltra(store);
+        return compositions.snapshot(store.getStoreId(), item.key().orderId(), item.key().itemId(), id);
     }
 
     public Map<Key, Integer> fileCounts(Store store, OrderProductionService.Window window) {

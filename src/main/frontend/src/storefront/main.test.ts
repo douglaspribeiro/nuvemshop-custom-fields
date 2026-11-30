@@ -143,6 +143,42 @@ describe("SDK storefront without a legacy script", () => {
         expect(send.mock.calls.some(([event]) => event === "cart:open")).toBe(true);
     });
 
+    it("adds two separately confirmed compositions for the same restricted variant", async () => {
+        const confirmations: Record<string, unknown>[] = [];
+        const references = ["NCF-FILE:00000000-0000-4000-8000-000000000001", "NCF-FILE:00000000-0000-4000-8000-000000000002"];
+        const revision = "d".repeat(64);
+        vi.stubGlobal("fetch", vi.fn(async (url: string, request?: RequestInit) => {
+            if (url.endsWith("/buyer-uploads/composition")) {
+                confirmations.push(JSON.parse(String(request?.body)));
+                return {ok: true, json: async () => ({reference: references[confirmations.length - 1]})};
+            }
+            return {ok: true, json: async () => ({
+                ...DISABLED, enabled: true, variantRestricted: true, variantIds: [101], livePreviewRevision: revision,
+                fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+                livePreview: {imageUrl: "https://cdn.example.test/base.jpg", fieldId: 14, left: 10, top: 20, width: 70, height: 40},
+            })};
+        }));
+        await boot();
+        const sent = () => send.mock.calls.filter(([event]) => event === "cart:add").map(([, build]) => build().cart.items[0]);
+        field(currentTree())!.onChange!({value: "Ana"});
+        add("first");
+        expect(sent()).toHaveLength(0);
+        await vi.waitFor(() => expect(sent()).toHaveLength(1));
+        state.cart.items = [sent()[0]];
+        success(undefined);
+        field(currentTree())!.onChange!({value: "Bia"});
+        add("second");
+        await vi.waitFor(() => expect(sent()).toHaveLength(2));
+
+        expect(confirmations).toEqual(["Ana", "Bia"].map(Nome => ({
+            productId: 341531127, variantId: 101, revision, properties: {Nome},
+        })));
+        expect(sent().map(item => [item.variant_id, item.properties])).toEqual([
+            [101, {Nome: "Ana", _ncf_composition_v1: references[0]}],
+            [101, {Nome: "Bia", _ncf_composition_v1: references[1]}],
+        ]);
+    });
+
     it("updates only the preview slot while typing and sends the original cart properties", async () => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
             ...DISABLED, enabled: true,

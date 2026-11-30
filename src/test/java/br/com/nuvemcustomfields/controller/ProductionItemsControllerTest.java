@@ -103,6 +103,35 @@ class ProductionItemsControllerTest {
     }
 
     @Test
+    void compositionDownloadRechecksMembershipBeforeStreaming() throws Exception {
+        var request = new MockHttpServletRequest();
+        var page = new ExtendedModelMap();
+        controller.login(request.getSession(), page);
+        var store = new Store();
+        store.setStoreId(10L);
+        var authorization = new ProductionAccessService.Access(operator, store);
+        when(access.login("code")).thenReturn(authorization);
+        when(access.require(operator.id())).thenReturn(authorization);
+        controller.login("code", (String) page.get("csrf"), request);
+        var item = fixture();
+        String artifact = "composition";
+        when(items.get(store, item.key())).thenReturn(item);
+        when(items.files(store, item)).thenReturn(List.of(new PersonalizedOrderSummary.Upload(artifact, "composicao.json")));
+        when(items.compositionFile(store, item, artifact)).thenReturn("{\"version\":1}");
+
+        var download = controller.file(item.key().orderId(), item.key().itemId(), artifact, request);
+        assertThat(download.getHeaders().getContentType()).isEqualTo(org.springframework.http.MediaType.APPLICATION_JSON);
+        var output = new java.io.ByteArrayOutputStream();
+        download.getBody().writeTo(output);
+        assertThat(output.toString(java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("{\"version\":1}");
+        verifyNoInteractions(uploads);
+
+        when(access.require(operator.id())).thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+        assertForbidden(() -> download.getBody().writeTo(output));
+        assertThat(output.toString(java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("{\"version\":1}");
+    }
+
+    @Test
     void exportRequiresProductionSessionAndRechecksRevocationBeforeReturningBytes() throws Exception {
         var request = new MockHttpServletRequest();
         var page = new ExtendedModelMap();

@@ -56,7 +56,7 @@ class ProductionItemServiceTest {
     private final NuvemshopProperties properties = mock(NuvemshopProperties.class);
     private final ProductionMediaService media = new ProductionMediaService(jdbc, mock(OptionImageStorage.class), properties);
     private final ProductionItemService service = new ProductionItemService(jdbc, stores,
-            new TransactionTemplate(manager), reports, json, api, access, media, attachments);
+            new TransactionTemplate(manager), reports, json, api, access, media, attachments, mock(LivePreviewPurchases.class));
     private final List<Object[]> inserts = new ArrayList<>();
 
     @BeforeEach

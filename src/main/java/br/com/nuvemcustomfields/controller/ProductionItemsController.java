@@ -243,6 +243,17 @@ public class ProductionItemsController {
         if (items.files(store, item).stream().noneMatch(file -> file.id().equals(id))) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+        String composition = items.compositionFile(store, item, id);
+        if (composition != null) {
+            byte[] body = composition.getBytes(StandardCharsets.UTF_8);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("composicao.json").build().toString())
+                    .contentType(MediaType.APPLICATION_JSON).contentLength(body.length)
+                    .body(output -> {
+                        access.require(authorization.member().id());
+                        output.write(body);
+                    });
+        }
         BuyerUploadService.ArchiveFile file;
         try {
             file = uploads.archive(store.getStoreId(), List.of(id)).files().getFirst();

@@ -1,0 +1,166 @@
+package br.com.nuvemcustomfields.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import br.com.nuvemcustomfields.dto.FieldResponse;
+import br.com.nuvemcustomfields.entity.FieldType;
+import br.com.nuvemcustomfields.entity.LivePreview;
+import br.com.nuvemcustomfields.entity.PersonalizationField;
+import br.com.nuvemcustomfields.entity.PersonalizationRule;
+import br.com.nuvemcustomfields.entity.PlanType;
+import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.properties.NuvemshopProperties;
+import br.com.nuvemcustomfields.repository.StoreRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.server.ResponseStatusException;
+
+class LivePreviewPurchasesTest {
+    private static final long STORE = 10, PRODUCT = 20, VARIANT = 30, ORDER = 40;
+    private static final long FIRST = 4_000_000_001L, SECOND = 4_000_000_002L;
+    private static final String ORIGINAL = "12345678-1234-1234-1234-123456789abc";
+    private static final String TOKEN = "a".repeat(64);
+
+    private final ObjectMapper json = new ObjectMapper();
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final StoreRepository stores = mock(StoreRepository.class);
+    private final LivePreviewService previews = mock(LivePreviewService.class);
+    private final PlanLimitService limits = mock(PlanLimitService.class);
+    private final LivePreviewPurchases purchases = new LivePreviewPurchases(jdbc, json, stores, previews, limits);
+    private final ProductionMediaService media = new ProductionMediaService(jdbc, mock(OptionImageStorage.class),
+            mock(NuvemshopProperties.class));
+    private final Store store = mock(Store.class);
+    private final PersonalizationRule rule = mock(PersonalizationRule.class);
+    private final LivePreview preview = new LivePreview(7L, "https://cdn.example.test/front.jpg", 8L, 10, 20, 40, 30);
+    private final Map<String, String> snapshots = new HashMap<>();
+    private final Map<String, Long> boundItems = new HashMap<>();
+
+    @BeforeEach
+    void setup() {
+        when(stores.findActiveByStoreIdForUpdate(STORE)).thenReturn(Optional.of(store));
+        when(store.getEffectivePlan()).thenReturn(PlanType.PREMIUM_ULTRA);
+        when(previews.requireRule(store, PRODUCT)).thenReturn(rule);
+        when(rule.isEnabled()).thenReturn(true);
+        when(rule.isVariantRestricted()).thenReturn(true);
+        when(rule.getVariantIds()).thenReturn(List.of(VARIANT));
+        when(rule.getLivePreview()).thenReturn(preview);
+        var fields = List.of(field(8L, "Nome", FieldType.TEXT), field(9L, "Arquivo", FieldType.FILE_UPLOAD));
+        when(rule.getFields()).thenReturn(fields);
+        when(limits.storefrontFields(store, fields)).thenReturn(fields);
+        when(jdbc.update(contains("insert into live_preview_purchases"), anyString(), eq(STORE), eq(PRODUCT),
+                eq(VARIANT), anyString(), any(Timestamp.class), any(Timestamp.class))).thenAnswer(call -> {
+                    snapshots.put(call.getArgument(1), call.getArgument(5));
+                    return 1;
+                });
+        when(jdbc.queryForList(contains("and created_at<=?"), eq(String.class), eq(STORE), anyString(),
+                eq(PRODUCT), eq(VARIANT), any(Timestamp.class), any(Timestamp.class))).thenAnswer(call -> {
+                    String id = call.getArgument(3);
+                    return snapshots.containsKey(id) && !boundItems.containsKey(id)
+                            ? List.of(snapshots.get(id)) : List.of();
+                });
+        when(jdbc.update(contains("update live_preview_purchases set order_id="), eq(ORDER), anyLong(),
+                any(Timestamp.class), eq(STORE), anyString())).thenAnswer(call -> {
+                    boundItems.put(call.getArgument(5), call.getArgument(2));
+                    return 1;
+                });
+        when(jdbc.queryForList(contains("select id from live_preview_purchases where"), eq(String.class),
+                eq(STORE), eq(ORDER), anyLong(), anyString())).thenAnswer(call -> {
+                    String id = call.getArgument(5);
+                    return call.getArgument(4).equals(boundItems.get(id)) ? List.of(id) : List.of();
+                });
+    }
+
+    @Test
+    void bindsEachOfTwoIdenticalVariantsToItsOwnLongOrderLineAndKeepsTheConfirmedTemplate() throws Exception {
+        when(jdbc.queryForList(contains("join buyer_upload_sessions"), eq(String.class), eq(ORIGINAL), eq(STORE),
+                eq(PRODUCT), eq(9L), anyString(), any(Timestamp.class), any(Timestamp.class))).thenReturn(List.of(ORIGINAL));
+        String first = confirm("Ana", ORIGINAL);
+        String second = confirm("Bia", null);
+        assertThat(first).isNotEqualTo(second);
+        var itemA = line(FIRST, "Ana", first, ORIGINAL);
+        var itemB = line(SECOND, "Bia", second, null);
+        var order = order(itemA, itemB);
+
+        when(rule.getLivePreview()).thenReturn(new LivePreview(99L, "https://cdn.example.test/edited.jpg", 8L, 0, 0, 30, 30));
+        purchases.reconcile(STORE, ORDER, order, Instant.now());
+        purchases.reconcile(STORE, ORDER, order, Instant.now());
+
+        String firstId = LivePreviewPurchases.artifact(first);
+        String secondId = LivePreviewPurchases.artifact(second);
+        assertThat(boundItems).containsExactlyInAnyOrderEntriesOf(Map.of(firstId, FIRST, secondId, SECOND));
+        assertThat(media.composition(STORE, new ProductionItemService.Key(ORDER, FIRST), itemA)).isEqualTo(firstId);
+        assertThat(media.composition(STORE, new ProductionItemService.Key(ORDER, SECOND), itemB)).isEqualTo(secondId);
+        assertThat(media.composition(STORE, new ProductionItemService.Key(ORDER, SECOND), itemA)).isNull();
+        assertThat(media.composition(11L, new ProductionItemService.Key(ORDER, FIRST), itemA)).isNull();
+        assertThat(json.readTree(snapshots.get(firstId)).at("/faces/0/imageUrl").asText()).isEqualTo(preview.imageUrl());
+        assertThat(json.readTree(snapshots.get(firstId)).at("/originals/0/id").asText()).isEqualTo(ORIGINAL);
+        assertThat(json.readTree(snapshots.get(secondId)).at("/texts/0/value").asText()).isEqualTo("Bia");
+        verify(jdbc, times(2)).update(contains("update live_preview_purchases set order_id="), eq(ORDER), anyLong(),
+                any(Timestamp.class), eq(STORE), anyString());
+    }
+
+    @Test
+    void refusesReusedReferencesAndSwappedAnswersBeforeBindingEitherLine() {
+        String first = confirm("Ana", null);
+        String second = confirm("Bia", null);
+        purchases.reconcile(STORE, ORDER, order(line(FIRST, "Ana", first, null), line(SECOND, "Ana", first, null)), Instant.now());
+        purchases.reconcile(STORE, ORDER, order(line(FIRST, "Ana", second, null), line(SECOND, "Bia", first, null)), Instant.now());
+        assertThat(boundItems).isEmpty();
+    }
+
+    @Test
+    void refusesAStaleTemplateOrAnOriginalFromAnotherSession() {
+        assertThatThrownBy(() -> purchases.confirm(STORE,
+                new LivePreviewPurchases.Confirmation(PRODUCT, VARIANT, "stale", Map.of("Nome", "Ana")), null))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+        assertThatThrownBy(() -> confirm("Ana", ORIGINAL))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+        assertThat(snapshots).isEmpty();
+    }
+
+    private String confirm(String text, String original) {
+        var props = new HashMap<>(Map.of("Nome", text));
+        if (original != null) props.put("_ncf_file_9", "NCF-FILE:" + original);
+        return purchases.confirm(STORE, new LivePreviewPurchases.Confirmation(PRODUCT, VARIANT,
+                LivePreviewPurchases.revision(LivePreviewPurchases.visibleFaces(rule, Set.of(8L)),
+                        rule.getFields().stream().map(FieldResponse::from).toList()), props), TOKEN);
+    }
+
+    private JsonNode order(JsonNode... lines) {
+        var order = json.createObjectNode();
+        var items = order.putArray("products");
+        for (var line : lines) items.add(line);
+        return order;
+    }
+
+    private JsonNode line(long id, String text, String reference, String original) {
+        var line = json.createObjectNode().put("id", id).put("product_id", PRODUCT).put("variant_id", VARIANT);
+        var props = line.putArray("properties");
+        props.addObject().put("name", "Nome").put("value", text);
+        props.addObject().put("name", LivePreviewPurchases.PROPERTY).put("value", reference);
+        if (original != null) props.addObject().put("name", "_ncf_file_9").put("value", "NCF-FILE:" + original);
+        return line;
+    }
+
+    private static PersonalizationField field(long id, String label, FieldType type) {
+        var field = new PersonalizationField();
+        ReflectionTestUtils.setField(field, "id", id);
+        field.setLabel(label);
+        field.setFieldType(type);
+        return field;
+    }
+}
