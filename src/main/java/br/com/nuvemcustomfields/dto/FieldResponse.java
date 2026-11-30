@@ -24,12 +24,16 @@ public record FieldResponse(
         boolean showColorNames,
         Integer minSelections,
         Integer maxSelections,
-        Integer quantityColumns
+        Integer quantityColumns,
+        String temporalMin,
+        String temporalMax,
+        String temporalDays,
+        String temporalZone
 ) {
     public FieldResponse(String label, FieldType type, boolean required, Integer maxLength, String placeholder,
             String pattern, String property, List<String> options, List<ImageOptionResponse> images, boolean zoom, Integer columns,
             Long id, int maxFiles, long maxFileBytes) {
-        this(label,type,required,maxLength,placeholder,pattern,property,options,images,zoom,columns,id,maxFiles,maxFileBytes,List.of(),true,null,null,1);
+        this(label,type,required,maxLength,placeholder,pattern,property,options,images,zoom,columns,id,maxFiles,maxFileBytes,List.of(),true,null,null,1,null,null,null,null);
     }
     public FieldResponse(String label, FieldType type, boolean required, Integer maxLength, String placeholder,
             String pattern, String property, List<String> options, List<ImageOptionResponse> images, boolean zoom, Integer columns) {
@@ -46,7 +50,7 @@ public record FieldResponse(
                 field.getLabel(),
                 field.getFieldType(),
                 field.isRequired() || field.getFieldType() == FieldType.SELECT,
-                field.getFieldType() == FieldType.FILE_UPLOAD ? null : field.getMaxLength(),
+                (field.getFieldType() == FieldType.FILE_UPLOAD || field.getFieldType().isTemporal()) ? null : field.getMaxLength(),
                 field.getPlaceholder(),
                 field.getValidationPattern(),
                 field.getFieldType() == FieldType.FILE_UPLOAD ? "_ncf_file_" + field.getId() : propertyName(field.getLabel()),
@@ -65,7 +69,11 @@ public record FieldResponse(
                 field.isShowColorNames(),
                 field.getMinSelections(),
                 field.getMaxSelections(),
-                field.getQuantityColumns()
+                field.getQuantityColumns(),
+                field.getTemporalMin(),
+                field.getTemporalMax(),
+                field.getTemporalDays(),
+                field.getTemporalZone()
         );
     }
 

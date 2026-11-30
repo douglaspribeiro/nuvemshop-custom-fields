@@ -14,6 +14,18 @@
     <span th:each="restriction : ${unavailableFieldTypes}" style="display:block"
           th:text="|#{'field.type.' + ${restriction.key}}: ${restriction.value}|"></span>
 </small>
+<section th:fragment="temporal(field)" class="field-temporal" hidden>
+    <label><span th:text="#{temporal.min}"></span><input name="temporalMin" th:value="${field?.temporalMin}" disabled></label>
+    <label><span th:text="#{temporal.max}"></span><input name="temporalMax" th:value="${field?.temporalMax}" disabled></label>
+    <label data-temporal-date><span th:text="#{temporal.days}"></span>
+        <input name="temporalDays" maxlength="20" th:value="${field?.temporalDays}" disabled>
+        <small class="field-help" th:text="#{temporal.days.help}"></small>
+    </label>
+    <label data-temporal-zone><span th:text="#{temporal.zone}"></span>
+        <input name="temporalZone" maxlength="80" placeholder="America/Sao_Paulo" th:value="${field?.temporalZone}" disabled>
+        <small class="field-help" th:text="#{temporal.zone.help}"></small>
+    </label>
+</section>
 <section th:fragment="validation" class="field-validation">
     <label>
         <span th:text="#{editor.format}"></span>
