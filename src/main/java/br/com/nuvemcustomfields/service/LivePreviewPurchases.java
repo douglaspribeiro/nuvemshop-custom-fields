@@ -159,7 +159,7 @@ public class LivePreviewPurchases {
     private static boolean matchesPattern(String pattern, String text) {
         if (pattern == null || pattern.isBlank() || text.isBlank()) return true;
         try {
-            return Pattern.compile(withStorefrontWhitespace(pattern)).matcher(new RegexInput(text, new int[]{100_000})).find();
+            return Pattern.compile(toJavaPattern(pattern)).matcher(new RegexInput(text, new int[]{100_000})).find();
         } catch (PatternSyntaxException legacyPattern) {
             // Keep the storefront behavior for invalid patterns in older configurations.
             return true;
@@ -168,12 +168,19 @@ public class LivePreviewPurchases {
         }
     }
 
-    private static String withStorefrontWhitespace(String pattern) {
+    private static String toJavaPattern(String pattern) {
         var source = new StringBuilder(pattern.length());
         boolean quoted = false;
+        boolean inClass = false;
         for (int index = 0; index < pattern.length(); index++) {
             char character = pattern.charAt(index);
             if (character != '\\' || index + 1 == pattern.length()) {
+                if (!quoted) {
+                    // In RegExp without flags, '&' and an inner '[' are literal class members.
+                    if (inClass && (character == '&' || character == '[')) source.append('\\');
+                    if (character == '[') inClass = true;
+                    if (character == ']') inClass = false;
+                }
                 source.append(character);
                 continue;
             }

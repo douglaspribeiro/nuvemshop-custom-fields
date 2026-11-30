@@ -150,8 +150,8 @@ class LivePreviewPurchasesTest {
     }
 
     @ParameterizedTest
-    @MethodSource("storefrontWhitespaceCases")
-    void appliesTheStorefrontWhitespaceRules(String pattern, String value, boolean accepted) {
+    @MethodSource("storefrontPatternCases")
+    void appliesTheStorefrontPatternRules(String pattern, String value, boolean accepted) {
         rule.getFields().getFirst().setValidationPattern(pattern);
         if (accepted) {
             assertThat(LivePreviewPurchases.artifact(confirm(value, null))).isNotNull();
@@ -162,7 +162,7 @@ class LivePreviewPurchasesTest {
         }
     }
 
-    static List<Arguments> storefrontWhitespaceCases() {
+    static List<Arguments> storefrontPatternCases() {
         return List.of(
                 Arguments.of("^Ana\\sMaria$", "Ana\u00A0Maria", true),
                 Arguments.of("^Ana[+\\s]Maria$", "Ana\uFEFFMaria", true),
@@ -171,7 +171,17 @@ class LivePreviewPurchasesTest {
                 Arguments.of("^Ana\\SMaria$", "Ana\u00A0Maria", false),
                 Arguments.of("^Ana[^\\s]Maria$", "Ana\u00A0Maria", false),
                 Arguments.of("^Ana\\\\sMaria$", "Ana\\sMaria", true),
-                Arguments.of("^Ana\\wMaria$", "AnaéMaria", false));
+                Arguments.of("^Ana\\wMaria$", "AnaéMaria", false),
+                Arguments.of("^[A-Z&&\\s]+$", "A&B", true),
+                Arguments.of("^[A-Z&&\\s]+$", "ANA MARIA", true),
+                Arguments.of("^[A-Z&&\\s]+$", "A!B", false),
+                Arguments.of("^[^&&]+$", "A&B", false),
+                Arguments.of("^[\\]&&]+$", "]&", true),
+                Arguments.of("^[\\]&&]+$", "A", false),
+                Arguments.of("^[A-Z[&&]+$", "A[&B", true),
+                Arguments.of("^[A-Z[&&]+$", "a", false),
+                Arguments.of("^[A-Z]+&&[A-Z]+$", "A&&B", true),
+                Arguments.of("^[A-Z]+&&[A-Z]+$", "A&B", false));
     }
 
     private String confirm(String text, String original) {
