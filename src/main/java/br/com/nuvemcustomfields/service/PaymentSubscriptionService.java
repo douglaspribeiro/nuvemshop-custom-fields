@@ -770,6 +770,7 @@ public class PaymentSubscriptionService {
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public boolean cancelPendingEfiPix(Long storeId, String expectedAttempt) {
+        if (!hasText(expectedAttempt)) return false;
         return closePendingEfiPix(storeId, expectedAttempt, false, "cancelada", null);
     }
 
@@ -781,13 +782,20 @@ public class PaymentSubscriptionService {
         if (local == null || local.getProvider() != PaymentProviderType.EFI_PIX
                 || local.getStatus() != PaymentSubscriptionStatus.PENDING || local.isAccessActive()
                 || (expectedAttempt != null && !expectedAttempt.equals(local.getExternalReference()))) return false;
+        if (!requireTimeout && (local.isCancellationPending()
+                || "authorized".equalsIgnoreCase(local.getProviderStatus()))) return false;
         boolean oldAttempt = pendingExpired(local, Instant.now());
         if (requireTimeout && !oldAttempt) return false;
         if (!hasText(local.getProviderSubscriptionId()) || !router.configured(PaymentProviderType.EFI_PIX)
                 || !(router.require(PaymentProviderType.EFI_PIX) instanceof EfiScheduledPixGateway pixGateway)) {
             throw new PaymentGatewayException("Não foi possível verificar a tentativa Pix na Efí.");
         }
-        var remote = pixGateway.closePending(local.getProviderSubscriptionId(), recurrenceStatus, oldAttempt);
+        if (!Objects.equals(storeId, local.getStoreId())
+                || !Objects.equals(local.getExternalReference(), local.getProviderSubscriptionId())
+                || local.getProviderEnvironment() == null || local.getProviderEnvironment() != pixGateway.environment()) {
+            throw new PaymentGatewayException("A tentativa Pix ainda precisa ser conciliada.");
+        }
+        var remote = pixGateway.closePending(storeId, local.getProviderSubscriptionId(), recurrenceStatus, oldAttempt);
         if (remote.isPresent()) {
             Optional<GatewayInvoice> invoice = latestInvoice(pixGateway, local, remote.get());
             synchronize(local, remote.get(), invoice.orElse(null),

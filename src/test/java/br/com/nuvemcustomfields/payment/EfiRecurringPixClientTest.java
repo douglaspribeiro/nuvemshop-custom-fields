@@ -2,13 +2,16 @@ package br.com.nuvemcustomfields.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
+import br.com.nuvemcustomfields.repository.StoreRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -17,9 +20,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -202,7 +208,7 @@ class EfiRecurringPixClientTest {
         var server = MockRestServiceServer.bindTo(builder).build();
         var clock = new MutableClock(Instant.parse("2026-11-29T12:00:00Z"));
         var client = new EfiRecurringPixClient(SETTINGS, new ObjectMapper(),
-                new FeatureAccessProperties("99:scheduled-pix"), builder.build(), clock);
+                new FeatureAccessProperties("99:scheduled-pix"), storesWithCountry("BR"), builder.build(), clock);
 
         server.expect(requestTo("https://openfinance-h.api.efipay.com.br/v1/oauth/token"))
                 .andRespond(withSuccess("{\"access_token\":\"tok-1\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
@@ -214,5 +220,40 @@ class EfiRecurringPixClientTest {
                 new BigDecimal("19.99"), LocalDate.of(2026, 11, 30)))
                 .isInstanceOf(EfiRecurringPixClient.RequestRejected.class);
         server.verify();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"AR,false,true", "MX,true,true", "CL,true,false", "CO,false,true", ",true,true", "BR,false,false"})
+    void deniesConsentBeforeCallingProvider(String country, boolean global, boolean grant) {
+        var transport = mock(RestClient.class);
+        var client = new EfiRecurringPixClient(SETTINGS, new ObjectMapper(),
+                new FeatureAccessProperties(grant ? "99:scheduled-pix" : "", global),
+                storesWithCountry(country), transport, null);
+        assertThatThrownBy(() -> client.start(99L, UUID.randomUUID(), "12345678901", "bank-1",
+                new BigDecimal("19.99"), LocalDate.of(2026, 11, 30))).isInstanceOf(PaymentGatewayException.class);
+        verifyNoInteractions(transport);
+    }
+
+    @Test
+    void deniesConsentWithoutResolvedStoreOrRepository() {
+        var transport = mock(RestClient.class);
+        var features = new FeatureAccessProperties("99:scheduled-pix", true);
+        var stores = mock(StoreRepository.class);
+        for (var client : new EfiRecurringPixClient[]{
+                new EfiRecurringPixClient(SETTINGS, new ObjectMapper(), features, transport, null),
+                new EfiRecurringPixClient(SETTINGS, new ObjectMapper(), features, stores, transport, null)}) {
+            assertThatThrownBy(() -> client.start(99L, UUID.randomUUID(), "12345678901", "bank-1",
+                    new BigDecimal("19.99"), LocalDate.of(2026, 11, 30))).isInstanceOf(PaymentGatewayException.class);
+        }
+        verifyNoInteractions(transport);
+    }
+
+    private static StoreRepository storesWithCountry(String country) {
+        var store = new Store();
+        store.setStoreId(99L);
+        store.setStoreCountryCode(country);
+        var stores = mock(StoreRepository.class);
+        when(stores.findByStoreId(99L)).thenReturn(Optional.of(store));
+        return stores;
     }
 }
