@@ -34,6 +34,9 @@ public class PublicPersonalizationController {
     private final java.util.concurrent.atomic.LongAdder sampledEvents = new java.util.concurrent.atomic.LongAdder();
     private final java.util.concurrent.atomic.LongAdder suppressedEvents = new java.util.concurrent.atomic.LongAdder();
     private final StorefrontCache cache;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private br.com.nuvemcustomfields.service.ProductionMediaService productionMedia;
     private final FeatureAccessProperties features;
     private final StoreRepository storeRepository;
     private final PersonalizationRuleRepository ruleRepository;
@@ -124,7 +127,9 @@ public class PublicPersonalizationController {
 
         int imageOptionLimit = planLimitService.imageOptionLimit(store.getEffectivePlan());
         var fields = planLimitService.storefrontFields(store, rule.getFields()).stream()
-                .map(field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan()))
+                .map(field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan(),
+                        (image, option) -> productionMedia != null && store.getEffectivePlan() == br.com.nuvemcustomfields.entity.PlanType.PREMIUM_ULTRA
+                                ? productionMedia.describe(field, image, option) : option))
                 .toList();
         LOGGER.debug(
                 "public.personalization.enabled store_id={} product_id={} rule_id={} fields_count={} country={} locale={}",

@@ -24,7 +24,7 @@ export type PersonalizationField = {
 	propertyName: string;
 	options: string[];
 	colorOptions?: {label: string; color: string}[];
-	imageOptions?: { label: string; thumbnailUrl: string; imageUrl: string }[];
+	imageOptions?: { label: string; thumbnailUrl: string; imageUrl: string; productionRef?: string; productionVariantRefs?: Record<string, string> }[];
 	showImageZoom?: boolean;
 	showColorNames?: boolean;
 	mobileImageColumns?: 2 | 3 | null;

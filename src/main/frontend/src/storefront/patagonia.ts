@@ -353,7 +353,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		const quantityInput = root.querySelector<HTMLInputElement>('input[name="quantity"]');
 		const quantity = quantityInput ? Number(quantityInput.value) : 1;
 		if (!Number.isSafeInteger(quantity) || quantity < 1) { status(strings().quantity); return; }
-		const item = { product_id: productId, variant_id: variantId, quantity, properties: toCartProperties(config.fields, values) };
+		const item = { product_id: productId, variant_id: variantId, quantity, properties: toCartProperties(config.fields, values, variantId) };
         if (config.variantRestricted && conflictsWithCart(state, productId, variantId, item.properties)) {
             status(strings().conflict);
             return;

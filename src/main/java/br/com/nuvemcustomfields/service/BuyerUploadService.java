@@ -191,6 +191,9 @@ public class BuyerUploadService {
     public record ArchiveFile(String id,long orderId,long itemId,String name,long size,String bucket,String key,BuyerStorageProvider provider) {}
     public record Archive(long storeId,List<ArchiveFile> files,long bytes) {}
     public Archive archive(long storeId,List<String> ids) {
+        return archive(storeId,ids,Long.MAX_VALUE);
+    }
+    public Archive archive(long storeId,List<String> ids,long maxBytes) {
         return tx.execute(status -> {
             lock(storeId);
             var selected=BuyerUploadLedger.selection(ids);
@@ -199,6 +202,7 @@ public class BuyerUploadService {
                 var rows=jdbc.queryForList("select * from buyer_uploads where id=? and store_id=? and order_id is not null and state='ORDERED' and expires_at>? for update",id,storeId,ts(Instant.now()));
                 if(rows.isEmpty())throw rejected("upload.not.found");
                 var row=rows.getFirst();long size=((Number)row.get("size_bytes")).longValue();bytes+=size;
+                if(bytes>maxBytes)throw rejected("upload.archive.limit");
                 result.add(new ArchiveFile(id,((Number)row.get("order_id")).longValue(),((Number)row.get("order_item_id")).longValue(),
                         (String)row.get("original_name"),size,(String)row.get("bucket"),(String)row.get("object_key"),BuyerStorageProvider.valueOf((String)row.get("storage_provider"))));
             }
@@ -210,13 +214,16 @@ public class BuyerUploadService {
         var traffic=downloadTraffic.get(storeId,key->new java.util.concurrent.atomic.AtomicLong());
         for(;;){long used=traffic.get();if(bytes>1_000_000_000L-used)throw rejected("upload.rate.limit");if(traffic.compareAndSet(used,used+bytes))return;}
     }
-    public Download download(long storeId,String id) {
-        var archive=archive(storeId,List.of(id));var file=archive.files().getFirst();
+    public java.io.InputStream openArchiveFile(ArchiveFile file) {
         java.io.InputStream stream;
         try {stream=uploadMetrics.download(file.provider(),file.size(),storage.forProvider(file.provider()).read(file.bucket(),file.key()));}
         catch(RuntimeException e) {uploadMetrics.downloadFailed(file.provider());throw e;}
         metrics.counter("ncf.buyer.downloads").increment();
-        return new Download(file.name(),file.size(),stream);
+        return stream;
+    }
+    public Download download(long storeId,String id) {
+        var archive=archive(storeId,List.of(id));var file=archive.files().getFirst();
+        return new Download(file.name(),file.size(),openArchiveFile(file));
     }
     @Scheduled(fixedDelayString="${buyer-uploads.cleanup-delay-ms:3600000}")
     public void cleanup() {
