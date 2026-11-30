@@ -35,11 +35,16 @@ public final class ChargebackEvidence {
     }
 
     public enum Gap {
-        ACCEPTANCE, PAYER, DOCUMENTS, COMMUNICATION_ENVIRONMENT_UNKNOWN, NO_FINANCE, NO_WEBHOOK, NO_AUDIT, NO_ORDERS, COVERAGE, TRUNCATED
+        ACCEPTANCE, PAYER, DOCUMENTS, COMMUNICATION_ENVIRONMENT_UNKNOWN, NO_FINANCE, NO_WEBHOOK, NO_AUDIT, NO_ORDERS, COVERAGE, TRUNCATED,
+        AMBIGUOUS_ACCOUNT, DISPUTE_REASON_AND_DEADLINE, DISPUTE_DECISION_AND_OUTCOME, NO_TRIAGE_MOVEMENTS
+    }
+
+    public enum Movement {
+        DISPUTE, REFUND
     }
 
     public record Row(Source source, DateBasis dateBasis, String date, String recordId, String type, String state,
-                      String origin, String environment, BigDecimal amount, String currency, Long personalizedItems) {}
+                      String origin, String environment, BigDecimal amount, String currency, Long personalizedItems, Movement movement) {}
 
     static final class InvalidFilter extends IllegalArgumentException {
         InvalidFilter(String key) {
