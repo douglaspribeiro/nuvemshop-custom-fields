@@ -28,50 +28,80 @@
         <p class="muted" th:if="${#lists.isEmpty(textFields)}" th:text="#{live.preview.no.fields}"></p>
         <p class="muted" th:if="${catalogUnavailable != true and #lists.isEmpty(catalogImages)}" th:text="#{live.preview.no.images}"></p>
         <form class="form" data-live-preview-form th:if="${!#lists.isEmpty(textFields) and !#lists.isEmpty(catalogImages)}"
-              th:action="@{/admin/products/{id}/live-preview(id=${rule.productId})}" method="post">
+              th:action="@{/admin/products/{id}/live-preview(id=${rule.productId})}" method="post"
+              th:attr="data-model=${composition},data-max-faces=${maxFaces},data-max-areas=${maxAreas},data-face-label=#{live.preview.face},data-invalid=#{live.preview.composition.invalid},data-loading=#{live.preview.image.loading},data-error=#{live.preview.image.error}">
             <input type="hidden" name="token" th:value="${previewToken}">
-            <label>
-                <span th:text="#{live.preview.image}"></span>
-                <select name="imageId" required>
-                    <option value="" th:text="#{live.preview.choose.image}"></option>
-                    <option th:each="photo : ${catalogImages}" th:value="${photo.id}"
-                            th:selected="${preview != null and photo.id == preview.imageId}"
-                            th:attr="data-image-url=${photo.url}"
-                            th:text="#{live.preview.image.number(${photo.position})}"></option>
-                </select>
-            </label>
-            <label>
-                <span th:text="#{live.preview.field}"></span>
-                <select name="fieldId" required>
-                    <option value="" th:text="#{live.preview.choose.field}"></option>
-                    <option th:each="field : ${textFields}" th:value="${field.id}"
-                            th:selected="${preview != null and field.id == preview.fieldId}" th:text="${field.label}"></option>
-                </select>
-            </label>
-            <fieldset aria-describedby="preview-area-help">
-                <legend th:text="#{live.preview.area}"></legend>
-                <p class="muted" id="preview-area-help" th:text="#{live.preview.area.help}"></p>
-                <div class="form">
-                    <label><span th:text="#{live.preview.left}"></span>
-                        <input name="left" type="number" required min="0" max="90" th:value="${preview?.left ?: 20}"></label>
-                    <label><span th:text="#{live.preview.top}"></span>
-                        <input name="top" type="number" required min="0" max="90" th:value="${preview?.top ?: 40}"></label>
-                    <label><span th:text="#{live.preview.width}"></span>
-                        <input name="width" type="number" required min="10" max="100" th:value="${preview?.width ?: 60}"></label>
-                    <label><span th:text="#{live.preview.height}"></span>
-                        <input name="height" type="number" required min="10" max="100" th:value="${preview?.height ?: 20}"></label>
-                </div>
-            </fieldset>
-            <figure data-live-preview-figure hidden
-                    style="position:relative; overflow:hidden; margin:0; width:min(100%,360px)">
-                <img data-live-preview-image th:alt="#{live.preview.image}" width="360" referrerpolicy="no-referrer"
-                     style="display:block; width:100%; height:auto">
-                <span data-live-preview-area hidden aria-hidden="true"
-                      style="position:absolute; box-sizing:border-box; border:2px dashed white; box-shadow:0 0 0 1px #232323; pointer-events:none"></span>
-            </figure>
-            <p role="status" class="muted" data-live-preview-status
-               th:attr="data-loading=#{live.preview.image.loading},data-error=#{live.preview.image.error},data-invalid=#{live.preview.area.invalid}"></p>
-            <div><button type="submit" class="button primary" th:text="#{live.preview.save}"></button></div>
+            <input type="hidden" name="composition">
+            <p class="muted" id="preview-area-help" th:text="#{live.preview.area.help}"></p>
+            <div class="form" data-faces></div>
+            <div class="actions" data-face-actions hidden>
+                <button type="button" class="button" data-add-face th:text="#{live.preview.face.add}"></button>
+                <button type="submit" class="button primary" th:text="#{live.preview.save}"></button>
+            </div>
+            <p role="status" data-composition-status></p>
+            <noscript><p th:text="#{live.preview.javascript}"></p></noscript>
+            <template data-face-template>
+                <fieldset class="form panel" data-face>
+                    <legend data-face-title></legend>
+                    <label><span th:text="#{live.preview.face.name}"></span>
+                        <input name="faceName" maxlength="40" required>
+                    </label>
+                    <label><span th:text="#{live.preview.image}"></span>
+                        <select name="imageId" required>
+                            <option value="" th:text="#{live.preview.choose.image}"></option>
+                            <option th:each="photo : ${catalogImages}" th:value="${photo.id}"
+                                    th:attr="data-image-url=${photo.url}" th:text="#{live.preview.image.number(${photo.position})}"></option>
+                        </select>
+                    </label>
+                    <figure data-live-preview-figure hidden style="position:relative; overflow:hidden; margin:0; width:min(100%,360px)">
+                        <img data-live-preview-image th:alt="#{live.preview.image}" width="360" referrerpolicy="no-referrer"
+                             style="display:block; width:100%; height:auto">
+                        <div data-areas-overlay aria-hidden="true"></div>
+                    </figure>
+                    <p role="status" class="muted" data-image-status></p>
+                    <div class="form" data-areas></div>
+                    <div class="actions">
+                        <button type="button" class="button" data-add-area th:text="#{live.preview.area.add}"></button>
+                        <button type="button" class="button" data-remove-face th:text="#{live.preview.face.remove}"></button>
+                    </div>
+                </fieldset>
+            </template>
+            <template data-area-template>
+                <fieldset class="form" data-area aria-describedby="preview-area-help">
+                    <legend th:text="#{live.preview.area}"></legend>
+                    <label><span th:text="#{live.preview.field}"></span>
+                        <select name="fieldId" required>
+                            <option value="" th:text="#{live.preview.choose.field}"></option>
+                            <option th:each="field : ${textFields}" th:value="${field.id}" th:text="${field.label}"></option>
+                        </select>
+                    </label>
+                    <div class="grid two">
+                        <label><span th:text="#{live.preview.left}"></span><input name="left" type="number" min="0" max="90" required></label>
+                        <label><span th:text="#{live.preview.top}"></span><input name="top" type="number" min="0" max="90" required></label>
+                        <label><span th:text="#{live.preview.width}"></span><input name="width" type="number" min="10" max="100" required></label>
+                        <label><span th:text="#{live.preview.height}"></span><input name="height" type="number" min="10" max="100" required></label>
+                        <label><span th:text="#{live.preview.font}"></span>
+                            <select name="font" required>
+                                <option value="SANS" th:text="#{live.preview.font.sans}"></option>
+                                <option value="SERIF" th:text="#{live.preview.font.serif}"></option>
+                                <option value="MONO" th:text="#{live.preview.font.mono}"></option>
+                            </select>
+                        </label>
+                        <label><span th:text="#{live.preview.color}"></span><input name="color" type="color" required></label>
+                        <label><span th:text="#{live.preview.size}"></span><input name="size" type="number" min="2" max="15" required></label>
+                        <label><span th:text="#{live.preview.alignment}"></span>
+                            <select name="alignment" required>
+                                <option value="START" th:text="#{live.preview.alignment.start}"></option>
+                                <option value="CENTER" th:text="#{live.preview.alignment.center}"></option>
+                                <option value="END" th:text="#{live.preview.alignment.end}"></option>
+                            </select>
+                        </label>
+                        <label><span th:text="#{live.preview.rotation}"></span><input name="rotation" type="number" min="-90" max="90" required></label>
+                        <label><span th:text="#{live.preview.curve}"></span><input name="curve" type="number" min="-60" max="60" required></label>
+                    </div>
+                    <div><button type="button" class="button" data-remove-area th:text="#{live.preview.area.remove}"></button></div>
+                </fieldset>
+            </template>
         </form>
     </section>
     <section class="panel" th:if="${preview != null}">

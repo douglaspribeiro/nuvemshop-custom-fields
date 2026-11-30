@@ -78,6 +78,12 @@ public class PersonalizationRule {
     @Embedded
     private LivePreview livePreview;
 
+    @Column(name = "preview_faces_json", columnDefinition = "TEXT")
+    private String livePreviewFacesJson;
+
+    public String getLivePreviewFacesJson() { return livePreviewFacesJson; }
+    public void setLivePreviewFacesJson(String json) { this.livePreviewFacesJson = json; }
+
     public LivePreview getLivePreview() { return livePreview; }
     public void setLivePreview(LivePreview livePreview) { this.livePreview = livePreview; }
 
