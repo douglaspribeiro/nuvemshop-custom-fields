@@ -132,8 +132,14 @@ public class OptionImageService {
         ids.forEach(this::queueIfUnused);
     }
     private void queueIfUnused(String id) {
-        jdbc.update("update personalization_images set state='DELETING',field_id=null,retry_at=?,updated_at=? where id=? "
-                +"and not exists (select 1 from personalization_image_references x where x.image_id=personalization_images.id)",ts(Instant.now().plusSeconds(300)),ts(Instant.now()),id);
+        Instant now = Instant.now();
+        jdbc.update("""
+                update personalization_images
+                set state=case when production_retain_until>? then 'READY' else 'DELETING' end,
+                    field_id=null,retry_at=greatest(?,coalesce(production_retain_until,?)),updated_at=?
+                where id=? and state in ('PENDING','READY')
+                and not exists (select 1 from personalization_image_references x where x.image_id=personalization_images.id)
+                """, ts(now), ts(now.plusSeconds(300)), ts(now), ts(now), id);
     }
     public String readUrl(Long store,String id,boolean thumbnail) {
         if(!enabled())return null;
@@ -163,7 +169,7 @@ public class OptionImageService {
         if (!enabled()) return;
         // Reconcile detached owners before collecting assets. Template pins survive product removal.
         jdbc.update("delete from personalization_image_references where (owner_type='FIELD' and not exists (select 1 from personalization_fields f where f.id=owner_id)) or (owner_type='TEMPLATE' and not exists (select 1 from store_templates t where t.id=owner_id))");
-        jdbc.update("update personalization_images set state='DELETING',field_id=null,retry_at=?,updated_at=? where state in ('PENDING','READY') and not exists (select 1 from personalization_image_references x where x.image_id=personalization_images.id) and ((field_id is null and retry_at<=?) or (field_id is not null and not exists (select 1 from personalization_fields f where f.id=personalization_images.field_id)))",
+        jdbc.update("update personalization_images set state='DELETING',field_id=null,retry_at=?,updated_at=? where state in ('PENDING','READY') and not exists (select 1 from personalization_image_references x where x.image_id=personalization_images.id) and (production_retain_until is null or production_retain_until<=current_timestamp(6)) and ((field_id is null and retry_at<=?) or (field_id is not null and not exists (select 1 from personalization_fields f where f.id=personalization_images.field_id)))",
                 ts(Instant.now().plusSeconds(300)),ts(Instant.now()),ts(Instant.now()));
         var rows=jdbc.queryForList("select id,bucket,preview_key,thumbnail_key from personalization_images where state='DELETING' and retry_at<=? order by retry_at limit 50",ts(Instant.now()));
         for(var row:rows) {

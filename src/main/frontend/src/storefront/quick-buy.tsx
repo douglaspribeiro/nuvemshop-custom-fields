@@ -123,7 +123,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         const fields = personalizationAllowed(current.config, variant) ? current.config.fields : [];
         current.errors = validate(fields, current.values, current.config.locale);
         if (current.errors.length) {render();return;}
-        const properties=toCartProperties(fields,current.values);
+        const properties=toCartProperties(fields,current.values,variant);
         if (current.config.variantRestricted && conflictsWithCart(safeState(nube), current.product.id, variant, properties)) {
             current.message = es ? "Esta variante ya está en el carrito con otros datos." : "Esta variante já está no carrinho com outros dados.";
             render();
@@ -209,7 +209,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         const sent=submission;submission=null;clearTimeout(submitTimer);
         if(!draft || draft.generation!==sent.generation)return;
         draft.pending=false;
-        const saved=Object.fromEntries(normalizeProperties(added?.properties).map(p=>[p.name,p.value]));
+        const saved=Object.fromEntries(normalizeProperties(added?.properties, {includeInternal: true}).map(p=>[p.name,p.value]));
         const confirmed=success && Object.entries(sent.properties).every(([key,value])=>saved[key]===value);
         if(confirmed && sent.values===JSON.stringify(draft.values)){draft.values={};drafts.delete(sent.product);draft.errors=[];}
         const es=draft.config.locale.startsWith("es");

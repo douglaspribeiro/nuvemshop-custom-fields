@@ -1,0 +1,188 @@
+package br.com.nuvemcustomfields.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import br.com.nuvemcustomfields.dto.PersonalizedOrderSummary;
+import br.com.nuvemcustomfields.dto.PersonalizedOrderSummary.Property;
+import br.com.nuvemcustomfields.entity.PlanType;
+import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.repository.StoreRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.ResultSet;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
+
+class ProductionItemServiceTest {
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final StoreRepository stores = mock(StoreRepository.class);
+    private final ReportService reports = mock(ReportService.class);
+    private final ProductionAccessService access = mock(ProductionAccessService.class);
+    private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+    private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
+    private final Store store = new Store();
+    private final ProductionItemService service = new ProductionItemService(jdbc, stores,
+            new TransactionTemplate(manager), reports, json, mock(NuvemshopApiClient.class), access, mock(ProductionMediaService.class));
+    private final List<Object[]> inserts = new ArrayList<>();
+
+    @BeforeEach
+    void setup() {
+        store.setStoreId(10L);
+        store.setPlan(PlanType.PREMIUM_ULTRA);
+        when(stores.findActiveByStoreIdForUpdate(10L)).thenReturn(Optional.of(store));
+        when(manager.getTransaction(any())).thenAnswer(inv -> new SimpleTransactionStatus());
+        when(jdbc.update(contains("insert into production_items"), any(Object[].class))).thenAnswer(inv -> {
+            inserts.add(inv.getRawArguments().length == 2 && inv.getRawArguments()[1] instanceof Object[] parameters
+                    ? parameters : List.of(inv.getArguments()).subList(1, inv.getArguments().length).toArray());
+            return 1;
+        });
+        when(reports.personalizedOrders(eq(store), any(), eq(false))).thenAnswer(inv -> {
+            JsonNode order = ((JsonNode) inv.getArgument(1)).get(0);
+            List<PersonalizedOrderSummary.Item> result = new ArrayList<>();
+            for (var item : order.path("products")) {
+                var answer = item.path("properties").path("Nome").asText();
+                result.add(new PersonalizedOrderSummary.Item(result.size() + 1, "5", "Caneca", null,
+                        item.path("quantity").asInt(), List.of("Nome: " + answer), List.of(),
+                        List.of(new Property("Nome", answer, List.of()))));
+            }
+            return List.of(new PersonalizedOrderSummary(100L, "9", "2026-11-30", result));
+        });
+    }
+
+    @Test
+    void importsIdenticalVariantsByLineIdAndKeepsEachAnswer() throws Exception {
+        service.synchronize(store, order("open", "2026-11-30T11:00:00Z", """
+                {"id":801,"product_id":5,"variant_id":20,"quantity":1,"properties":{"Nome":"Ána"}},
+                {"id":802,"product_id":5,"variant_id":20,"quantity":1,"properties":{"Nome":"Bia"}}
+                """));
+
+        assertThat(inserts).hasSize(2);
+        assertThat(inserts.get(0)[2]).isEqualTo(801L);
+        assertThat(inserts.get(1)[2]).isEqualTo(802L);
+        assertThat(json.readTree((String) inserts.get(0)[6]).path("fields").get(0).path("value").asText()).isEqualTo("Ána");
+        assertThat(json.readTree((String) inserts.get(1)[6]).path("fields").get(0).path("value").asText()).isEqualTo("Bia");
+    }
+
+    @Test
+    void reprocessingAvoidsDuplicateAndRemovesNeitherSnapshotNorManualState() throws Exception {
+        String line = """
+                {"id":801,"product_id":5,"variant_id":20,"quantity":1,"properties":{"Nome":"Ana"}}
+                """;
+        service.synchronize(store, order("open", "2026-11-30T11:00:00Z", line));
+        existing(inserts.getFirst(), "IN_PRODUCTION", 4L);
+        clearInvocations(jdbc);
+
+        service.synchronize(store, order("open", "2026-11-30T11:00:00Z", line));
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+
+        service.synchronize(store, order("cancelled", "2026-11-30T12:00:00Z", line));
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(sql.capture(), eq(Timestamp.from(Instant.parse("2026-11-30T12:00:00Z"))),
+                eq(inserts.getFirst()[5]), eq(inserts.getFirst()[6]), eq("CANCELLED"), eq(5L), eq(10L), eq(100L), eq(801L));
+        assertThat(sql.getValue()).contains("current_snapshot").doesNotContain("set state", "notes", "due_date");
+        assertThat(inserts).hasSize(1);
+    }
+
+    @Test
+    void oldPlatformEventCannotReplaceANewerRecord() throws Exception {
+        String line = """
+                {"id":801,"product_id":5,"variant_id":20,"quantity":1,"properties":{"Nome":"Ana"}}
+                """;
+        service.synchronize(store, order("open", "2026-11-30T12:00:00Z", line));
+        existing(inserts.getFirst(), "READY", 2L);
+        clearInvocations(jdbc);
+
+        service.synchronize(store, order("cancelled", "2026-11-30T11:00:00Z", line));
+
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+
+    @Test
+    void duplicatePlatformLineRejectsTheWholeOrder() throws Exception {
+        assertThatThrownBy(() -> service.synchronize(store, order("open", "2026-11-30T11:00:00Z", """
+                {"id":801,"product_id":5,"variant_id":20,"quantity":1,"properties":{"Nome":"Ana"}},
+                {"id":801,"product_id":5,"variant_id":20,"quantity":1,"properties":{"Nome":"Bia"}}
+                """))).isInstanceOfSatisfying(ResponseStatusException.class,
+                ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY));
+        assertThat(inserts).isEmpty();
+    }
+
+    @Test
+    void writesCannotUseAnActorFromAnotherStore() {
+        var other = new Store();
+        other.setStoreId(20L);
+        when(access.require("actor")).thenReturn(new ProductionAccessService.Access(null, other));
+
+        assertThatThrownBy(() -> service.update(store, Map.of(new ProductionItemService.Key(100, 801), 0L),
+                ProductionItemService.State.READY, null, null, null, false, false, "actor"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+
+    @Test
+    void requiresMatchingRevisionInBulk() throws Exception {
+        service.synchronize(store, order("open", "2026-11-30T11:00:00Z", """
+                {"id":801,"product_id":5,"variant_id":20,"quantity":1,"properties":{"Nome":"Ana"}}
+                """));
+        existing(inserts.getFirst(), "PENDING", 4L);
+        when(access.require("actor")).thenReturn(new ProductionAccessService.Access(null, store));
+        clearInvocations(jdbc);
+
+        assertThatThrownBy(() -> service.update(store, Map.of(new ProductionItemService.Key(100, 801), 3L),
+                ProductionItemService.State.READY, null, null, null, false, false, "actor"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void existing(Object[] params, String state, long revision) throws Exception {
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getLong("order_id")).thenReturn(100L);
+        when(rs.getLong("item_id")).thenReturn(801L);
+        when(rs.getTimestamp("order_created_at")).thenReturn((Timestamp) params[3]);
+        when(rs.getTimestamp("source_updated_at")).thenReturn((Timestamp) params[4]);
+        when(rs.getString("source_signature")).thenReturn((String) params[5]);
+        when(rs.getString("snapshot")).thenReturn((String) params[6]);
+        when(rs.getString("current_snapshot")).thenReturn((String) params[6]);
+        when(rs.getString("review")).thenReturn("NONE");
+        when(rs.getString("state")).thenReturn(state);
+        when(rs.getString("priority")).thenReturn("NORMAL");
+        when(rs.getString("notes")).thenReturn("observação original");
+        when(rs.getLong("revision")).thenReturn(revision);
+        when(jdbc.query(contains("from production_items where store_id=? and order_id=?"), any(RowMapper.class),
+                any(Object[].class))).thenAnswer(inv -> List.of(((RowMapper<?>) inv.getArgument(1)).mapRow(rs, 0)));
+    }
+
+    private JsonNode order(String status, String updated, String lines) throws Exception {
+        return json.readTree("""
+                {"id":100,"number":9,"created_at":"2026-11-30T10:00:00-0300","updated_at":"%s",
+                 "status":"%s","products":[%s]}
+                """.formatted(updated, status, lines));
+    }
+}

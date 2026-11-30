@@ -22,13 +22,15 @@ public class BuyerUploadOrders {
     public BuyerUploadOrders(NuvemshopApiClient api,StoreRepository stores,BuyerUploadLedger ledger,JdbcTemplate jdbc) {
         this.api=api;this.stores=stores;this.ledger=ledger;this.jdbc=jdbc;
     }
-    public void order(long storeId,long orderId) {
+    public JsonNode order(long storeId,long orderId) {
         var store=stores.findActiveByStoreId(storeId).orElse(null);
         if(store!=null) {
             var order=api.getOrder(store,orderId);
             if(order==null || order.path("id").asLong()!=orderId) throw new IllegalArgumentException("upload.order.invalid");
             process(storeId,order);
+            return order;
         }
+        return null;
     }
     /** Refresh at most the 20 visible orders; also throttle failed API attempts. */
     public void refreshVisible(long storeId,List<Long> orderIds) {

@@ -367,7 +367,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 		return;
 	}
 
-	const properties = toCartProperties(activeFields, values);
+	const properties = toCartProperties(activeFields, values, eligibleVariant);
     if (config.variantRestricted && config.fields.length && conflictsWithCart(state, productId, requestedVariant ?? variantId, properties)) {
         const conflictMessage = config.locale.startsWith("es")
             ? "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar."

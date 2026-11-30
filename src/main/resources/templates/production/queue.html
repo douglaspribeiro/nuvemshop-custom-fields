@@ -1,0 +1,63 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{production/fragments :: head(#{production.item.queue})}"></head>
+<body class="merchant-page">
+<main class="shell">
+    <header th:replace="~{production/fragments :: navigation}"></header>
+    <h1 th:text="#{production.item.queue}"></h1>
+    <form class="production-filters" method="get" th:action="@{/production}">
+        <label><span th:text="#{production.filter.from}"></span><input type="date" name="from" th:value="${window.from()}"></label>
+        <label><span th:text="#{production.filter.to}"></span><input type="date" name="to" th:value="${window.to()}"></label>
+        <label><span th:text="#{production.item.order}"></span><input name="order" maxlength="80" th:value="${filter.order()}"></label>
+        <label><span th:text="#{production.item.product}"></span><input name="product" maxlength="160" th:value="${filter.product()}"></label>
+        <label><span th:text="#{production.item.variant}"></span><input name="variant" maxlength="160" th:value="${filter.variant()}"></label>
+        <label><span th:text="#{production.filter.status}"></span><select name="state">
+            <option value="" th:text="#{production.filter.status.all}"></option>
+            <option th:each="state : ${states}" th:value="${state.name()}" th:selected="${state == filter.state()}" th:text="${#messages.msg('production.item.state.' + state.name())}"></option>
+        </select></label>
+        <button class="button primary" type="submit" th:text="#{production.filter.apply}"></button>
+        <a class="button" th:href="@{/production}" th:text="#{production.filter.reset}"></a>
+    </form>
+    <form method="post" th:action="@{/production/refresh}" class="production-export-bar">
+        <input type="hidden" name="csrf" th:value="${csrf}">
+        <th:block th:replace="~{production/fragments :: filterFields(${window},${filter})}"></th:block>
+        <input type="hidden" name="state" th:value="${filter.state()}">
+        <button class="button" type="submit" th:text="#{production.item.refresh}"></button>
+    </form>
+    <p role="status" class="notice success" th:if="${saved}" th:text="#{production.item.saved}"></p>
+    <div class="empty" th:if="${items.isEmpty()}" th:text="#{production.item.empty}"></div>
+    <form th:unless="${items.isEmpty()}" method="post" th:action="@{/production/bulk}">
+        <input type="hidden" name="csrf" th:value="${csrf}">
+        <th:block th:replace="~{production/fragments :: filterFields(${window},${filter})}"></th:block>
+        <input type="hidden" name="filterState" th:value="${filter.state()}">
+        <fieldset class="production-filters">
+            <legend th:text="#{production.item.bulk}"></legend>
+            <label><span th:text="#{production.filter.status}"></span><select name="state" required>
+                <option value="" th:text="#{production.item.chooseState}"></option>
+                <option th:each="state : ${states}" th:value="${state.name()}" th:text="${#messages.msg('production.item.state.' + state.name())}"></option>
+            </select></label>
+            <button class="button primary" type="submit" th:text="#{production.item.applySelected}"></button>
+        </fieldset>
+        <article th:each="item : ${items}" class="panel production-line" th:with="snapshot=${item.snapshot()}">
+            <label class="production-order-select" th:if="${item.review().name() == 'NONE'}">
+                <input type="checkbox" name="selected" th:value="${item.key().orderId() + ':' + item.key().itemId() + ':' + item.revision()}">
+                <span th:text="#{production.item.select(${snapshot.orderNumber()},${item.key().itemId()})}"></span>
+            </label>
+            <div>
+                <a th:href="@{/production/orders/{order}/items/{item}(order=${item.key().orderId()},item=${item.key().itemId()})}"
+                   th:text="#{production.item.line(${snapshot.orderNumber()},${item.key().itemId()},${snapshot.name()})}"></a>
+                <p th:text="#{production.item.productRef(${snapshot.productId()},${snapshot.variantId()},${snapshot.quantity()})}"></p>
+                <p th:if="${!snapshot.variant().isEmpty()}" th:text="${#strings.listJoin(snapshot.variant(), ' · ')}"></p>
+            </div>
+            <div>
+                <span class="production-status-badge" th:text="${#messages.msg('production.item.state.' + item.work().state().name())}"></span>
+                <p th:text="${#messages.msg('production.item.priority.' + item.work().priority().name())}"></p>
+                <p th:if="${item.work().dueDate() != null}" th:text="#{production.item.dueOn(${item.work().dueDate()})}"></p>
+            </div>
+            <span th:text="#{production.item.filesAvailable(${fileCounts.get(item.key()) ?: 0})}"></span>
+            <p role="note" th:if="${item.review().name() != 'NONE'}" th:text="${#messages.msg('production.item.review.' + item.review().name())}"></p>
+        </article>
+    </form>
+</main>
+</body>
+</html>
