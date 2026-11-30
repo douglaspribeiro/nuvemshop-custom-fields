@@ -88,10 +88,12 @@ public class ProductionItemService {
     private final StoreRepository stores;
     private final TransactionTemplate transactions;
     private final ReportService reports;
+    private final BuyerUploadOrders attachments;
     private final ObjectMapper json;
 
     public ProductionItemService(JdbcTemplate jdbc, StoreRepository stores, TransactionTemplate transactions,
-                                 ReportService reports, ObjectMapper json, NuvemshopApiClient api, ProductionAccessService access, ProductionMediaService media) {
+                                 ReportService reports, ObjectMapper json, NuvemshopApiClient api, ProductionAccessService access,
+                                 ProductionMediaService media, BuyerUploadOrders attachments) {
         this.jdbc = jdbc;
         this.stores = stores;
         this.transactions = transactions;
@@ -100,6 +102,7 @@ public class ProductionItemService {
         this.api = api;
         this.access = access;
         this.media = media;
+        this.attachments = attachments;
     }
 
     public void synchronize(long storeId, JsonNode order) {
@@ -129,7 +132,7 @@ public class ProductionItemService {
                 for (JsonNode order : orders) {
                     Instant created = timestamp(order.path("created_at"));
                     if (created != null && !created.isBefore(window.start()) && created.isBefore(window.end())
-                            && seen.add(order.path("id").asLong())) synchronize(store, order);
+                            && seen.add(order.path("id").asLong())) synchronize(store, order, true);
                 }
                 if (orders.size() < 100) return;
             }
@@ -142,6 +145,10 @@ public class ProductionItemService {
     }
 
     public void synchronize(Store store, JsonNode order) {
+        synchronize(store, order, false);
+    }
+
+    private void synchronize(Store store, JsonNode order, boolean reprocessing) {
         if (order == null || !OrderProductionService.allowed(store)) return;
         long orderId = order.path("id").asLong();
         Instant createdAt = timestamp(order.path("created_at"));
@@ -155,6 +162,7 @@ public class ProductionItemService {
                     (rs, row) -> stored(rs), store.getStoreId(), orderId);
             if (existing.stream().anyMatch(item -> item.updatedAt().isAfter(updatedAt))) return;
 
+            if (reprocessing) attachments.reprocess(store.getStoreId(), order);
             Map<Long, Source> lines = sources(store, order, orderId, createdAt);
             boolean complete = lines.size() == order.path("products").size();
             for (Stored record : existing) {

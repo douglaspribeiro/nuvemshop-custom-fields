@@ -1,11 +1,8 @@
 package br.com.nuvemcustomfields.controller;
 
-import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.i18n.AppLocaleResolver;
 import br.com.nuvemcustomfields.i18n.Messages;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
-import br.com.nuvemcustomfields.properties.BackofficeProperties;
-import br.com.nuvemcustomfields.repository.SupportTicketRepository;
 import br.com.nuvemcustomfields.service.BuyerUploadLedger;
 import br.com.nuvemcustomfields.service.BuyerUploadPolicy;
 import br.com.nuvemcustomfields.service.BuyerUploadService;
@@ -30,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -60,22 +56,14 @@ public class ProductionItemsController {
     private final BuyerUploadService uploads;
     private final ProductionMediaService media;
     private final Messages messages;
-    private final boolean bootstrapEnabled;
-    private final BackofficeProperties backoffice;
-    private final SupportTicketRepository tickets;
 
     public ProductionItemsController(ProductionAccessService access, ProductionItemService items,
-                                     BuyerUploadService uploads, ProductionMediaService media, Messages messages,
-                                     BackofficeProperties backoffice, SupportTicketRepository tickets,
-                                     @Value("${production.support-bootstrap-enabled:false}") boolean bootstrapEnabled) {
+                                     BuyerUploadService uploads, ProductionMediaService media, Messages messages) {
         this.access = access;
         this.items = items;
         this.uploads = uploads;
         this.media = media;
         this.messages = messages;
-        this.bootstrapEnabled = bootstrapEnabled;
-        this.backoffice = backoffice;
-        this.tickets = tickets;
     }
 
     @ModelAttribute
@@ -266,27 +254,6 @@ public class ProductionItemsController {
         return "redirect:/production/team";
     }
 
-    @GetMapping("/backoffice/production-access")
-    String bootstrap(HttpSession session, Model model) {
-        requireBootstrap(session);
-        model.addAttribute("csrf", token(session));
-        return "production/bootstrap";
-    }
-
-    @PostMapping("/backoffice/production-access")
-    String bootstrap(@RequestParam long storeId, @RequestParam long ticketId, @RequestParam String name,
-                     @RequestParam String verification,
-                     @RequestParam(defaultValue = "false") boolean confirmed, @RequestParam String csrf, HttpSession session, Model model) {
-        requireBootstrap(session);
-        verify(session, csrf);
-        if (!confirmed || tickets.findByIdAndStoreId(ticketId, storeId).isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "production.access.invalid");
-        }
-        model.addAttribute("secret", access.inviteFirstManager(storeId, ticketId, name, verification, backoffice.username()));
-        model.addAttribute("bootstrap", true);
-        return "production/code";
-    }
-
     @ExceptionHandler(ResponseStatusException.class)
     String failure(ResponseStatusException ex, HttpServletResponse response, Model model, HttpServletRequest request) {
         response.setStatus(ex.getStatusCode().value());
@@ -296,13 +263,6 @@ public class ProductionItemsController {
         model.addAttribute("signIn", request.getSession(false) == null
                 || request.getSession(false).getAttribute(SESSION_MEMBER) == null);
         return "production/error";
-    }
-
-    private void requireBootstrap(HttpSession session) {
-        if (!bootstrapEnabled || !Boolean.TRUE.equals(session.getAttribute(BackofficeSessionInterceptor.SESSION_KEY))
-                || Boolean.TRUE.equals(session.getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY))) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
     }
 
     private ProductionAccessService.Access view(HttpServletRequest request, Model model) {

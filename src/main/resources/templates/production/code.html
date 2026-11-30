@@ -8,7 +8,7 @@
         <p th:text="${#messages.msg(activation == true ? 'production.access.credential.help' : 'production.access.invitation.help')}"></p>
         <code class="production-item-text" th:text="${secret}"></code>
     </section>
-    <a class="button" th:href="${activation == true ? '/production' : (bootstrap == true ? '/backoffice/production-access' : '/production/team')}"
+    <a class="button" th:href="${activation == true ? '/production' : '/production/team'}"
        th:text="#{production.item.back}"></a>
 </main>
 </body>

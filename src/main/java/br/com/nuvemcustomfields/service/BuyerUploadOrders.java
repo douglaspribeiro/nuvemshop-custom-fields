@@ -45,15 +45,32 @@ public class BuyerUploadOrders {
             }
         }
     }
-    void process(long storeId,JsonNode order) {
+    void reprocess(long storeId, JsonNode order) {
+        process(storeId, order, true);
+    }
+
+    void process(long storeId, JsonNode order) {
+        process(storeId, order, false);
+    }
+
+    private void process(long storeId, JsonNode order, boolean reprocessing) {
         if(order==null || order.path("id").asLong()<=0) throw new IllegalArgumentException("upload.order.invalid");
         long orderId=order.path("id").asLong();
         String timestamp=order.path("created_at").asText().replaceFirst("([+-]\\d{2})(\\d{2})$","$1:$2");
         Instant created=java.time.OffsetDateTime.parse(timestamp).toInstant();
         for(var item:order.path("products")) {
             long product=item.path("product_id").asLong(),itemId=item.path("id").asLong();
-            for(String id:fileIds(storeId,item)) {
-                var fields=jdbc.queryForList("select field_id from buyer_uploads where id=? and store_id=? and product_id=?",Long.class,id,storeId,product);
+            if (reprocessing && (product <= 0 || itemId <= 0)) continue;
+            List<String> references = reprocessing && !created.plus(BuyerUploadPolicy.ORDER_RETENTION).isAfter(Instant.now())
+                    ? List.of() : fileIds(storeId, item);
+            for(String id : references) {
+                var fields = reprocessing
+                        ? jdbc.queryForList("""
+                                select field_id from buyer_uploads where id=? and store_id=? and product_id=?
+                                and (state='CART' or (state='ORDERED' and order_id=? and order_item_id=?))
+                                """, Long.class, id, storeId, product, orderId, itemId)
+                        : jdbc.queryForList("select field_id from buyer_uploads where id=? and store_id=? and product_id=?",
+                                Long.class, id, storeId, product);
                 if(fields.isEmpty()) continue;
                 ledger.confirmOrder(storeId,id,product,fields.getFirst(),orderId,itemId,created);
             }

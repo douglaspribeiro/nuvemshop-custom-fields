@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -22,6 +23,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -41,12 +43,14 @@ class ProductionItemServiceTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final StoreRepository stores = mock(StoreRepository.class);
     private final ReportService reports = mock(ReportService.class);
+    private final NuvemshopApiClient api = mock(NuvemshopApiClient.class);
+    private final BuyerUploadOrders attachments = mock(BuyerUploadOrders.class);
     private final ProductionAccessService access = mock(ProductionAccessService.class);
     private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
     private final Store store = new Store();
     private final ProductionItemService service = new ProductionItemService(jdbc, stores,
-            new TransactionTemplate(manager), reports, json, mock(NuvemshopApiClient.class), access, mock(ProductionMediaService.class));
+            new TransactionTemplate(manager), reports, json, api, access, mock(ProductionMediaService.class), attachments);
     private final List<Object[]> inserts = new ArrayList<>();
 
     @BeforeEach
@@ -71,6 +75,24 @@ class ProductionItemServiceTest {
             }
             return List.of(new PersonalizedOrderSummary(100L, "9", "2026-11-30", result));
         });
+    }
+
+    @Test
+    void refreshReconcilesAttachmentsBeforeTakingTheProductionSnapshot() throws Exception {
+        store.setScope("read_orders");
+        var window = OrderProductionService.Window.resolve(null, null, LocalDate.of(2026, 11, 30));
+        var order = order("open", "2026-11-30T14:00:00Z", """
+                {"id":801,"product_id":5,"variant_id":20,"quantity":1,"properties":{"Nome":"Ana"}}
+                """);
+        when(api.listOrdersForSales(store, 1, 100, window.start().minusSeconds(1), window.end(), null, null))
+                .thenReturn(json.createArrayNode().add(order));
+
+        service.refresh(store, window);
+
+        var calls = inOrder(attachments, reports);
+        calls.verify(attachments).reprocess(10L, order);
+        calls.verify(reports).personalizedOrders(store, json.createArrayNode().add(order), false);
+        assertThat(inserts).hasSize(1);
     }
 
     @Test

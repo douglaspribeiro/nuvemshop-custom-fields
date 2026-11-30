@@ -11,9 +11,7 @@ import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.dto.PersonalizedOrderSummary;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.i18n.Messages;
-import br.com.nuvemcustomfields.properties.BackofficeProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
-import br.com.nuvemcustomfields.repository.SupportTicketRepository;
 import br.com.nuvemcustomfields.service.BuyerUploadService;
 import br.com.nuvemcustomfields.service.OrderProductionService;
 import br.com.nuvemcustomfields.service.ProductionAccessService;
@@ -45,8 +43,7 @@ class ProductionItemsControllerTest {
     private final ProductionItemService items = mock(ProductionItemService.class);
     private final BuyerUploadService uploads = mock(BuyerUploadService.class);
     private final ProductionItemsController controller = new ProductionItemsController(access, items, uploads,
-            mock(ProductionMediaService.class), mock(Messages.class), mock(BackofficeProperties.class),
-            mock(SupportTicketRepository.class), false);
+            mock(ProductionMediaService.class), mock(Messages.class));
     private final Member operator = new Member("operator-1", 10, "Operador", Role.OPERATOR);
 
     @Test

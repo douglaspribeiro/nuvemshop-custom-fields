@@ -44,43 +44,25 @@ public class ProductionAccessService {
         this.tx = tx;
     }
 
-    /**
-     * Only the authenticated support route may invoke this operation after verifying the
-     * responsible merchant through an established installation channel.
-     */
-    public String inviteFirstManager(long storeId, long ticketId, String name, String verification, String operator) {
-        if (verification == null || verification.isBlank() || verification.length() > 160) throw invalid();
-        return tx.execute(status -> {
-            Store store = lockedStore(storeId);
-            String installation = installation(store);
-            Long managers = jdbc.queryForObject("""
-                    select count(*) from production_members where store_id=? and installation=? and role='MANAGER'
-                    and revoked_at is null and (credential_hash is not null or invite_expires_at>?)
-                    """, Long.class, storeId, installation, Timestamp.from(Instant.now()));
-            if (managers != null && managers > 0) throw new ResponseStatusException(HttpStatus.CONFLICT);
-            return invite(store, name, Role.MANAGER, operator, ticketId, verification.strip());
-        });
-    }
-
     public String inviteOperator(String managerId, String name) {
         return tx.execute(status -> {
             Access manager = requireManager(managerId);
             Store store = lockedStore(manager.store().getStoreId());
             requireManager(managerId);
-            return invite(store, name, Role.OPERATOR, manager.member().id(), null, null);
+            return invite(store, name, manager.member().id());
         });
     }
 
-    private String invite(Store store, String name, Role role, String issuer, Long ticketId, String verification) {
+    private String invite(Store store, String name, String issuer) {
         if (name == null || name.isBlank() || name.strip().length() > 80) throw invalid();
         String secret = secret();
         Instant now = Instant.now();
         jdbc.update("""
                 insert into production_members
-                (id,store_id,installation,name,role,issuer,support_ticket_id,verification,created_at,invite_hash,invite_expires_at)
-                values (?,?,?,?,?,?,?,?,?,?,?)
+                (id,store_id,installation,name,role,issuer,created_at,invite_hash,invite_expires_at)
+                values (?,?,?,?,?,?,?,?,?)
                 """, UUID.randomUUID().toString(), store.getStoreId(), installation(store), name.strip(),
-                role.name(), issuer, ticketId, verification, Timestamp.from(now), hash(secret),
+                Role.OPERATOR.name(), issuer, Timestamp.from(now), hash(secret),
                 Timestamp.from(now.plus(30, ChronoUnit.MINUTES)));
         return secret;
     }
