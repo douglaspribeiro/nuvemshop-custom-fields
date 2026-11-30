@@ -150,7 +150,8 @@ public class BackofficeSalesService {
                     if (state == null) return true;
                     if (state.getLastError() != null && state.getLastAttemptAt() != null
                             && state.getLastAttemptAt().isAfter(now.minus(Duration.ofHours(1)))) return false;
-                    return !state.isComplete() || !state.isPersonalizedValueBackfilled() || state.getLastSyncedAt() == null
+                    return state.getLastError() != null || !state.isComplete()
+                            || !state.isPersonalizedValueBackfilled() || state.getLastSyncedAt() == null
                             || state.getLastSyncedAt().isBefore(now.minus(Duration.ofHours(24)));
                 })
                 .min(Comparator.<Store, Instant>comparing(candidate -> {
@@ -163,7 +164,6 @@ public class BackofficeSalesService {
 
         StoreSalesSync state = states.getOrDefault(store.getStoreId(), new StoreSalesSync(store.getStoreId()));
         state.setLastAttemptAt(now);
-        state.setLastError(null);
         syncStates.save(state);
         try {
             checkStopping();
@@ -189,6 +189,7 @@ public class BackofficeSalesService {
             state.setComplete(true);
             state.setPersonalizedValueBackfilled(true);
             state.setLastSyncedAt(now);
+            state.setLastError(null);
             syncStates.save(state);
             LOGGER.info("backoffice.sales_sync.done store_id={}", store.getStoreId());
         } catch (SyncPaused paused) {
@@ -200,7 +201,7 @@ public class BackofficeSalesService {
             }
             state.setLastError(syncError(ex));
             syncStates.save(state);
-            LOGGER.warn("backoffice.sales_sync.failed store_id={} error={}", store.getStoreId(), ex.toString());
+            LOGGER.warn("backoffice.sales_sync.failed store_id={} error={}", store.getStoreId(), state.getLastError());
         }
     }
 
@@ -305,10 +306,11 @@ public class BackofficeSalesService {
                 missingPrice ? null : personalizedProductValue.setScale(2, RoundingMode.HALF_UP), currency);
     }
 
-    private static boolean hasReadOrdersScope(String scopes) {
+    static boolean hasReadOrdersScope(String scopes) {
         if (scopes == null) return false;
         for (String scope : scopes.split(",")) {
-            if ("read_orders".equals(scope.strip())) return true;
+            String permission = scope.strip();
+            if ("read_orders".equals(permission) || "write_orders".equals(permission)) return true;
         }
         return false;
     }

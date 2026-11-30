@@ -146,7 +146,7 @@ class PlanPerformanceReportTest {
         assertThat(report.syncIssues()).anyMatch(r->r.id().equals(blocked.getStoreId()) && r.syncIssue().contains("Reconectar"));
         String page=mvc.perform(get("/backoffice/reports").session(session).param("from",day.toString()).param("to",day.toString()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(page).contains("Sincronização que precisa de atenção","Reconectar loja: token inválido ou expirado",
+        assertThat(page).contains("Sincronização que precisa de atenção","Reconectar loja: autorização inválida",
                 "Assinaturas e conciliação", "Sem contrato registrado", "Não disponível no sistema", "Valor confirmado: não informado");
         if (System.getProperty("ncf.release.screens") != null) {
             var output=java.nio.file.Path.of(System.getProperty("ncf.release.screens"));java.nio.file.Files.createDirectories(output);
