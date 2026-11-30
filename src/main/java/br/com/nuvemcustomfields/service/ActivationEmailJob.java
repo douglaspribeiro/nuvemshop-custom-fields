@@ -38,6 +38,9 @@ public class ActivationEmailJob {
     private final ActivationEmailTemplates templates;
     private final ActivationEmailDeliveryMetrics deliveryMetrics;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private EmailDispatchGuardService onceGuard;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setOnceGuard(EmailDispatchGuardService guard) { this.onceGuard = guard; }
     @Value("${activation.email.enabled:false}") private boolean enabled;
     @Value("${activation.email.dry-run:true}") private boolean dryRun;
     @Value("${activation.email.allowlist:}") private String allowlistText;
@@ -103,17 +106,39 @@ public class ActivationEmailJob {
                 .forEach(event -> suppress(event, reason));
     }
 
+    private static final Set<ActivationEmailOutbox.State> HANDLED_ONCE_STATES = Set.of(
+            ActivationEmailOutbox.State.SENT, ActivationEmailOutbox.State.CLAIMED,
+            ActivationEmailOutbox.State.REVIEW, ActivationEmailOutbox.State.SIMULATED,
+            ActivationEmailOutbox.State.FAILED);
+
+    private boolean alreadyHandledOnce(Long storeId, String step, Long currentEventId) {
+        if (outbox.existsByStoreIdAndStepAndStateIn(storeId, step, HANDLED_ONCE_STATES)) {
+            return true;
+        }
+        if (onceGuard == null) {
+            return false;
+        }
+        String allowedSource = currentEventId == null ? null : "activation:" + currentEventId;
+        return onceGuard.alreadyDispatchedForOtherSource(storeId, EmailDispatchGuardService.activationType(step), allowedSource);
+    }
+
     private void enqueueDue(Store store, Instant installed, Instant now, String step, Duration delay) {
         Instant due = installed.plus(delay);
         if (due.isAfter(now)) return;
         if (outbox.existsByStoreIdAndInstalledAtAndStep(store.getStoreId(), installed, step)) {
-            if ("D11".equals(step)) outbox.findByStoreIdAndInstalledAtAndStep(store.getStoreId(), installed, step)
-                    .filter(ActivationEmailOutbox::resumeD11).ifPresent(event ->
-                            log.info("nc39.email.d11_resumed store_id={} event_id={}", store.getStoreId(), event.getId()));
+            if ("D11".equals(step) && !alreadyHandledOnce(store.getStoreId(), step, null)) {
+                outbox.findByStoreIdAndInstalledAtAndStep(store.getStoreId(), installed, step)
+                        .filter(ActivationEmailOutbox::resumeD11).ifPresent(event ->
+                                log.info("nc39.email.d11_resumed store_id={} event_id={}", store.getStoreId(), event.getId()));
+            }
             return;
         }
         var event = new ActivationEmailOutbox(store.getStoreId(), installed, step, due, VERSION);
-        if (!"D11".equals(step) && now.isAfter(due.plus(Duration.ofHours(24)))) suppress(event, "stage_expired");
+        if (alreadyHandledOnce(store.getStoreId(), step, null)) {
+            suppress(event, "already_contacted");
+        } else if (!"D11".equals(step) && now.isAfter(due.plus(Duration.ofHours(24)))) {
+            suppress(event, "stage_expired");
+        }
         outbox.save(event);
         log.info("nc39.email.queued store_id={} event_id={} step={} due_at={} state={}",
                 store.getStoreId(), event.getId(), step, due, event.getState());
@@ -177,6 +202,11 @@ public class ActivationEmailJob {
         if (dryRun) {
             event.simulated(); log.info("nc39.email.simulated store_id={} step={}", store.getStoreId(), event.getStep()); return null;
         }
+        if (onceGuard != null && !onceGuard.tryReserve(
+                store.getStoreId(), EmailDispatchGuardService.activationType(event.getStep()), "activation:" + event.getId())) {
+            suppress(event, "already_contacted");
+            return null;
+        }
         var copy = templates.copy(event.getStep(), store.getStoreCountryCode(), store.getStoreName());
         String unsubscribeUrl = protection.prepare(event, store.getStoreEmail());
         event.templateVersion(VERSION);
@@ -226,10 +256,7 @@ public class ActivationEmailJob {
         if (!d11 && store.getInstalledAt().isBefore(startAt)) return "outside_cohort";
         if (d11 ? rules.hasConfiguredFields(store.getStoreId())
                 : outbox.existsByStoreIdAndStep(store.getStoreId(), "ACTIVATED") || configured(store.getStoreId())) return "first_activation";
-        if (d11 && outbox.existsByStoreIdAndStepAndStateIn(store.getStoreId(), "D11", Set.of(
-                ActivationEmailOutbox.State.SENT, ActivationEmailOutbox.State.CLAIMED,
-                ActivationEmailOutbox.State.REVIEW, ActivationEmailOutbox.State.SIMULATED,
-                ActivationEmailOutbox.State.FAILED))) return "already_contacted";
+        if (alreadyHandledOnce(store.getStoreId(), event.getStep(), event.getId())) return "already_contacted";
         Duration stageAge = stageAge(event.getStep());
         if (!d11 && now.isAfter(event.getInstalledAt().plus(stageAge).plus(Duration.ofHours(24)))) return "stage_expired";
         if (now.isBefore(store.getInstalledAt().plus(stageAge))) return "not_due";

@@ -23,6 +23,9 @@ public class ConfigurationPauseEmailDispatcher {
     private final SesProperties ses;
     private final String baseUrl;
     private final TransactionTemplate tx;
+    private EmailDispatchGuardService onceGuard;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setOnceGuard(EmailDispatchGuardService guard) { this.onceGuard = guard; }
 
     public ConfigurationPauseEmailDispatcher(ConfigurationPauseEmailRepository queue, StoreRepository stores,
             PersonalizationRuleRepository rules, ConfigurationPlanPolicy policy, StoreAdminEmailService emails,
@@ -49,10 +52,26 @@ public class ConfigurationPauseEmailDispatcher {
             try {
                 var notice=tx.execute(status -> preview(row));
                 if (notice==null) { finish(row.getId(), SKIPPED); continue; }
+                String sourceKey = "pause:" + row.getId();
+                if (onceGuard != null && !onceGuard.tryReserve(row.getStoreId(), "CONFIGURATION_PAUSE", sourceKey)) {
+                    finish(row.getId(), SKIPPED); continue;
+                }
                 String path=subscriptions.reactivationPlan(row.getStoreId()).isPresent()
                         ? "/admin/billing/reactivate?storeId="+row.getStoreId() : "/admin/billing";
-                emails.sendAction(row.getStoreId(), notice.subject(), notice.body(), notice.action(), baseUrl+path);
+                emails.sendAction(row.getStoreId(), notice.subject(), notice.body(), notice.action(), baseUrl+path,
+                        "CONFIGURATION_PAUSE", sourceKey);
                 finish(row.getId(), SENT);
+            } catch (EmailDispatchGuardService.DuplicateEmailDispatchException ex) {
+                finish(row.getId(), SKIPPED);
+            } catch (org.springframework.mail.MailPreparationException ex) {
+                if (ex.getCause() instanceof EmailDispatchGuardService.DuplicateEmailDispatchException) {
+                    finish(row.getId(), SKIPPED);
+                } else {
+                    finish(row.getId(), REVIEW);
+                    org.slf4j.LoggerFactory.getLogger(getClass()).warn(
+                            "personalization.pause_email.review store_id={} notice_id={} type={}",
+                            row.getStoreId(), row.getId(), ex.getClass().getSimpleName());
+                }
             } catch (IllegalArgumentException ex) {
                 finish(row.getId(), FAILED); // Recipient/link validation failed before SMTP; needs correction.
             } catch (RuntimeException ex) {

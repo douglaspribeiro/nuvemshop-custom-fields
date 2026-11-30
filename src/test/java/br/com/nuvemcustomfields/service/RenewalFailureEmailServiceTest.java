@@ -38,7 +38,7 @@ class RenewalFailureEmailServiceTest {
         assertThat(notice.actionLabel()).isEqualTo("Reativar meu plano Ultra");
         assertThat(notice.actionUrl()).isEqualTo("https://app.example.com/admin/billing/reactivate?storeId=12");
         service.send(12L, notice.fingerprint());
-        verify(emails).sendAction(12L, notice.subject(), notice.body(), notice.actionLabel(), notice.actionUrl());
+        verify(emails).sendAction(eq(12L), eq(notice.subject()), eq(notice.body()), eq(notice.actionLabel()), eq(notice.actionUrl()), eq("RENEWAL_FAILURE"), any());
     }
 
     @Test void neverEmailsRawProviderErrorsOrGuessesADeclineReason() {
@@ -123,7 +123,7 @@ class RenewalFailureEmailServiceTest {
         sub.setAccessActive(true);store.setPlan(PlanType.PREMIUM_ULTRA);
         var notice=service.preview(12L);assertThat(notice.eligible()).isTrue();
         assertThat(notice.body()).contains("falha na renovação","24 horas").doesNotContain("saldo ou limite insuficiente");
-        service.sendAutomatic(12L,notice.fingerprint());verify(emails).sendAction(any(),any(),any(),any(),any());
+        service.sendAutomatic(12L,notice.fingerprint());verify(emails).sendAction(any(),any(),any(),any(),any(),eq("RENEWAL_FAILURE"),any());
         sub.setStatus(PaymentSubscriptionStatus.CANCELED);sub.setProviderStatus("canceled");
         sub.setAccessActive(false);store.setPlan(PlanType.FREE);
         assertThat(service.preview(12L).eligible()).isFalse();

@@ -66,6 +66,7 @@ class ActivationEmailProtectionIntegrationTest {
     }
     @AfterEach void cleanup() {
         ReflectionTestUtils.setField(job,"enabled",false);
+        jdbc.update("delete from email_dispatch_once_guard where store_id=?",STORE);
         jdbc.update("delete from nc39_activation_email_feedback where store_id=?",STORE);
         jdbc.update("delete from nc39_activation_email_suppressions where store_id=?",STORE);
         jdbc.update("delete from nc39_activation_email_outbox where store_id=?",STORE);

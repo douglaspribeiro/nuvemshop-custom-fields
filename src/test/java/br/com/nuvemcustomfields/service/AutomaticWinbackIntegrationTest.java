@@ -38,9 +38,16 @@ class AutomaticWinbackIntegrationTest {
     @Autowired WinbackQueuePublisher publisher;
     @Autowired WinbackCampaignConsumer consumer;
     @Autowired WinbackCampaignService campaigns;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired StoreErasureRequestService erasureRequests;
     @MockBean(name = "winbackSqsClient") SqsClient sqs;
     @MockBean JavaMailSender smtp;
+
+    @org.junit.jupiter.api.AfterEach
+    void cleanupGuard() {
+        if (org.springframework.test.context.transaction.TestTransaction.isActive()) org.springframework.test.context.transaction.TestTransaction.end();
+        jdbc.update("delete from email_dispatch_once_guard where store_id in (990077660, 990077661)");
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

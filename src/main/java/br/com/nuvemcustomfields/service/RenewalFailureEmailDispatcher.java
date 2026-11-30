@@ -19,6 +19,9 @@ public class RenewalFailureEmailDispatcher {
     private final PaymentSubscriptionRepository subscriptions;
     private final RenewalFailureEmailService emails;
     private final TransactionTemplate tx;
+    private EmailDispatchGuardService onceGuard;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setOnceGuard(EmailDispatchGuardService guard) { this.onceGuard = guard; }
     public RenewalFailureEmailDispatcher(RenewalFailureEmailRepository queue, PaymentSubscriptionRepository subscriptions,
             RenewalFailureEmailService emails, PlatformTransactionManager manager) {
         this.queue=queue; this.subscriptions=subscriptions; this.emails=emails; tx=new TransactionTemplate(manager);
@@ -41,6 +44,9 @@ public class RenewalFailureEmailDispatcher {
                         || !Objects.equals(sub.getRenewalFailurePaymentId(), row.getPaymentId())) {
                     finish(row.getId(), SKIPPED); continue;
                 }
+                if (onceGuard != null && onceGuard.alreadyDispatched(row.getStoreId(), "RENEWAL_FAILURE")) {
+                    finish(row.getId(), SKIPPED); continue;
+                }
                 var notice = emails.preview(row.getStoreId());
                 if (!notice.eligible()) {
                     // A missing recipient may be corrected; recovered/canceled payments must not receive stale mail.
@@ -49,6 +55,16 @@ public class RenewalFailureEmailDispatcher {
                 }
                 emails.sendAutomatic(row.getStoreId(), notice.fingerprint());
                 finish(row.getId(), SENT);
+            } catch (EmailDispatchGuardService.DuplicateEmailDispatchException ex) {
+                finish(row.getId(), SKIPPED);
+            } catch (org.springframework.mail.MailPreparationException ex) {
+                if (ex.getCause() instanceof EmailDispatchGuardService.DuplicateEmailDispatchException) {
+                    finish(row.getId(), SKIPPED);
+                } else {
+                    finish(row.getId(), REVIEW);
+                    LoggerFactory.getLogger(getClass()).warn("payments.renewal_email.review store_id={} notice_id={} type={}",
+                            row.getStoreId(), row.getId(), ex.getClass().getSimpleName());
+                }
             } catch (IllegalArgumentException ex) {
                 retry(row); // Validation/configuration failed before SMTP.
             } catch (RuntimeException ex) {
