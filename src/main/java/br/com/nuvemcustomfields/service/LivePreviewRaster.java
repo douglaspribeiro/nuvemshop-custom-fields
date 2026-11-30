@@ -145,23 +145,28 @@ final class LivePreviewRaster {
         int capacity = Math.max(2, Math.min(72, (int) (area.width() * 1.7 / area.size())));
         boolean truncated = glyphs.size() > capacity;
         int count = Math.min(glyphs.size(), capacity);
-        double arcWidth = Math.min(w, count * area.size() * w / area.width() * 0.65);
+        double arcWidthPercent = Math.min(100, count * area.size() * 65.0 / area.width());
+        double arcWidth = w * arcWidthPercent / 100;
         double start = alignedStart(area, w, arcWidth);
         for (int index = 0; index < count; index++) {
             String glyph = truncated && index == count - 1 ? "…" : glyphs.get(index);
             double t = (index + 0.5) / count;
             double y = h * (0.5 + area.curve() / 100.0 * (0.5 - 4 * t * (1 - t)));
-            double slope = (8 * t - 4) * area.curve() * h / (100 * arcWidth);
             var layout = new TextLayout(glyph, font, graphics.getFontRenderContext());
             var rotated = (Graphics2D) graphics.create();
             try {
                 rotated.translate(start + t * arcWidth, y);
-                rotated.rotate(Math.atan(slope));
+                rotated.rotate(curveAngle(area, t, arcWidthPercent));
                 layout.draw(rotated, -layout.getAdvance() / 2, (layout.getAscent() - layout.getDescent()) / 2);
             } finally {
                 rotated.dispose();
             }
         }
+    }
+
+    static double curveAngle(Area area, double position, double arcWidthPercent) {
+        // Follow the storefront angles in percentage coordinates, including on rectangular faces.
+        return Math.atan((8 * position - 4) * area.curve() * area.height() / (area.width() * arcWidthPercent));
     }
 
     private static double alignedStart(Area area, double available, double used) {

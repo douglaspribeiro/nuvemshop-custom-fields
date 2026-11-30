@@ -27,7 +27,7 @@ public class LivePreviewPurchasesController {
             @RequestBody LivePreviewPurchases.Confirmation confirmation,
             @RequestHeader(value = "X-Upload-Session", required = false) String uploadSession) {
         String reference = purchases.confirm(storeId, confirmation, uploadSession);
-        artwork.capture(storeId, reference);
+        artwork.scheduleCapture(storeId, reference);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("reference", reference));
     }
 }

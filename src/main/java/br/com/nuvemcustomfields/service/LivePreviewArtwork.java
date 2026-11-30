@@ -4,6 +4,7 @@ import br.com.nuvemcustomfields.entity.LivePreview;
 import br.com.nuvemcustomfields.service.LivePreviewPurchases.Snapshot;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.awt.AWTError;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -12,11 +13,12 @@ import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessException;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -31,42 +33,56 @@ public class LivePreviewArtwork {
     private final Semaphore captures = new Semaphore(3);
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
+    private final Executor executor;
 
-    public LivePreviewArtwork(JdbcTemplate jdbc, ObjectMapper json) {
+    public LivePreviewArtwork(JdbcTemplate jdbc, ObjectMapper json,
+                              @Qualifier("deploymentBackgroundExecutor") Executor executor) {
         this.jdbc = jdbc;
         this.json = json;
+        this.executor = executor;
     }
 
-    /** The purchase has committed. CDN work does not hold the store lock or affect the cart reference. */
-    public void capture(long storeId, String reference) {
+    /** Called after confirmation commits. The cart response does not wait for artwork. */
+    public void scheduleCapture(long storeId, String reference) {
         String id = LivePreviewPurchases.artifact(reference);
         if (id == null || !captures.tryAcquire()) return;
         try {
-            var snapshots = jdbc.queryForList("""
-                    select snapshot from live_preview_purchases where store_id=? and id=? and order_id is null
-                    and expires_at>current_timestamp(6)
-                    """, String.class, storeId, id);
-            if (snapshots.isEmpty()) return;
-            var snapshot = json.readValue(snapshots.getFirst(), Snapshot.class);
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-            for (int index = 0; index < snapshot.faces().size() && System.nanoTime() < deadline; index++) {
-                var face = snapshot.faces().get(index);
+            executor.execute(() -> {
                 try {
-                    var raster = LivePreviewRaster.render(fetch(face.imageUrl(), deadline), face, snapshot.texts());
-                    jdbc.update("""
-                            insert into live_preview_artwork (purchase_id,face_index,width,height,presentation,overlay)
-                            select id,?,?,?,?,? from live_preview_purchases where store_id=? and id=?
-                            and expires_at>current_timestamp(6)
-                            on duplicate key update face_index=live_preview_artwork.face_index
-                            """, index + 1, raster.width(), raster.height(), raster.presentation(), raster.overlay(), storeId, id);
-                } catch (IOException unavailable) {
-                    // Keep the JSON and originals when this face's catalog image cannot be captured.
+                    capture(storeId, id);
+                } catch (JsonProcessingException | RuntimeException | AWTError unavailable) {
+                    log.warn("Could not persist artwork for a confirmed live preview ({})", unavailable.getClass().getSimpleName());
+                } finally {
+                    captures.release();
                 }
-            }
-        } catch (JsonProcessingException | DataAccessException unavailable) {
-            log.warn("Could not persist artwork for a confirmed live preview ({})", unavailable.getClass().getSimpleName());
-        } finally {
+            });
+        } catch (RuntimeException unavailable) {
             captures.release();
+            log.warn("Could not schedule artwork for a confirmed live preview ({})", unavailable.getClass().getSimpleName());
+        }
+    }
+
+    private void capture(long storeId, String id) throws JsonProcessingException {
+        var snapshots = jdbc.queryForList("""
+                select snapshot from live_preview_purchases where store_id=? and id=?
+                and expires_at>current_timestamp(6)
+                """, String.class, storeId, id);
+        if (snapshots.isEmpty()) return;
+        var snapshot = json.readValue(snapshots.getFirst(), Snapshot.class);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        for (int index = 0; index < snapshot.faces().size() && System.nanoTime() < deadline; index++) {
+            var face = snapshot.faces().get(index);
+            try {
+                var raster = LivePreviewRaster.render(fetch(face.imageUrl(), deadline), face, snapshot.texts());
+                jdbc.update("""
+                        insert into live_preview_artwork (purchase_id,face_index,width,height,presentation,overlay)
+                        select id,?,?,?,?,? from live_preview_purchases where store_id=? and id=?
+                        and expires_at>current_timestamp(6)
+                        on duplicate key update face_index=live_preview_artwork.face_index
+                        """, index + 1, raster.width(), raster.height(), raster.presentation(), raster.overlay(), storeId, id);
+            } catch (IOException unavailable) {
+                // Keep the JSON and originals when this face's catalog image cannot be captured.
+            }
         }
     }
 

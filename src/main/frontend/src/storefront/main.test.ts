@@ -249,6 +249,22 @@ describe("SDK storefront without a legacy script", () => {
         expect(send.mock.calls.find(([event]) => event === "cart:add")![1]().cart.items[0].properties).toEqual({Nome: value});
     });
 
+    it("uses the configured percentages for curved glyph angles on a 2:1 face", async () => {
+        const area = {fieldId: 14, left: 10, top: 20, width: 80, height: 60, font: "SANS", color: "#114488",
+            size: 10, alignment: "CENTER", rotation: 13, curve: 25};
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true,
+            fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+            livePreviewFaces: [{name: "Frente", imageUrl: "https://cdn.example.test/front-1200x600.jpg", areas: [area]}],
+        })}));
+        await boot();
+        field(currentTree())!.onChange!({value: "Jose\u0301"});
+        const updates = render.mock.calls.filter(([slot]) => slot === "after_product_detail_price");
+        const preview = JSON.stringify(updates[updates.length - 1]![1]);
+        expect(preview).toContain("rotate(-59.98deg)");
+        expect(preview).toContain("rotate(59.98deg)");
+    });
+
     it("keeps the standard form when the preview configuration is invalid", async () => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
             ...DISABLED, enabled: true,
