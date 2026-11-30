@@ -1,7 +1,9 @@
 package br.com.nuvemcustomfields.evidence;
 
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
+import br.com.nuvemcustomfields.entity.PaymentEnvironment;
 import br.com.nuvemcustomfields.entity.PaymentProviderType;
+import br.com.nuvemcustomfields.finance.FinancialLedger;
 import br.com.nuvemcustomfields.evidence.ChargebackEvidence.Filter;
 import br.com.nuvemcustomfields.evidence.ChargebackEvidence.InvalidFilter;
 import br.com.nuvemcustomfields.i18n.Messages;
@@ -46,6 +48,7 @@ public class ChargebackEvidenceController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         model.addAttribute("providers", PaymentProviderType.values());
+        model.addAttribute("environments", PaymentEnvironment.values());
     }
 
     @GetMapping
@@ -55,9 +58,10 @@ public class ChargebackEvidenceController {
 
     @PostMapping
     String search(@RequestParam(defaultValue = "") String storeId, @RequestParam(defaultValue = "") String provider,
-                  @RequestParam(defaultValue = "") String charge, @RequestParam(defaultValue = "") String from,
+                  @RequestParam(defaultValue = "") String environment, @RequestParam(defaultValue = "") String charge,
+                  @RequestParam(defaultValue = "") String from,
                   @RequestParam(defaultValue = "") String to, Model model) {
-        Filter filter = filter(storeId, provider, charge, from, to);
+        Filter filter = filter(storeId, provider, environment, charge, from, to);
         model.addAttribute("filter", filter);
         model.addAttribute("result", evidence.find(filter));
         return VIEW;
@@ -65,13 +69,15 @@ public class ChargebackEvidenceController {
 
     @PostMapping(value = "/export.json", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Export> export(@RequestParam(defaultValue = "") String storeId, @RequestParam(defaultValue = "") String provider,
-                                  @RequestParam(defaultValue = "") String charge, @RequestParam(defaultValue = "") String from,
+                                  @RequestParam(defaultValue = "") String environment, @RequestParam(defaultValue = "") String charge,
+                                  @RequestParam(defaultValue = "") String from,
                                   @RequestParam(defaultValue = "") String to) {
-        Filter filter = filter(storeId, provider, charge, from, to);
+        Filter filter = filter(storeId, provider, environment, charge, from, to);
         var result = evidence.find(filter);
         return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=chargeback-evidence.json")
                 .header("X-Content-Type-Options", "nosniff")
-                .body(new Export(filter.storeId(), filter.provider(), filter.from(), filter.to(), "UTC", result,
+                .body(new Export(filter.storeId(), filter.provider(), filter.environment(), FinancialLedger.hash(filter.charge()),
+                        filter.from(), filter.to(), "UTC", result,
                         messages.get("chargeback.scope"),
                         labels(ChargebackEvidence.Source.values(), "source"),
                         labels(ChargebackEvidence.DateBasis.values(), "basis"),
@@ -82,11 +88,13 @@ public class ChargebackEvidenceController {
     String invalid(InvalidFilter failure, HttpServletResponse response, Model model) {
         response.setStatus(HttpStatus.BAD_REQUEST.value());
         model.addAttribute("providers", PaymentProviderType.values());
+        model.addAttribute("environments", PaymentEnvironment.values());
         model.addAttribute("errorKey", "chargeback.error." + failure.getMessage());
         return VIEW;
     }
 
-    private static Filter filter(String storeId, String provider, String charge, String from, String to) {
+    private static Filter filter(String storeId, String provider, String environment, String charge,
+                                 String from, String to) {
         LocalDate start;
         LocalDate end;
         try {
@@ -100,13 +108,15 @@ public class ChargebackEvidenceController {
         }
         long id;
         PaymentProviderType gateway;
+        PaymentEnvironment paymentEnvironment;
         try {
             id = Long.parseLong(storeId);
             gateway = PaymentProviderType.valueOf(provider);
+            paymentEnvironment = PaymentEnvironment.valueOf(environment);
         } catch (IllegalArgumentException ex) {
             throw new InvalidFilter("filter");
         }
-        return new Filter(id, gateway, charge, start, end);
+        return new Filter(id, gateway, paymentEnvironment, charge, start, end);
     }
 
     private List<Label> labels(Enum<?>[] values, String group) {
@@ -116,7 +126,8 @@ public class ChargebackEvidenceController {
     }
 
     record Label(String code, String description) {}
-    record Export(long storeId, PaymentProviderType provider, LocalDate from, LocalDate to, String timeZone,
+    record Export(long storeId, PaymentProviderType provider, PaymentEnvironment environment, String chargeReferenceSha256,
+                  LocalDate from, LocalDate to, String timeZone,
                   ChargebackEvidenceService.Result evidence, String scope, List<Label> sources,
                   List<Label> dateBases, List<Label> gaps) {}
 }

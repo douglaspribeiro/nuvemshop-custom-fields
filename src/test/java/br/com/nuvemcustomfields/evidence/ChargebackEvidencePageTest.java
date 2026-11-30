@@ -144,11 +144,11 @@ public class ChargebackEvidencePageTest {
                 .andExpect(header().string("Content-Disposition", "attachment; filename=chargeback-evidence.json"))
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
-                .andExpect(jsonPath("$.evidence.rows.length()").value(7))
+                .andExpect(jsonPath("$.evidence.rows.length()").value(4))
                 .andExpect(jsonPath("$.evidence.gaps").isArray())
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        assertThat(body).contains(refund.key(), direct.key(), "SANDBOX", "77001", "OPERATOR", "SENT", "aceptación expresa")
-                .doesNotContain(foreignRefund.key(), wrongParent.key(), wrongCase.key(), payment.key(), "77002", "77999",
+        assertThat(body).contains(refund.key(), "PRODUCTION", "77001", "OPERATOR", "COMMUNICATION_ENVIRONMENT_UNKNOWN", "aceptación expresa")
+                .doesNotContain(direct.key(), "SANDBOX", "SENT", foreignRefund.key(), wrongParent.key(), wrongCase.key(), payment.key(), "77002", "77999",
                         "private merchant name", "private subscription id", "secret-canary", "pay_42", "MERCHANT\"");
     }
 
@@ -156,10 +156,10 @@ public class ChargebackEvidencePageTest {
     void validatesDateWindowReferencesAndPerSourceLimit() throws Exception {
         mvc.perform(request(PAGE, 345, "pay_empty").locale(ES))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("No se encontraron registros")));
-        mvc.perform(post(PAGE).session(operator()).param("storeId", "345").param("provider", "EFI")
+        mvc.perform(post(PAGE).session(operator()).param("storeId", "345").param("provider", "EFI").param("environment", "PRODUCTION")
                         .param("charge", "pay_empty").param("from", "2026-02-30").param("to", "2026-10-04"))
                 .andExpect(status().isBadRequest()).andExpect(content().string(containsString("até 93 dias")));
-        mvc.perform(post(EXPORT).session(operator()).param("storeId", "345").param("provider", "EFI")
+        mvc.perform(post(EXPORT).session(operator()).param("storeId", "345").param("provider", "EFI").param("environment", "PRODUCTION")
                         .param("charge", "pay_empty").param("from", "2026-01-01").param("to", "2026-04-04"))
                 .andExpect(status().isBadRequest());
         mvc.perform(request(EXPORT, 345, "4111-1111-1111-1111")).andExpect(status().isBadRequest());
@@ -179,7 +179,7 @@ public class ChargebackEvidencePageTest {
 
     private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request(String path, long store, String charge) {
         return post(path).session(operator()).locale(PT)
-                .param("storeId", Long.toString(store)).param("provider", "EFI").param("charge", charge)
+                .param("storeId", Long.toString(store)).param("provider", "EFI").param("environment", "PRODUCTION").param("charge", charge)
                 .param("from", "2026-10-04").param("to", "2026-10-05");
     }
 

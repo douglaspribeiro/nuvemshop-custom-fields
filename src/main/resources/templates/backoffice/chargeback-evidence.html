@@ -31,6 +31,14 @@
                             th:selected="${provider == filter?.provider}"></option>
                 </select>
             </label>
+            <label><span th:text="#{chargeback.environment}"></span>
+                <select name="environment" required>
+                    <option value="" th:text="#{chargeback.choose}"></option>
+                    <option th:each="environment : ${environments}" th:value="${environment}"
+                            th:text="${#messages.msg('chargeback.environment.' + environment.name())}"
+                            th:selected="${environment == filter?.environment}"></option>
+                </select>
+            </label>
             <label><span th:text="#{chargeback.charge}"></span>
                 <input name="charge" type="text" maxlength="120" autocomplete="off" spellcheck="false"
                        aria-describedby="chargeback-reference-help" th:value="${filter?.charge}" required>

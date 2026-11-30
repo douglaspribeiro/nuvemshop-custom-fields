@@ -47,31 +47,12 @@ public class ChargebackEvidenceService {
         sources.put(Source.WEBHOOK, events("""
                 select e.id, e.receivedAt, e.status, e.providerEnvironment
                 from PaymentWebhookEvent e
-                where e.storeId = :store and e.provider = :provider
+                where e.storeId = :store and e.provider = :provider and e.providerEnvironment = :environment
                   and e.providerResourceId = :charge and function('SHA2', e.providerResourceId, 256) = :digest
                   and e.receivedAt >= :start and e.receivedAt < :end
                 order by e.receivedAt desc, e.id desc
                 """, filter, start, end).stream().map(e -> new Row(Source.WEBHOOK, DateBasis.WEBHOOK_RECEIVED,
                 text(e[1]), text(e[0]), null, text(e[2]), null, text(e[3]), null, null, null)).toList());
-        sources.put(Source.INTERNAL_NOTIFICATION, events("""
-                select e.id, e.createdAt, e.eventType, e.deliveredAt, e.amountValue, e.currency
-                from PaymentNotificationOutbox e
-                where e.storeId = :store and e.provider = :provider
-                  and ((e.paymentId = :charge and function('SHA2', e.paymentId, 256) = :digest)
-                    or (e.chargeId = :charge and function('SHA2', e.chargeId, 256) = :digest))
-                  and e.createdAt >= :start and e.createdAt < :end
-                order by e.createdAt desc, e.id desc
-                """, filter, start, end).stream().map(e -> new Row(Source.INTERNAL_NOTIFICATION, DateBasis.QUEUE_CREATED,
-                text(e[1]), text(e[0]), text(e[2]), e[3] != null && ((Instant) e[3]).isBefore(end) ? "DISPATCH_RECORDED" : null,
-                null, null, (BigDecimal) e[4], currency(text(e[5])), null)).toList());
-        sources.put(Source.RENEWAL_FAILURE_EMAIL, events("""
-                select e.id, e.completedAt, e.state from RenewalFailureEmail e
-                where e.storeId = :store and e.provider = :provider
-                  and e.paymentId = :charge and function('SHA2', e.paymentId, 256) = :digest
-                  and e.completedAt >= :start and e.completedAt < :end
-                order by e.completedAt desc, e.id desc
-                """, filter, start, end).stream().map(e -> new Row(Source.RENEWAL_FAILURE_EMAIL, DateBasis.EMAIL_COMPLETED,
-                text(e[1]), text(e[0]), null, text(e[2]), null, null, null, null, null)).toList());
         sources.put(Source.AUDIT, activity("""
                 select e.id, e.occurredAt, e.action, e.actor from UserJourneyAudit e
                 where e.storeId = :store and e.occurredAt >= :start and e.occurredAt < :end
@@ -87,7 +68,7 @@ public class ChargebackEvidenceService {
                 """, filter, start, end).stream().map(e -> new Row(Source.ORDERS, DateBasis.ORDER_CREATED,
                 text(e[1]), text(e[0]), null, null, null, null, null, null, (Long) e[2])).toList());
 
-        var gaps = EnumSet.of(Gap.ACCEPTANCE, Gap.PAYER, Gap.DOCUMENTS, Gap.MERCHANT_COMMUNICATION, Gap.COVERAGE);
+        var gaps = EnumSet.of(Gap.ACCEPTANCE, Gap.PAYER, Gap.DOCUMENTS, Gap.COMMUNICATION_ENVIRONMENT_UNKNOWN, Gap.COVERAGE);
         var truncated = new ArrayList<Source>();
         var rows = new ArrayList<Row>();
         sources.forEach((source, records) -> {
@@ -103,7 +84,7 @@ public class ChargebackEvidenceService {
     private List<Row> finance(Filter filter, Instant start, Instant end) {
         return jdbc.query("""
                 select e.document from financial_entries e
-                where e.provider = ? and e.source_kind <> 'CALCULATION'
+                where e.provider = ? and e.environment = ? and e.source_kind <> 'CALCULATION'
                   and json_unquote(json_extract(e.document, '$.storeId')) = ?
                   and ((e.entry_date >= ? and e.entry_date <= ?)
                     or (e.entry_date is null and e.observed_at >= ? and e.observed_at < ?))
@@ -121,7 +102,7 @@ public class ChargebackEvidenceService {
                 order by coalesce(e.entry_date, date(e.observed_at)) desc, e.observed_at desc, e.entry_key
                 limit ?
                 """, (rs, index) -> financialRow(ledger.read(rs.getString(1), FinancialEntry.class)),
-                filter.provider().name(), Long.toString(filter.storeId()), filter.from(), filter.to(),
+                filter.provider().name(), filter.environment().name(), Long.toString(filter.storeId()), filter.from(), filter.to(),
                 Timestamp.from(start), Timestamp.from(end), FinancialLedger.hash(filter.charge()),
                 Long.toString(filter.storeId()), FinancialLedger.hash(filter.charge()), ROWS_PER_SOURCE + 1);
     }
@@ -150,7 +131,7 @@ public class ChargebackEvidenceService {
     private List<Object[]> events(String jpql, Filter filter, Instant start, Instant end) {
         return entities.createQuery(jpql, Object[].class)
                 .setParameter("store", filter.storeId()).setParameter("provider", filter.provider())
-                .setParameter("charge", filter.charge()).setParameter("digest", FinancialLedger.hash(filter.charge()))
+                .setParameter("environment", filter.environment()).setParameter("charge", filter.charge()).setParameter("digest", FinancialLedger.hash(filter.charge()))
                 .setParameter("start", start).setParameter("end", end)
                 .setMaxResults(ROWS_PER_SOURCE + 1).getResultList();
     }
