@@ -17,7 +17,7 @@ public record LivePreview(
 ) {
     public boolean valid() {
         return imageId != null && imageId > 0 && fieldId != null && fieldId > 0
-                && validImageUrl(imageUrl) && axisFits(left, width) && axisFits(top, height);
+                && validImageUrl(imageUrl) && areaFits(left, top, width, height);
     }
 
     public static boolean acceptsField(PersonalizationField field) {
@@ -33,6 +33,10 @@ public record LivePreview(
         } catch (IllegalArgumentException invalid) {
             return false;
         }
+    }
+
+    static boolean areaFits(Integer left, Integer top, Integer width, Integer height) {
+        return axisFits(left, width) && axisFits(top, height);
     }
 
     private static boolean axisFits(Integer offset, Integer extent) {

@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.entity.LivePreview;
+import br.com.nuvemcustomfields.entity.LivePreviewComposition;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.service.AdminStoreService;
 import br.com.nuvemcustomfields.service.LivePreviewService;
@@ -36,6 +37,11 @@ public class LivePreviewController {
         var rule = preview.requireRule(store, productId);
         model.addAttribute("store", store);
         model.addAttribute("rule", rule);
+        if (!model.containsAttribute("composition")) {
+            model.addAttribute("composition", preview.editorComposition(rule));
+        }
+        model.addAttribute("maxFaces", LivePreviewComposition.MAX_FACES);
+        model.addAttribute("maxAreas", LivePreviewComposition.MAX_AREAS);
         model.addAttribute("textFields", rule.getFields().stream().filter(LivePreview::acceptsField).toList());
         String token = (String) session.getAttribute(sessionKey(store));
         if (token == null) {
@@ -52,7 +58,28 @@ public class LivePreviewController {
         return "admin/live-preview";
     }
 
-    @PostMapping
+    @PostMapping(params = "composition")
+    public String saveComposition(@PathVariable Long productId, @RequestParam String token,
+                                  @RequestParam String composition, HttpSession session, RedirectAttributes flash) {
+        Store store = authorized(session, token);
+        preview.requireRule(store, productId);
+        LivePreviewComposition draft = null;
+        try {
+            draft = LivePreviewComposition.fromJson(composition);
+            preview.saveComposition(store, productId, draft, preview.images(store, productId));
+            flash.addFlashAttribute("previewSaved", true);
+        } catch (RestClientException unavailable) {
+            flash.addFlashAttribute("previewError", "live.preview.catalog.error");
+        } catch (IllegalArgumentException invalid) {
+            flash.addFlashAttribute("previewError", "live.preview.composition.invalid");
+        }
+        if (draft != null && flash.getFlashAttributes().containsKey("previewError")) {
+            flash.addFlashAttribute("composition", draft.toJson());
+        }
+        return redirect(productId);
+    }
+
+    @PostMapping(params = {"imageId", "!composition"})
     public String save(@PathVariable Long productId, @RequestParam String token, @RequestParam Long imageId,
                        @RequestParam Long fieldId, @RequestParam Integer left, @RequestParam Integer top,
                        @RequestParam Integer width, @RequestParam Integer height,
