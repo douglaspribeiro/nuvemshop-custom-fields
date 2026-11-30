@@ -444,7 +444,10 @@ it("excludes hidden conditional text from native legacy form data and validation
     choose("Sí");
     expect(blocked()).toBe(true);
     input.value = "Ana";
-    expect(new dom.window.FormData(form).get("properties[Nome]")).toBe("Ana");
+    expect(blocked()).toBe(false);
+    const visible = new dom.window.FormData(form);
+    expect(visible.get("properties[Personalizar]")).toBe("Sí");
+    expect(visible.get("properties[Nome]")).toBe("Ana");
     choose("No");
     expect(new dom.window.FormData(form).has("properties[Nome]")).toBe(false);
     expect(blocked()).toBe(false);

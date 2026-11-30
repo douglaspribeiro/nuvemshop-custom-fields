@@ -10,7 +10,7 @@ import { langOf } from "../shared/i18n";
 import { normalizedColor } from "../shared/properties";
 import { configureTemporalInput, isTemporal, temporalRestrictionsHint } from "./temporal-fields";
 import { type ValueMap, keyOf, toCartProperties, validate } from "./values";
-import { hasFieldConditions, visibleFields } from "./field-visibility";
+import { conditionalPurchaseUnavailable, hasFieldConditions, visibleFields } from "./field-visibility";
 
 type Listener = (state: NubeSDKState) => void;
 /** Interface do barramento na página; diferente do NubeSDK recebido pelo Worker. */
@@ -49,7 +49,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
     const checkboxGroups = new Map<string, HTMLInputElement[]>();
     const quantityGroups = new Map<string, ReturnType<typeof quantityOptionsControl>>();
     function syncFieldVisibility() {
-        if (!config || conditionalLabels.size === 0) return config?.fields ?? [];
+        if (!config || conditionalLabels.size === 0) return;
         const active = visibleFields(config.fields, readValues());
         const activeKeys = new Set(active.map(keyOf));
         for (const [key, label] of conditionalLabels) {
@@ -63,7 +63,6 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
                 input.setCustomValidity("");
             }
         }
-        return active;
     }
 
     function readValues(): ValueMap {
@@ -323,7 +322,13 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		const page = state.location?.page;
 		if (page?.type !== "product" || page.data?.product?.id !== productId) return;
 		const root = purchaseRoot();
-		if (!root?.contains(button)) return;
+        if (!root?.contains(button)) return;
+        if (hasFieldConditions(config.fields)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            status(conditionalPurchaseUnavailable(config.locale));
+            return;
+        }
 		const chosen = variantFromControls(state, root) ?? variantId;
 		if (chosen !== variantId) updateVariant(chosen);
 		if (!personalizationAllowed(config, chosen)) {
@@ -345,22 +350,15 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 			}
 			return;
 		}
-        if (scope !== root || !container?.isConnected) {
-            if (hasFieldConditions(config.fields)) {
-                event.preventDefault();
-                event.stopImmediatePropagation();
-            }
-            return;
-        }
+        if (scope !== root || !container?.isConnected) return;
 		// Capture no document precede o onClick React. Nunca dispara o add nativo junto do personalizado.
 		event.preventDefault();
 		event.stopImmediatePropagation();
 		if (pending || verifyingUploads) return;
         const checkedVariant = variantId, checkedDraft = draftGeneration;
-        const fields = syncFieldVisibility();
         const values = readValues();
 		for (const input of controls.values()) input.setCustomValidity("");
-		const errors = validate(fields, values, config.locale);
+		const errors = validate(config.fields, values, config.locale);
 		for (const error of errors) controls.get(error.propertyName)?.setCustomValidity(error.message);
 		if (errors.length) {
 			const input = controls.get(errors[0].propertyName);
@@ -386,8 +384,8 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		const quantityInput = root.querySelector<HTMLInputElement>('input[name="quantity"]');
 		const quantity = quantityInput ? Number(quantityInput.value) : 1;
 		if (!Number.isSafeInteger(quantity) || quantity < 1) { status(strings().quantity); return; }
-		const item = { product_id: productId, variant_id: variantId, quantity, properties: toCartProperties(fields, values) };
-        if (config.variantRestricted && !hasFieldConditions(config.fields) && conflictsWithCart(state, productId, variantId, item.properties)) {
+		const item = { product_id: productId, variant_id: variantId, quantity, properties: toCartProperties(config.fields, values) };
+        if (config.variantRestricted && conflictsWithCart(state, productId, variantId, item.properties)) {
             status(strings().conflict);
             return;
         }

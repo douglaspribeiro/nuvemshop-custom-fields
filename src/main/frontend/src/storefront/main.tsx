@@ -16,7 +16,7 @@ import { PersonalizationFields, SDK_MARKER_ID } from "./PersonalizationFields";
 import { buyerUploadField, resetBuyerUploadFields } from "./BuyerUploadField";
 import { createBuyerUploads } from "./buyer-uploads";
 import { type FieldError, type ValueMap, hasAnyValue, keyOf, toCartProperties, validate } from "./values";
-import { clearHiddenAnswers, hasFieldConditions, visibleFields } from "./field-visibility";
+import { clearHiddenAnswers, conditionalPurchaseUnavailable, hasFieldConditions, visibleFields } from "./field-visibility";
 import { installQuickBuy } from "./quick-buy";
 import { createCartAdder } from "./cart-add";
 import { createComplements, fetchComplements } from "./complements";
@@ -95,7 +95,16 @@ export function App(nube: NubeSDK) {
             setVariant(nube, selected);
         }
 	});
-	nube.on("cart:before_update", (state) => { if (!quickBuy.intercept(state)) gate(nube, state); });
+    nube.on("cart:before_update", (state) => {
+        const payload = state.eventPayload as BeforeUpdatePayload | undefined;
+        const itemProduct = payload?.item?.product_id;
+        const isProductAdd = payload?.action === "ADD" && productId != null
+            && (itemProduct == null || itemProduct === productId);
+        // A P2 request must never reach the product/variant/delta matcher.
+        if ((isProductAdd && hasFieldConditions(config.fields)) || !quickBuy.intercept(state)) {
+            gate(nube, state);
+        }
+    });
 	nube.on("cart:add:success", (state) => {
         void renderCartImages(state);
         if (complements.finished(state, true)) return;
@@ -364,6 +373,13 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 		return;
 	}
 
+    if (hasFieldConditions(config.fields)) {
+        directMessage = conditionalPurchaseUnavailable(config.locale);
+        respond(nube, requestId, false, "conditional_cart_requires_supported_path");
+        render(nube);
+        return;
+    }
+
     if (complements.pending() || complements.review()) {
         respond(nube, requestId, false, "complements_cart_review");
         return;
@@ -382,9 +398,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
         ? null : requestedVariant;
     if (config.variantRestricted && !direct && variantId !== eligibleVariant) setVariant(nube, eligibleVariant);
     const allowed = personalizationAllowed(config, eligibleVariant);
-    const conditional = hasFieldConditions(config.fields);
-    const activeFields = allowed ? visibleFields(config.fields, values) : [];
-    clearHiddenAnswers(config.fields, activeFields, values);
+    const activeFields = allowed ? config.fields : [];
     const found = validate(activeFields, values, config.locale);
 	if (found.length > 0) {
 		errors = found;
@@ -394,7 +408,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 	}
 
 	const properties = toCartProperties(activeFields, values);
-    if (!conditional && config.variantRestricted && config.fields.length && conflictsWithCart(state, productId, requestedVariant ?? variantId, properties)) {
+    if (config.variantRestricted && config.fields.length && conflictsWithCart(state, productId, requestedVariant ?? variantId, properties)) {
         const conflictMessage = config.locale.startsWith("es")
             ? "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar."
             : "Esta variante já está no carrinho com outros dados. Revise o carrinho antes de continuar.";
@@ -424,7 +438,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
         return;
     }
 
-	if (!direct && !conditional && !hasAnyValue(properties) && !complements.hasSelection()) {
+	if (!direct && !hasAnyValue(properties) && !complements.hasSelection()) {
 		respond(nube, requestId, true);
 		return;
 	}

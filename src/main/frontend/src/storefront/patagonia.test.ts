@@ -67,7 +67,7 @@ describe("Patagonia transition", () => {
         }] } });
     });
 
-    it("clears and omits conditional text on a native Patagonia purchase", async () => {
+    it("clears conditional text and blocks uncorrelated Patagonia purchases", async () => {
         dispose = startPatagonia(runtime, vi.fn().mockResolvedValue({...configuration, fields: [
             {id: 40, label: "Personalizar", propertyName: "Personalizar", fieldType: "SELECT", options: ["Sí", "No"]},
             {...configuration.fields[0], visibilityCondition: {sourceId: 40, option: "Sí"}},
@@ -87,10 +87,10 @@ describe("Patagonia transition", () => {
         choose("No");
         expect(field().value).toBe("");
         expect(field().disabled).toBe(true);
-        click();
-        expect(vi.mocked(runtime.send).mock.calls[0][2]()).toEqual({cart: {items: [{
-            product_id: 341531127, variant_id: 101, quantity: 2, properties: {Personalizar: "No"},
-        }]}});
+        expect(click()).toBe(false);
+        expect(runtime.send).not.toHaveBeenCalled();
+        expect(document.querySelector('[role="status"]')?.textContent)
+            .toContain("La compra con condiciones no está disponible");
     });
 
     it("uses configured IDs across variant switches and never submits the previous draft", async () => {

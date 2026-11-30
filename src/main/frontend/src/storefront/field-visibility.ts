@@ -24,3 +24,9 @@ export function clearHiddenAnswers(fields: PersonalizationField[], active: Perso
         if (field.visibilityCondition && !activeSet.has(field)) delete values[keyOf(field)];
     }
 }
+
+export function conditionalPurchaseUnavailable(locale: string): string {
+    return locale.startsWith("es")
+        ? "La compra con condiciones no está disponible por este botón."
+        : "A compra com condições está indisponível por este botão.";
+}
