@@ -32,9 +32,12 @@ public class EfiPixCallbackController {
         if ("recorrencia".equals(event.path("tipo").asText()) && !paymentId.isBlank()) {
             requestId = pix.requestIdForPayment(paymentId).orElse("");
         }
-        if (!requestId.isBlank()) subscriptions.findByProviderSubscriptionId(requestId)
-                .filter(s -> s.getProvider()==PaymentProviderType.EFI_PIX)
-                .ifPresent(s -> billing.reconcile(s.getStoreId()));
+        if (!requestId.isBlank()) {
+            String expectedRequestId = requestId;
+            subscriptions.findByProviderSubscriptionId(expectedRequestId)
+                    .filter(s -> s.getProvider() == PaymentProviderType.EFI_PIX)
+                    .ifPresent(s -> billing.reconcileEfiPix(s.getStoreId(), expectedRequestId));
+        }
         return ResponseEntity.noContent().build();
     }
 }

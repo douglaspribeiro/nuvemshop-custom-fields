@@ -61,6 +61,121 @@ class PaymentSubscriptionServiceTest {
     }
 
     @Test
+    void staleCardQuoteCannotClosePendingPix() {
+        var pending = configurePendingPixForCardCheckout();
+
+        assertThatThrownBy(() -> service.payWithEfi(123L, PlanType.PREMIUM, validCardPayer(),
+                "12345678901234567890", null, new BigDecimal("18.99"), new BigDecimal("19.99")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("preço ou o cupom mudou");
+
+        assertThat(pending.getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
+        verifyNoInteractions(router);
+        verify(efi, never()).createSubscription(any(), anyString(), anyString());
+    }
+
+    @Test
+    void changedCouponAtReservationCannotClosePendingPix() {
+        var pending = configurePendingPixForCardCheckout();
+        var discounts = mock(WinbackDiscountService.class);
+        var serviceWithDiscounts = new PaymentSubscriptionService(stores, subscriptions, events, router,
+                mock(NuvemshopApiClient.class), nuvemshopProperties, mock(MercadoPagoProperties.class), efi,
+                paymentNotifications, null, discounts);
+        var regular = new BigDecimal("19.99");
+        var quoted = new BigDecimal("9.99");
+        when(discounts.quote(any(), eq(PlanType.PREMIUM), eq("CUPOM")))
+                .thenReturn(new WinbackDiscountService.Quote("CUPOM", quoted, regular));
+        when(discounts.reserve(any(), eq(PlanType.PREMIUM), eq("CUPOM"), anyString()))
+                .thenReturn(new WinbackDiscountService.Quote("CUPOM", new BigDecimal("12.99"), regular));
+
+        assertThatThrownBy(() -> serviceWithDiscounts.payWithEfi(123L, PlanType.PREMIUM, validCardPayer(),
+                "12345678901234567890", "CUPOM", quoted, regular))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("preço ou o cupom mudou");
+
+        assertThat(pending.getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
+        verifyNoInteractions(router);
+        verify(efi, never()).createSubscription(any(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void failedPixRevocationRejectsCardBeforeCreatingItsSubscription() {
+        var pending = configurePendingPixForCardCheckout();
+        var pix = mock(EfiScheduledPixGateway.class);
+        when(router.configured(PaymentProviderType.EFI_PIX)).thenReturn(true);
+        when(router.require(PaymentProviderType.EFI_PIX)).thenReturn(pix);
+        when(pix.closePending("pix-a", "cancelada", false))
+                .thenThrow(new PaymentGatewayException("Efí indisponível"));
+        var regular = new BigDecimal("19.99");
+
+        assertThatThrownBy(() -> service.payWithEfi(123L, PlanType.PREMIUM, validCardPayer(),
+                "12345678901234567890", null, regular, regular)).isInstanceOf(IllegalStateException.class)
+                .hasCauseInstanceOf(PaymentGatewayException.class);
+
+        assertThat(pending.getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
+        verify(efi, never()).createSubscription(any(), anyString(), anyString());
+    }
+
+    @Test
+    void delayedPixWebhookCannotReconcileReplacementFoundAfterAcquiringStoreLock() {
+        var replacement = local();
+        replacement.setProvider(PaymentProviderType.EFI_PIX);
+        replacement.setProviderSubscriptionId("pix-b");
+        replacement.setExternalReference("pix-b");
+        replacement.setStatus(PaymentSubscriptionStatus.PENDING);
+        when(stores.findByStoreIdForUpdate(123L)).thenReturn(Optional.of(store()));
+        when(subscriptions.findByStoreId(123L)).thenReturn(Optional.of(replacement));
+
+        service.reconcileEfiPix(123L, "pix-a");
+
+        var order = inOrder(stores, subscriptions);
+        order.verify(stores).findByStoreIdForUpdate(123L);
+        order.verify(subscriptions).findByStoreId(123L);
+        verifyNoInteractions(router);
+        verify(subscriptions, never()).save(any());
+        assertThat(replacement.getProviderSubscriptionId()).isEqualTo("pix-b");
+        assertThat(replacement.getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
+    }
+
+    @Test
+    void currentPixWebhookReconcilesOnlyAfterLockAndReferenceCheck() {
+        var pending = local();
+        pending.setProvider(PaymentProviderType.EFI_PIX);
+        pending.setProviderSubscriptionId("pix-a");
+        pending.setExternalReference("pix-a");
+        when(stores.findByStoreIdForUpdate(123L)).thenReturn(Optional.of(store()));
+        when(subscriptions.findByStoreId(123L)).thenReturn(Optional.of(pending));
+        when(router.require(PaymentProviderType.EFI_PIX)).thenReturn(gateway);
+        when(gateway.getSubscription("pix-a")).thenThrow(new PaymentGatewayException("Efí indisponível"));
+
+        assertThatThrownBy(() -> service.reconcileEfiPix(123L, "pix-a"))
+                .isInstanceOf(PaymentGatewayException.class);
+
+        var order = inOrder(stores, subscriptions, gateway);
+        order.verify(stores).findByStoreIdForUpdate(123L);
+        order.verify(subscriptions).findByStoreId(123L);
+        order.verify(gateway).getSubscription("pix-a");
+    }
+
+    private PaymentSubscription configurePendingPixForCardCheckout() {
+        var merchant = store();
+        var pending = local();
+        pending.setProvider(PaymentProviderType.EFI_PIX);
+        pending.setExternalReference("pix-a");
+        pending.setProviderSubscriptionId("pix-a");
+        pending.setAccessActive(false);
+        pending.setStatus(PaymentSubscriptionStatus.PENDING);
+        when(stores.findActiveByStoreIdForUpdate(123L)).thenReturn(Optional.of(merchant));
+        when(subscriptions.findByStoreId(123L)).thenReturn(Optional.of(pending));
+        when(efi.configured()).thenReturn(true);
+        when(efi.supports(merchant)).thenReturn(true);
+        when(efi.amount(PlanType.PREMIUM)).thenReturn(new BigDecimal("19.99"));
+        return pending;
+    }
+
+    private static EfiGateway.EfiPayer validCardPayer() {
+        return new EfiGateway.EfiPayer("Cliente Teste", "12345678901", "cliente@example.com", "11999999999", "1990-01-01");
+    }
+
+    @Test
     void repeatedCanceledContractReconciliationPreservesThePaidManualOverride() {
         PaymentSubscription local = local();
         local.setProvider(PaymentProviderType.EFI);

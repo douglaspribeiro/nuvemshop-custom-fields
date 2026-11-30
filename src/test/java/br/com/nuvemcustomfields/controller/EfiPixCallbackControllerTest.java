@@ -33,7 +33,7 @@ class EfiPixCallbackControllerTest {
         assertThat(withSecret.receive("", body).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(withSecret.receive("wrong-token", body).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 
-        verify(billing, never()).reconcile(org.mockito.ArgumentMatchers.anyLong());
+        verify(billing, never()).reconcileEfiPix(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test
@@ -54,11 +54,11 @@ class EfiPixCallbackControllerTest {
 
         var res1 = controller.receive("super-secret-token", mapper.readTree("{\"idProprio\":\"req-pix\"}"));
         assertThat(res1.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-        verify(billing).reconcile(501L);
+        verify(billing).reconcileEfiPix(501L, "req-pix");
 
         var res2 = controller.receive("super-secret-token", mapper.readTree("{\"idProprio\":\"req-card\"}"));
         assertThat(res2.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-        verify(billing, never()).reconcile(502L);
+        verify(billing, never()).reconcileEfiPix(502L, "req-card");
 
         var res3 = controller.receive("super-secret-token", mapper.readTree("{}"));
         assertThat(res3.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
@@ -86,7 +86,7 @@ class EfiPixCallbackControllerTest {
                 """));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-        verify(billing).reconcile(503L);
+        verify(billing).reconcileEfiPix(503L, "req-pix");
     }
 
 }
