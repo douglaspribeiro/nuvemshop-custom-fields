@@ -1,6 +1,9 @@
 package br.com.nuvemcustomfields.dto;
 
 import br.com.nuvemcustomfields.entity.*;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
@@ -8,15 +11,23 @@ import java.time.format.DateTimeFormatter;
 public record SubscriptionReportRow(Long id, String name, String plan, String subscriptionPlan,
         String source, String environment, String subscriptionId, String status, String access,
         String amount, String currency, String paymentId, String paymentStatus, String nextPayment,
-        String lastSynced, boolean eligible, String mrrReason) {
+        String lastSynced, boolean eligible, String mrrReason, LocalDate nextPaymentDate,
+        LocalDate lastSyncedDate, BigDecimal mrrAmount) {
     private static String known(Object value) {
         return value == null || value.toString().isBlank() ? "Não informado" : value.toString();
     }
-    private static String date(java.time.Instant value, ZoneId zone) {
+    private static String date(Instant value, ZoneId zone) {
         return value == null ? "Não informado" : DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm z").format(value.atZone(zone));
     }
-    public static SubscriptionReportRow from(Store store, PaymentSubscription sub, String exclusion, ZoneId zone) {
+    private static LocalDate localDate(Instant value, ZoneId zone) {
+        return value == null ? null : value.atZone(zone).toLocalDate();
+    }
+
+    public static SubscriptionReportRow from(Store store, PaymentSubscription sub, String exclusion,
+                                             BigDecimal recurringAmount, ZoneId zone) {
         boolean legacy = sub == null && store.getSubscriptionId() != null && !store.getSubscriptionId().isBlank();
+        LocalDate nextDate = sub == null ? store.getBillingNextExecution() : localDate(sub.getNextPaymentAt(), zone);
+        Instant sync = sub == null ? store.getBillingLastSyncedAt() : sub.getLastSyncedAt();
         return new SubscriptionReportRow(store.getStoreId(),
                 store.getStoreName() == null || store.getStoreName().isBlank() ? "Loja sem nome" : store.getStoreName(),
                 store.getPlan().getDisplayName(), sub == null || sub.getPlan() == null ? "Não informado" : sub.getPlan().getDisplayName(),
@@ -31,7 +42,7 @@ public record SubscriptionReportRow(Long id, String name, String plan, String su
                 sub == null ? "Não informado" : known(sub.getLastPaymentId()),
                 sub == null ? "Não informado" : known(sub.getLastPaymentStatus()),
                 sub == null ? known(store.getBillingNextExecution()) : date(sub.getNextPaymentAt(), zone),
-                date(sub == null ? store.getBillingLastSyncedAt() : sub.getLastSyncedAt(), zone),
-                exclusion == null, exclusion == null ? "Elegível" : exclusion);
+                date(sync, zone), exclusion == null, exclusion == null ? "Elegível" : exclusion,
+                nextDate, localDate(sync, zone), exclusion == null ? recurringAmount : null);
     }
 }

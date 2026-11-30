@@ -24,6 +24,9 @@
     <section class="panel report-filter">
         <div><h2>Período dos pedidos</h2><p class="report-muted">Últimos 30 dias por padrão · fuso de São Paulo</p></div>
         <form method="get" th:action="@{/backoffice/reports}" class="report-dates">
+            <input type="hidden" name="subscriptionAxis" th:value="${subscriptionSelection.period.axis.name()}">
+            <input type="hidden" name="subscriptionFrom" th:value="${subscriptionSelection.period.from}">
+            <input type="hidden" name="subscriptionTo" th:value="${subscriptionSelection.period.to}">
             <label>De<input type="date" name="from" required th:value="${performance.from}"></label>
             <label>Até<input type="date" name="to" required th:value="${performance.to}"></label>
             <button class="button primary" type="submit">Aplicar período</button>
@@ -95,15 +98,34 @@
         <a class="button" th:href="@{/backoffice/plans}">Gerenciar planos</a>
     </section>
     <section id="subscriptions" class="panel">
-        <p class="eyebrow">Posição atual por loja · V1</p>
-        <h2>Assinaturas e conciliação</h2>
-        <p class="report-muted">Dados locais, sem consulta aos provedores. Esta posição não é filtrada pelo período dos pedidos. Uma linha por loja; o contrato atual tem precedência sobre o legado.</p>
+        <div class="report-section-title">
+            <div><p class="eyebrow">Posição atual por loja</p><h2>Assinaturas e conciliação</h2></div>
+            <a class="button" th:href="@{/backoffice/reports/subscriptions.csv(subscriptionAxis=${subscriptionSelection.period.axis.name()},subscriptionFrom=${subscriptionSelection.period.from},subscriptionTo=${subscriptionSelection.period.to})}">Exportar CSV de assinaturas</a>
+        </div>
+        <form method="get" th:action="@{/backoffice/reports} + '#subscriptions'" class="report-dates" aria-label="Período das assinaturas">
+            <input type="hidden" name="from" th:value="${performance.from}">
+            <input type="hidden" name="to" th:value="${performance.to}">
+            <label>Data de referência
+                <select name="subscriptionAxis">
+                    <option th:each="axis : ${subscriptionAxes}" th:value="${axis.name()}" th:text="${axis.label}"
+                            th:selected="${axis == subscriptionSelection.period.axis}"></option>
+                </select>
+            </label>
+            <label>De<input type="date" name="subscriptionFrom" th:value="${subscriptionSelection.period.from}"></label>
+            <label>Até<input type="date" name="subscriptionTo" th:value="${subscriptionSelection.period.to}"></label>
+            <button class="button primary" type="submit">Filtrar assinaturas</button>
+            <a class="button" th:if="${subscriptionSelection.period.applied()}"
+               th:href="@{/backoffice/reports(from=${performance.from},to=${performance.to})} + '#subscriptions'">Limpar período</a>
+        </form>
+        <p class="report-muted">O período inclui as duas datas no fuso de São Paulo e filtra registros da posição atual. Sem datas, todas as lojas aparecem. O contrato atual tem precedência sobre o legado.</p>
+        <p class="report-muted" th:if="${subscriptionSelection.period.applied() and subscriptionSelection.withoutDate > 0}"
+           th:text="|${subscriptionSelection.withoutDate} lojas ficaram fora da seleção por falta da data de referência.|">Lojas sem data</p>
         <p class="report-muted" th:text="|Relatório gerado em ${#temporals.format(report.generatedAt.atZone(T(java.time.ZoneId).of('America/Sao_Paulo')), 'dd/MM/yyyy HH:mm z')}. A última sincronização de cada contrato está na tabela.|">Atualização</p>
         <p>Valor contratual não comprova pagamento. Valor confirmado e data do último pagamento: não informados no sistema. Repasse líquido: não disponível no sistema. MRR estimado não representa caixa recebido.</p>
         <div class="report-table-scroll" tabindex="0" role="region" aria-label="Assinaturas por loja, role horizontalmente para ver todas as colunas">
         <table class="table report-table subscription-table">
             <thead><tr><th>Loja / plano atribuído</th><th>Contrato / origem</th><th>Assinatura / acesso</th><th>Valor contratado</th><th>Último pagamento</th><th>Próxima cobrança</th><th>MRR</th><th>Última sincronização</th><th>Repasse líquido</th></tr></thead>
-            <tbody><tr th:each="row : ${report.subscriptions}">
+            <tbody><tr th:each="row : ${subscriptionSelection.rows}">
                 <td><a th:href="@{/backoffice/stores/{id}(id=${row.id})}" th:text="${row.name}">Loja</a><small th:text="${row.id}"></small><span th:text="${row.plan}"></span></td>
                 <td><span th:text="${row.source}"></span><small th:text="${row.environment}"></small><small th:text="${row.subscriptionId}"></small></td>
                 <td><span th:text="${row.status}"></span><small th:text="|Plano da assinatura: ${row.subscriptionPlan}|"></small><small th:text="${row.access}"></small></td>
@@ -112,8 +134,16 @@
                 <td th:text="${row.nextPayment}"></td>
                 <td><span class="badge" th:text="${row.eligible ? 'Elegível' : 'Excluída'}"></span><small th:unless="${row.eligible}" th:text="${row.mrrReason}"></small></td>
                 <td th:text="${row.lastSynced}"></td><td>Não disponível no sistema</td>
-            </tr><tr th:if="${#lists.isEmpty(report.subscriptions)}"><td colspan="9">Nenhuma loja registrada.</td></tr></tbody>
+            </tr><tr th:if="${#lists.isEmpty(subscriptionSelection.rows)}"><td colspan="9">Nenhuma loja encontrada para a seleção.</td></tr></tbody>
         </table></div>
+        <h3>MRR estimado das assinaturas selecionadas</h3>
+        <table class="table report-table" th:unless="${#maps.isEmpty(subscriptionSelection.mrrByCurrency)}">
+            <thead><tr><th scope="col">Moeda</th><th scope="col">MRR estimado</th></tr></thead>
+            <tbody><tr th:each="total : ${subscriptionSelection.mrrByCurrency}">
+                <th scope="row" th:text="${total.key}">BRL</th><td th:text="${total.value}">0</td>
+            </tr></tbody>
+        </table>
+        <p class="report-muted" th:if="${#maps.isEmpty(subscriptionSelection.mrrByCurrency)}">Nenhum valor elegível ao MRR na seleção.</p>
         <p class="report-note">Elegibilidade e agregados por moeda seguem a mesma regra da seção Receita do app. Contratos legados têm somente os dados registrados; ambiente, status e acesso não são presumidos. Em reconquistas, o MRR usa a mensalidade regular quando registrada; o valor contratado exibido é o valor corrente da assinatura. Dados ausentes não são preenchidos pelo catálogo.</p>
     </section>
     <section class="details metrics">
