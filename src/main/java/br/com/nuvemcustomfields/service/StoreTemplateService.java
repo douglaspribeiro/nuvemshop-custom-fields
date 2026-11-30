@@ -85,6 +85,7 @@ public class StoreTemplateService {
     @Transactional
     public Model saveProduct(long store,long product,String name,String description) {
         var owner=lock(store);var rule=rules.findWithFieldsByStoreIdAndProductId(store,product).orElseThrow(()->error("template.product.empty"));
+        FieldVisibilityConditions.requireTemplateCompatible(rule.getFields());
         return createLocked(owner,name,description,ordered(rule).stream().map(TemplateFieldDefinition::from).toList(),"PRODUCT:"+product);
     }
     @Transactional
@@ -98,6 +99,7 @@ public class StoreTemplateService {
     public Preview preview(long store,String key,long product) {
         lock(store);if(product<=0)throw error("template.product.invalid");
         var source=source(store,key);var rule=rules.findWithFieldsByStoreIdAndProductId(store,product).orElse(null);
+        if (rule != null) FieldVisibilityConditions.requireTemplateCompatible(rule.getFields());
         return new Preview(source,product,rule==null?List.of():ordered(rule).stream().map(TemplateFieldDefinition::from).toList(),token(store,product,source,rule));
     }
     @Transactional
@@ -120,6 +122,7 @@ public class StoreTemplateService {
         var source=source(store,key);
         var rule=rules.findWithFieldsByStoreIdAndProductId(store,product).orElse(null);
         if(product<=0 || !Objects.equals(reviewToken,token(store,product,source,rule)))throw error("template.stale");
+        if (rule != null) FieldVisibilityConditions.requireTemplateCompatible(rule.getFields());
         if(mode==Mode.REPLACE && !confirmed)throw error("template.confirm");
         var definitions=validate(reviewedDefinitions==null?source.fields():reviewedDefinitions);
         var current=rule==null?List.<PersonalizationField>of():ordered(rule);
@@ -163,7 +166,9 @@ public class StoreTemplateService {
     public void validateBatchResult(long store,long product,List<TemplateFieldDefinition> result) {
         var owner=lock(store);var definitions=validate(result);
         if(limits.fieldLimit(owner.getEffectivePlan())!=-1 && definitions.size()>limits.fieldLimit(owner.getEffectivePlan()))throw error("template.fields.limit");
-        if(rules.findWithFieldsByStoreIdAndProductId(store,product).isEmpty() && !limits.canAddProduct(owner))throw error("template.products.limit");
+        var rule = rules.findWithFieldsByStoreIdAndProductId(store, product);
+        rule.ifPresent(existing -> FieldVisibilityConditions.requireTemplateCompatible(existing.getFields()));
+        if(rule.isEmpty() && !limits.canAddProduct(owner))throw error("template.products.limit");
         features(owner,definitions,product);validateImages(store,definitions);
     }
     private List<TemplateFieldDefinition> validate(List<TemplateFieldDefinition> definitions) {

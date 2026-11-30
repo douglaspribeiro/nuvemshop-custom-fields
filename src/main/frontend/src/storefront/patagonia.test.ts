@@ -67,6 +67,32 @@ describe("Patagonia transition", () => {
         }] } });
     });
 
+    it("clears conditional text and blocks uncorrelated Patagonia purchases", async () => {
+        dispose = startPatagonia(runtime, vi.fn().mockResolvedValue({...configuration, fields: [
+            {id: 40, label: "Personalizar", propertyName: "Personalizar", fieldType: "SELECT", options: ["Sí", "No"]},
+            {...configuration.fields[0], visibilityCondition: {sourceId: 40, option: "Sí"}},
+        ]}));
+        await ready();
+        expect(field().disabled).toBe(true);
+        const select = document.querySelector<HTMLSelectElement>('[name="properties[Personalizar]"]')!;
+        function choose(value: string) {
+            select.value = value;
+            select.dispatchEvent(new Event("change", {bubbles: true}));
+        }
+        choose("Sí");
+        expect(field().disabled).toBe(false);
+        click();
+        expect(runtime.send).not.toHaveBeenCalled();
+        field().value = "Ana";
+        choose("No");
+        expect(field().value).toBe("");
+        expect(field().disabled).toBe(true);
+        expect(click()).toBe(false);
+        expect(runtime.send).not.toHaveBeenCalled();
+        expect(document.querySelector('[role="status"]')?.textContent)
+            .toContain("La compra con condiciones no está disponible");
+    });
+
     it("uses configured IDs across variant switches and never submits the previous draft", async () => {
         state=productState(341531127,"patagonia",[{id:101},{id:102}]);
         dispose=startPatagonia(runtime,vi.fn().mockResolvedValue({...configuration,variantRestricted:true,variantIds:[102]}));

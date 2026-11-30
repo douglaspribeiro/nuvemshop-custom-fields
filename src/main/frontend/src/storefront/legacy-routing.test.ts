@@ -416,3 +416,42 @@ it("blocks legacy submit with visible alert when cart already has same variant w
     expect(ev.defaultPrevented).toBe(true);
     expect(form.querySelector(".ncf-cart-conflict")?.textContent).toContain("já está no carrinho com outros dados");
 });
+
+it("excludes hidden conditional text from native legacy form data and validation", async () => {
+    dom = new JSDOM(`<head><script src="https://campos-personalizados.wzhub.pro/assets/nuvemshop-personalizer.js?store=123"></script></head>
+        <body><form id="product_form" data-product-id="456"><button type="submit">Comprar</button></form></body>`,
+        {url: "https://store.test/products/test", runScripts: "outside-only"});
+    Object.assign(dom.window, {fetch: vi.fn().mockResolvedValue({ok: true, json: async () => ({enabled: true, fields: [
+        {id: 40, label: "Personalizar", fieldType: "SELECT", options: ["Sí", "No"]},
+        {id: 41, label: "Nome", fieldType: "TEXT", required: true, visibilityCondition: {sourceId: 40, option: "Sí"}},
+    ], style: {}})})});
+    Object.defineProperty(dom.window.document, "readyState", {value: "complete", configurable: true});
+    dom.window.eval(source);
+    const form = dom.window.document.querySelector("form")!;
+    await vi.waitFor(() => expect(form.querySelector(".ncf-personalization")).not.toBeNull());
+    const select = form.querySelector<HTMLSelectElement>('[name="properties[Personalizar]"]')!;
+    const input = form.querySelector<HTMLInputElement>('[name="properties[Nome]"]')!;
+    function choose(value: string) {
+        select.value = value;
+        select.dispatchEvent(new dom.window.Event("change", {bubbles: true}));
+    }
+    function blocked() {
+        const event = new dom.window.Event("submit", {cancelable: true});
+        form.dispatchEvent(event);
+        return event.defaultPrevented;
+    }
+    expect(input.disabled).toBe(true);
+    choose("Sí");
+    expect(blocked()).toBe(true);
+    input.value = "Ana";
+    expect(blocked()).toBe(false);
+    const visible = new dom.window.FormData(form);
+    expect(visible.get("properties[Personalizar]")).toBe("Sí");
+    expect(visible.get("properties[Nome]")).toBe("Ana");
+    choose("No");
+    expect(new dom.window.FormData(form).has("properties[Nome]")).toBe(false);
+    expect(blocked()).toBe(false);
+    choose("Sí");
+    expect(input.value).toBe("");
+    expect(blocked()).toBe(true);
+});

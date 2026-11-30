@@ -4,10 +4,11 @@ import { afterEach, expect, it } from 'vitest';
 const source = readFileSync(new URL('../../../resources/static/assets/product-fields-editor.js', import.meta.url), 'utf8');
 let dom: JSDOM;
 afterEach(() => dom?.window.close());
-function boot(pattern = '') {
+function boot(pattern = '', condition = '') {
     dom = new JSDOM(`<form class="field-editor-form">
         <input name="label" value="Nome para gravar"><input type="checkbox" name="required" checked>
         <select name="fieldType"><option>TEXT</option><option>SELECT</option><option>IMAGE_SELECT</option><option>COLOR_SELECT</option><option>TEXTAREA</option><option>CHECKBOX</option><option>QUANTITY_SELECT</option><option>FILE_UPLOAD</option><option>DATE</option><option>TIME</option><option>DATE_TIME</option></select>
+        ${condition}
         <section class="field-temporal" hidden>
             <label><input name="temporalMin"></label>
             <label><input name="temporalMax"></label>
@@ -272,4 +273,31 @@ it('toggles temporal controls per mode, disables hidden maxLength and previews n
     select('[name=fieldType]','TEXT');
     expect(input('maxLength').disabled).toBe(false);
     expect(input('temporalMin').disabled).toBe(true);
+});
+
+it("filters conditional choices by source and keeps literal option values", () => {
+    boot("", `<section class="field-visibility-condition" hidden>
+        <input type="hidden" name="conditionEdited" disabled value="true">
+        <select name="conditionSourceId" disabled><option value="">Sempre</option>
+            <option value="10" selected>Personalizar?</option><option value="20">Presentear?</option>
+        </select>
+        <select name="conditionOption" disabled><option value="">Escolha</option>
+            <option disabled data-source-id="10" value="Sí">Sí</option>
+            <option disabled data-source-id="10" value="sí" selected>sí</option>
+            <option disabled data-source-id="20" value="Sim">Sim</option>
+        </select>
+        <small data-condition-preview data-match="Exibe quando" data-other="Oculta nos demais casos"></small>
+    </section>`);
+    const choice = dom.window.document.querySelector<HTMLSelectElement>('[name="conditionOption"]')!;
+    const state = () => dom.window.document.querySelector("[data-condition-preview]")!.textContent;
+    expect(choice.value).toBe("sí");
+    expect(state()).toContain("Exibe quando sí");
+    expect(choice.options[3].disabled).toBe(true);
+    select("[name=conditionSourceId]", "20");
+    expect(choice.value).toBe("");
+    expect(choice.options[1].disabled).toBe(true);
+    expect(choice.options[3].disabled).toBe(false);
+    select("[name=conditionSourceId]", "");
+    expect(choice.disabled).toBe(true);
+    expect(state()).toBe("");
 });
