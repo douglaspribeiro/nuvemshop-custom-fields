@@ -344,12 +344,12 @@ public class NuvemshopApiClient {
                     .retrieve()
                     .body(JsonNode.class);
         } catch (HttpClientErrorException.NotFound ex) {
-            // A API responde 404 quando a primeira pagina de um intervalo nao tem pedidos.
-            // Outros 404 continuam sendo erros reais e precisam ser propagados.
-            if (page == 1) {
+            // A última página cheia exige consultar a seguinte. Só aceite o marcador
+            // de fim quando ele indicar exatamente a página anterior.
+            if (page > 0) {
                 try {
                     JsonNode error = ex.getResponseBodyAs(JsonNode.class);
-                    if (error != null && "Last page is 0".equals(error.path("description").asText())) {
+                    if (error != null && ("Last page is " + (page - 1)).equals(error.path("description").asText())) {
                         return JsonNodeFactory.instance.arrayNode();
                     }
                 } catch (RuntimeException ignored) {

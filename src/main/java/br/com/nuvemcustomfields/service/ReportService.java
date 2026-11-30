@@ -39,7 +39,7 @@ public class ReportService {
         long fields = ruleRepository.findByStoreIdOrderByProductNameAsc(store.getStoreId()).stream()
                 .mapToLong(rule -> fieldRepository.countByRuleId(rule.getId()))
                 .sum();
-        if (!hasScope(store, "read_orders")) {
+        if (!BackofficeSalesService.hasReadOrdersScope(store.getScope())) {
             return new DashboardSummary(
                     ruleRepository.countByStoreId(store.getStoreId()),
                     fields,
@@ -139,17 +139,5 @@ public class ReportService {
             return "https://" + src.substring("http://".length());
         }
         return src.startsWith("https://") ? src : null;
-    }
-
-    private boolean hasScope(Store store, String requiredScope) {
-        if (store.getScope() == null || store.getScope().isBlank()) {
-            return false;
-        }
-        for (String scope : store.getScope().split(",")) {
-            if (requiredScope.equals(scope.strip())) {
-                return true;
-            }
-        }
-        return false;
     }
 }
