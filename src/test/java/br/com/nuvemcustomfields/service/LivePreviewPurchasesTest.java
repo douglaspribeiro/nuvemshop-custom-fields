@@ -25,6 +25,9 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
@@ -144,6 +147,31 @@ class LivePreviewPurchasesTest {
         assertThatThrownBy(() -> confirm("Ana", ORIGINAL))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
         assertThat(snapshots).isEmpty();
+    }
+
+    @ParameterizedTest
+    @MethodSource("storefrontWhitespaceCases")
+    void appliesTheStorefrontWhitespaceRules(String pattern, String value, boolean accepted) {
+        rule.getFields().getFirst().setValidationPattern(pattern);
+        if (accepted) {
+            assertThat(LivePreviewPurchases.artifact(confirm(value, null))).isNotNull();
+        } else {
+            assertThatThrownBy(() -> confirm(value, null))
+                    .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+            assertThat(snapshots).isEmpty();
+        }
+    }
+
+    static List<Arguments> storefrontWhitespaceCases() {
+        return List.of(
+                Arguments.of("^Ana\\sMaria$", "Ana\u00A0Maria", true),
+                Arguments.of("^Ana[+\\s]Maria$", "Ana\uFEFFMaria", true),
+                Arguments.of("^Ana\\sMaria$", "Ana\u0085Maria", false),
+                Arguments.of("^Ana[\\S]Maria$", "Ana\u0085Maria", true),
+                Arguments.of("^Ana\\SMaria$", "Ana\u00A0Maria", false),
+                Arguments.of("^Ana[^\\s]Maria$", "Ana\u00A0Maria", false),
+                Arguments.of("^Ana\\\\sMaria$", "Ana\\sMaria", true),
+                Arguments.of("^Ana\\wMaria$", "AnaéMaria", false));
     }
 
     private String confirm(String text, String original) {

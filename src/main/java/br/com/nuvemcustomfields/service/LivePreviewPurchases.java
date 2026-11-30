@@ -39,6 +39,9 @@ import org.springframework.web.server.ResponseStatusException;
 public class LivePreviewPurchases {
     public static final String PROPERTY = "_ncf_composition_v1";
     private static final ObjectMapper REVISION_JSON = new ObjectMapper();
+    // ECMAScript WhiteSpace + LineTerminator. Java's Unicode White_Space differs at U+0085 and U+FEFF.
+    private static final String STOREFRONT_WHITESPACE =
+            "\\x09-\\x0D\\x20\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF";
     private static final Pattern REFERENCE = Pattern.compile(
             "NCF-FILE:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})");
 
@@ -156,13 +159,34 @@ public class LivePreviewPurchases {
     private static boolean matchesPattern(String pattern, String text) {
         if (pattern == null || pattern.isBlank() || text.isBlank()) return true;
         try {
-            return Pattern.compile(pattern).matcher(new RegexInput(text, new int[]{100_000})).find();
+            return Pattern.compile(withStorefrontWhitespace(pattern)).matcher(new RegexInput(text, new int[]{100_000})).find();
         } catch (PatternSyntaxException legacyPattern) {
             // Keep the storefront behavior for invalid patterns in older configurations.
             return true;
         } catch (RegexBudgetExceeded | StackOverflowError excessiveBacktracking) {
             return false;
         }
+    }
+
+    private static String withStorefrontWhitespace(String pattern) {
+        var source = new StringBuilder(pattern.length());
+        boolean quoted = false;
+        for (int index = 0; index < pattern.length(); index++) {
+            char character = pattern.charAt(index);
+            if (character != '\\' || index + 1 == pattern.length()) {
+                source.append(character);
+                continue;
+            }
+            char escape = pattern.charAt(++index);
+            if (!quoted && (escape == 's' || escape == 'S')) {
+                source.append(escape == 's' ? "[" : "[^").append(STOREFRONT_WHITESPACE).append(']');
+            } else {
+                source.append(character).append(escape);
+                if (escape == 'Q') quoted = true;
+                if (escape == 'E') quoted = false;
+            }
+        }
+        return source.toString();
     }
 
     /** Caps work from persisted patterns on the public confirmation endpoint. */
