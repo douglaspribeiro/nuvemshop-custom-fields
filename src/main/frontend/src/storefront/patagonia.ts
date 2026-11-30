@@ -24,7 +24,8 @@ import { quantityOptionsControl } from "./quantity-options-dom";
 
 const SOURCE = "campos-personalizados-patagonia";
 const SLOT = '[data-nubesdk-slot="before_product_detail_add_to_cart"]';
-const BUY = '[data-component="product.add-to-cart"], [data-component="wallet.buy-now"]';
+const ADD_TO_CART = '[data-component="product.add-to-cart"]';
+const BUY = `${ADD_TO_CART}, [data-component="wallet.buy-now"]`;
 
 /** Transição DOM para o Patagonia, que ainda não emite cart:before_update. */
 export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
@@ -37,6 +38,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
     let draftGeneration = 0;
 	let container: HTMLDivElement | null = null;
 	let scope: Element | null = null;
+	let cartConflict: HTMLParagraphElement | null = null;
 	let pending: { product: number; variant: number; button: HTMLButtonElement; disabled: boolean } | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let disposed = false;
@@ -55,6 +57,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 	const strings = () => langOf(config?.locale) === "pt" ? {
 		variant: "Selecione a variação do produto antes de adicionar.",
 		quantity: "Informe uma quantidade inteira maior que zero.",
+		conflict: "Esta variante já está no carrinho com outros dados. Revise o carrinho antes de continuar.",
 		pending: "Adicionando ao carrinho…",
 		success: "Produto adicionado ao carrinho com a personalização.",
 		failure: "Não foi possível adicionar o produto. Revise a disponibilidade e tente novamente.",
@@ -62,6 +65,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 	} : {
 		variant: "Seleccioná la variante del producto antes de agregarlo.",
 		quantity: "Ingresá una cantidad entera mayor que cero.",
+		conflict: "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar.",
 		pending: "Agregando al carrito…",
 		success: "Producto agregado al carrito con la personalización.",
 		failure: "No se pudo agregar el producto. Revisá la disponibilidad e intentá nuevamente.",
@@ -76,8 +80,13 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		if (pending) pending.button.disabled = pending.disabled;
 		pending = null;
 	}
+	function clearCartConflict() {
+		cartConflict?.remove();
+		cartConflict = null;
+	}
 	function reset() {
 		release();
+		clearCartConflict();
 		scope?.removeAttribute("data-ncf-patagonia");
 		container?.remove();
 		container = null;
@@ -90,6 +99,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 	}
     function updateVariant(next: number | null) {
         const wasAllowed = config && personalizationAllowed(config, variantId);
+        if (next !== variantId) clearCartConflict();
         variantId = next;
         const allowed = config && personalizationAllowed(config, variantId);
         if (wasAllowed !== allowed) {
@@ -101,12 +111,14 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
         render();
     }
     function selected(state: NubeSDKState) { if (state.eventPayload) updateVariant(eventVariant(state)); }
-	function variantFromControls(state: NubeSDKState): number | null {
+	function purchaseRoot() {
+		return document.querySelector(SLOT)?.parentElement ?? document.querySelector(ADD_TO_CART)?.closest("section");
+	}
+	function variantFromControls(state: NubeSDKState, root = purchaseRoot()): number | null {
 		const page = state.location?.page;
 		if (page?.type !== "product") return null;
 		// A seleção inicial pode ter sido emitida antes do carregamento do app.
 		// Lê a seleção explícita do tema; não escolhe a primeira variante do catálogo.
-		const root = (scope?.isConnected ? scope : null) ?? document.querySelector('[data-component="product.add-to-cart"]')?.closest("section");
         const buttons = [...(root?.querySelectorAll<HTMLButtonElement>('button.btn-variant[aria-pressed="true"]') ?? [])];
 		if (!buttons.length) return null;
 		const selectedValues = buttons.map((button) => {
@@ -129,7 +141,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
             container?.remove(); container = null; return;
         }
         if (container?.isConnected) return;
-		const buy = document.querySelector('[data-component="product.add-to-cart"]');
+		const buy = document.querySelector(ADD_TO_CART);
 		const root = slot?.parentElement ?? buy?.closest("section");
 		if (!root?.querySelector(BUY)) return;
 		// Patagonia não cria o elemento do slot enquanto nenhum app SDK renderiza nele.
@@ -281,13 +293,34 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 	}
 	async function click(event: MouseEvent) {
 		const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>(BUY) : null;
-		if (!button || button.disabled || !scope?.contains(button) || !container?.isConnected || !config?.enabled) return;
+		if (!button || button.disabled || !config?.enabled || !config.fields.length) return;
 		const state = runtime.getState();
 		const page = state.location?.page;
 		if (page?.type !== "product" || page.data?.product?.id !== productId) return;
-        const chosen = variantFromControls(state) ?? variantId;
-        if (chosen !== variantId) updateVariant(chosen);
-        if (!personalizationAllowed(config, variantId)) return;
+		const root = purchaseRoot();
+		if (!root?.contains(button)) return;
+		const chosen = variantFromControls(state, root) ?? variantId;
+		if (chosen !== variantId) updateVariant(chosen);
+		if (!personalizationAllowed(config, chosen)) {
+			if (!conflictsWithCart(state, productId, chosen, {})) {
+				clearCartConflict();
+				return;
+			}
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			if (!root.contains(cartConflict)) {
+				clearCartConflict();
+				cartConflict = document.createElement("p");
+				cartConflict.className = "ncf-cart-conflict";
+				cartConflict.setAttribute("role", "alert");
+				cartConflict.textContent = strings().conflict;
+				let anchor: Element = button;
+				while (anchor.parentElement && anchor.parentElement !== root) anchor = anchor.parentElement;
+				root.insertBefore(cartConflict, anchor);
+			}
+			return;
+		}
+		if (scope !== root || !container?.isConnected) return;
 		// Capture no document precede o onClick React. Nunca dispara o add nativo junto do personalizado.
 		event.preventDefault();
 		event.stopImmediatePropagation();
@@ -317,12 +350,13 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		if (!variantId || !page.data.product.variants?.some((variant) => variant.id === variantId)) {
 			status(strings().variant); return;
 		}
-		const quantityInput = scope.querySelector<HTMLInputElement>('input[name="quantity"]');
+		const quantityInput = root.querySelector<HTMLInputElement>('input[name="quantity"]');
 		const quantity = quantityInput ? Number(quantityInput.value) : 1;
 		if (!Number.isSafeInteger(quantity) || quantity < 1) { status(strings().quantity); return; }
 		const item = { product_id: productId, variant_id: variantId, quantity, properties: toCartProperties(config.fields, values) };
         if (config.variantRestricted && conflictsWithCart(state, productId, variantId, item.properties)) {
-            status(langOf(config.locale) === "pt" ? "Esta variante já está no carrinho com outros dados. Revise o carrinho antes de continuar." : "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar."); return;
+            status(strings().conflict);
+            return;
         }
 		pending = { product: productId!, variant: variantId, button, disabled: button.disabled };
 		button.disabled = true;
