@@ -22,6 +22,11 @@ class LocalHomologationFlywayConfigurationTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(LocalHomologationFlywayConfiguration.class, LocalHomologationGuard.class)
+            .withBean(HikariDataSource.class, () -> {
+                var source = new HikariDataSource();
+                source.setJdbcUrl(LOCAL_URL);
+                return source;
+            })
             .withPropertyValues("environment=LOCAL_HOMOLOG", "local.homologation.enabled=true",
                     "local.homologation.access-key=local-key-12345678901234567890", "payments.efi.sandbox=true",
                     "spring.datasource.url=" + LOCAL_URL);
@@ -82,6 +87,18 @@ class LocalHomologationFlywayConfigurationTest {
                         .containsExactly("classpath:db/migration");
             }
         });
+    }
+
+    @Test
+    void rejectsRemoteApplicationPoolEvenWithDedicatedLocalFlywayUrl() {
+        runner.withInitializer(context -> context.addBeanFactoryPostProcessor(factory -> {
+                    var source = factory.getBean(HikariDataSource.class);
+                    Binder.get(context.getEnvironment()).bind("spring.datasource.hikari", Bindable.ofInstance(source));
+                }))
+                .withPropertyValues("spring.profiles.active=local-homolog",
+                        "spring.datasource.hikari.jdbc-url=" + REMOTE_URL, "spring.flyway.url=" + LOCAL_URL)
+                .run(context -> assertThat(context.getStartupFailure())
+                        .hasRootCauseMessage("A aplicação deve usar o banco validado da homologação local."));
     }
 
     @ParameterizedTest

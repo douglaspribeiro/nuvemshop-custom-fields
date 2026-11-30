@@ -22,8 +22,11 @@ class LocalHomologationFlywayConfiguration {
     // Spring validates the local database via the guard before it configures Flyway.
     @Bean
     FlywayConfigurationCustomizer localHomologationMigrations(LocalHomologationGuard guard,
-                                                            Environment environment) {
+            Environment environment, DataSource applicationDataSource) {
         String localUrl = environment.getRequiredProperty("spring.datasource.url");
+        if (!localUrl.equals(jdbcUrl(applicationDataSource))) {
+            throw new IllegalStateException("A aplicação deve usar o banco validado da homologação local.");
+        }
         return configuration -> {
             if (!localUrl.equals(jdbcUrl(configuration.getDataSource()))) {
                 throw new IllegalStateException("O Flyway deve usar o mesmo banco da homologação local.");
