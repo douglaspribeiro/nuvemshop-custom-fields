@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -142,13 +143,43 @@ public class LivePreviewPurchases {
             if (!areaFields.contains(field.getId())) continue;
             String property = OrderPersonalization.propertyName(field.getLabel());
             String text = properties.getOrDefault(property, "");
-            if ((field.isRequired() && text.isBlank()) || (field.getMaxLength() != null && text.length() > field.getMaxLength())) {
+            if ((field.isRequired() && text.isBlank())
+                    || (field.getMaxLength() != null && text.length() > field.getMaxLength())
+                    || !matchesPattern(field.getValidationPattern(), text)) {
                 throw invalid();
             }
             texts.add(new Text(field.getId(), property, text));
         }
         return List.copyOf(texts);
     }
+
+    private static boolean matchesPattern(String pattern, String text) {
+        if (pattern == null || pattern.isBlank() || text.isBlank()) return true;
+        try {
+            return Pattern.compile(pattern).matcher(new RegexInput(text, new int[]{100_000})).find();
+        } catch (PatternSyntaxException legacyPattern) {
+            // Keep the storefront behavior for invalid patterns in older configurations.
+            return true;
+        } catch (RegexBudgetExceeded | StackOverflowError excessiveBacktracking) {
+            return false;
+        }
+    }
+
+    /** Caps work from persisted patterns on the public confirmation endpoint. */
+    private record RegexInput(String text, int[] remainingReads) implements CharSequence {
+        @Override public int length() { return text.length(); }
+
+        @Override public char charAt(int index) {
+            if (remainingReads[0]-- <= 0) throw new RegexBudgetExceeded();
+            return text.charAt(index);
+        }
+
+        @Override public CharSequence subSequence(int start, int end) {
+            return new RegexInput(text.substring(start, end), remainingReads);
+        }
+    }
+
+    private static class RegexBudgetExceeded extends RuntimeException {}
 
     private List<Original> originals(long storeId, Confirmation request, List<PersonalizationField> fields,
                                      String session, Instant now) {

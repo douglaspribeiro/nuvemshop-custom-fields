@@ -327,10 +327,14 @@ public class ProductionItemService {
         OrderProductionService.requireUltra(store);
         Map<Key, Integer> counts = new HashMap<>();
         jdbc.query("""
-                select p.order_id,p.item_id,count(u.id) from production_items p join buyer_uploads u
-                on u.store_id=p.store_id and u.order_id=p.order_id and u.order_item_id=p.item_id
+                select p.order_id,p.item_id,count(u.id)+count(distinct c.id)
+                from production_items p
+                left join buyer_uploads u on u.store_id=p.store_id and u.order_id=p.order_id and u.order_item_id=p.item_id
+                    and u.state='ORDERED' and u.expires_at>current_timestamp(6)
+                left join live_preview_purchases c on c.store_id=p.store_id and c.order_id=p.order_id and c.item_id=p.item_id
+                    and c.expires_at>current_timestamp(6)
                 where p.store_id=? and p.order_created_at>=? and p.order_created_at<?
-                and u.state='ORDERED' and u.expires_at>current_timestamp(6)
+                    and (u.id is not null or c.id is not null)
                 group by p.order_id,p.item_id
                 """, rs -> {
             counts.put(new Key(rs.getLong(1), rs.getLong(2)), rs.getInt(3));

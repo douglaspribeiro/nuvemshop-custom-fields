@@ -37,6 +37,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -186,6 +187,35 @@ class ProductionItemServiceTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
         verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+
+    @Test
+    void countsOneCurrentCompositionWithOrWithoutOriginals() throws Exception {
+        var window = OrderProductionService.Window.resolve(null, null, LocalDate.of(2026, 11, 30));
+        var sql = ArgumentCaptor.forClass(String.class);
+        var compositionOnly = mock(ResultSet.class);
+        when(compositionOnly.getLong(1)).thenReturn(100L);
+        when(compositionOnly.getLong(2)).thenReturn(801L);
+        when(compositionOnly.getInt(3)).thenReturn(1);
+        var compositionWithOriginals = mock(ResultSet.class);
+        when(compositionWithOriginals.getLong(1)).thenReturn(100L);
+        when(compositionWithOriginals.getLong(2)).thenReturn(802L);
+        when(compositionWithOriginals.getInt(3)).thenReturn(3);
+        org.mockito.Mockito.doAnswer(call -> {
+            RowCallbackHandler rows = call.getArgument(1);
+            rows.processRow(compositionOnly);
+            rows.processRow(compositionWithOriginals);
+            return null;
+        }).when(jdbc).query(anyString(), any(RowCallbackHandler.class), eq(10L),
+                eq(Timestamp.from(window.start())), eq(Timestamp.from(window.end())));
+
+        assertThat(service.fileCounts(store, window)).containsExactlyInAnyOrderEntriesOf(Map.of(
+                new ProductionItemService.Key(100L, 801L), 1, new ProductionItemService.Key(100L, 802L), 3));
+        verify(jdbc).query(sql.capture(), any(RowCallbackHandler.class), eq(10L),
+                eq(Timestamp.from(window.start())), eq(Timestamp.from(window.end())));
+        assertThat(sql.getValue()).contains("count(u.id)+count(distinct c.id)",
+                "left join live_preview_purchases c on c.store_id=p.store_id and c.order_id=p.order_id and c.item_id=p.item_id",
+                "c.expires_at>current_timestamp(6)", "u.state='ORDERED' and u.expires_at>current_timestamp(6)");
     }
 
     @Test

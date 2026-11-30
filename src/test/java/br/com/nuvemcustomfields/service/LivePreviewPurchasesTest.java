@@ -123,6 +123,20 @@ class LivePreviewPurchasesTest {
     }
 
     @Test
+    void validatesConfiguredTextBeforeStoringAndAllowsAnEmptyOptionalAnswer() throws Exception {
+        rule.getFields().getFirst().setValidationPattern("[A-Z]{2}[0-9]{3}");
+
+        assertThatThrownBy(() -> confirm("aa123", null))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+        assertThat(snapshots).isEmpty();
+        String valid = LivePreviewPurchases.artifact(confirm("Código AB123", null));
+        String optional = LivePreviewPurchases.artifact(confirm("", null));
+
+        assertThat(json.readTree(snapshots.get(valid)).at("/texts/0/value").asText()).isEqualTo("Código AB123");
+        assertThat(json.readTree(snapshots.get(optional)).at("/texts/0/value").asText()).isEmpty();
+    }
+
+    @Test
     void refusesAStaleTemplateOrAnOriginalFromAnotherSession() {
         assertThatThrownBy(() -> purchases.confirm(STORE,
                 new LivePreviewPurchases.Confirmation(PRODUCT, VARIANT, "stale", Map.of("Nome", "Ana")), null))
