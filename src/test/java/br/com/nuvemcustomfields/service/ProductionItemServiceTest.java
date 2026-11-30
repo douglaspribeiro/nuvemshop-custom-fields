@@ -21,6 +21,7 @@ import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -29,9 +30,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -186,6 +189,20 @@ class ProductionItemServiceTest {
     }
 
     @Test
+    void historyOperationsFitTheV104Column() throws Exception {
+        String migration = new ClassPathResource("db/migration/V104__production_items.sql")
+                .getContentAsString(StandardCharsets.UTF_8);
+        var operationColumn = Pattern.compile(
+                "CREATE TABLE production_item_history\\s*\\([^;]*?\\boperation\\s+VARCHAR\\((\\d+)\\)",
+                Pattern.CASE_INSENSITIVE).matcher(migration);
+        assertThat(operationColumn.find()).as("production_item_history.operation in V104").isTrue();
+        int columnWidth = Integer.parseInt(operationColumn.group(1));
+
+        assertThat(ProductionItemService.Operation.values()).allSatisfy(operation ->
+                assertThat(operation.name()).hasSizeLessThanOrEqualTo(columnWidth));
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void lateConfirmedCompositionChangesRevisionAndInvalidatesAnEarlierSelection() throws Exception {
         String artifact = "00000000-0000-4000-8000-000000000001";
@@ -214,6 +231,9 @@ class ProductionItemServiceTest {
         verify(jdbc).update(contains("set source_updated_at=?,current_snapshot=?,revision=?"),
                 eq((Timestamp) inserts.getFirst()[4]), current.capture(), revision.capture(), eq(10L), eq(100L), eq(801L));
         assertThat(revision.getValue()).isEqualTo(5L);
+        verify(jdbc).update(contains("insert into production_item_history"),
+                eq(10L), eq(100L), eq(801L), eq(5L), any(Timestamp.class), eq("Nuvemshop"),
+                eq("COMPOSITION_LINKED"), eq("{}"));
         when(stored.getString("current_snapshot")).thenReturn(current.getValue());
         when(stored.getLong("revision")).thenReturn(revision.getValue());
 

@@ -42,7 +42,7 @@ public class ProductionItemService {
     public enum State { PENDING, IN_PRODUCTION, READY, COMPLETED }
     public enum Priority { NORMAL, HIGH, URGENT }
     public enum Review { NONE, CHANGED, REMOVED, CANCELLED }
-    public enum Operation { IMPORTED, PLATFORM_CHANGE, UPDATED, REVIEWED, COMPOSITION_CONFIRMED }
+    public enum Operation { IMPORTED, PLATFORM_CHANGE, UPDATED, REVIEWED, COMPOSITION_LINKED }
 
     public record Key(long orderId, long itemId) {}
     public record Snapshot(String orderNumber, long productId, long variantId, String name,
@@ -261,7 +261,7 @@ public class ProductionItemService {
                         where store_id=? and order_id=? and item_id=?
                         """, Timestamp.from(updatedAt), encode(current), revision,
                         storeId, item.key().orderId(), item.key().itemId());
-                history(storeId, item.key(), revision, "Nuvemshop", Operation.COMPOSITION_CONFIRMED, Map.of());
+                history(storeId, item.key(), revision, "Nuvemshop", Operation.COMPOSITION_LINKED, Map.of());
             } else if (updatedAt.isAfter(stored.updatedAt())) {
                 jdbc.update("update production_items set source_updated_at=? where store_id=? and order_id=? and item_id=?",
                         Timestamp.from(updatedAt), storeId, item.key().orderId(), item.key().itemId());
