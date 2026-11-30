@@ -8,6 +8,8 @@ export const LIVE_PREVIEW_SLOT = "after_product_detail_price";
 
 const fontFamilies = { SANS: "sans-serif", SERIF: "serif", MONO: "monospace" } as const;
 const textAlignments = { START: "left", CENTER: "center", END: "right" } as const;
+const graphemeSegmenter = typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, {granularity: "grapheme"}) : undefined;
 
 function facesOf(config: PersonalizationConfig) {
     if (config.livePreviewFaces) return config.livePreviewFaces;
@@ -31,11 +33,10 @@ export function previewUsesField(config: PersonalizationConfig, index: number, k
     return fieldsFor(config, index).areas.some(({field}) => keyOf(field) === key);
 }
 
-function curvedText(text: string, area: StyledPreviewArea, style: NubeComponentStyle): NubeComponent {
+function curvedText(graphemes: string[], area: StyledPreviewArea, style: NubeComponentStyle): NubeComponent {
     // Keep rendering proportional to the visible arc. The input and cart retain the entire value.
-    const chars = Array.from(text);
     const capacity = Math.max(2, Math.min(72, Math.floor(area.width / area.size * 1.7)));
-    const glyphs = chars.length <= capacity ? chars : [...chars.slice(0, capacity - 1), "…"];
+    const glyphs = graphemes.length <= capacity ? graphemes : [...graphemes.slice(0, capacity - 1), "…"];
     const width = Math.min(100, glyphs.length * area.size / area.width * 65);
     const start = area.alignment === "START" ? 0 : area.alignment === "END" ? 100 - width : (100 - width) / 2;
     const step = width / glyphs.length;
@@ -52,7 +53,10 @@ function curvedText(text: string, area: StyledPreviewArea, style: NubeComponentS
 }
 
 function positionedText(text: string, area: StyledPreviewArea, key: number): NubeComponent {
-    const size = area.curve ? area.size
+    // Older engines render the whole string as straight text rather than split a cluster.
+    const graphemes = area.curve && graphemeSegmenter
+        ? Array.from(graphemeSegmenter.segment(text), ({segment}) => segment) : undefined;
+    const size = graphemes ? area.size
         : Math.min(area.size, area.width / Math.max(2, Array.from(text).length) * 1.35, area.height / 2);
     const style: NubeComponentStyle = {margin: "0", padding: "0", fontFamily: fontFamilies[area.font],
         fontWeight: "700", fontSize: `clamp(8px, ${size}cqw, 54px)`, lineHeight: "1",
@@ -60,7 +64,7 @@ function positionedText(text: string, area: StyledPreviewArea, key: number): Nub
     return <Column key={key} gap={0} style={{position: "absolute", display: "grid", alignItems: "center",
         top: `${area.top}%`, left: `${area.left}%`, width: `${area.width}%`, height: `${area.height}%`,
         overflow: "hidden", pointerEvents: "none"}}>
-        {area.curve ? curvedText(text, area, style) :
+        {graphemes ? curvedText(graphemes, area, style) :
             <Text color={area.color} style={{...style, overflowWrap: "anywhere", textAlign: textAlignments[area.alignment],
                 transform: `rotate(${area.rotation}deg)`}}>{text}</Text>}
     </Column>;
@@ -72,7 +76,7 @@ export function livePreview(config: PersonalizationConfig, values: ValueMap, ind
     const copy = messages(config.locale);
     const namedAreas = areas.map(({area, field}) => {
         const input = values[keyOf(field)];
-        return {area, text: typeof input === "string" ? input.slice(0, field.maxLength ?? undefined).trim() : ""};
+        return {area, text: typeof input === "string" ? input.trim() : ""};
     });
     const photo: NubeComponent = {type: "col", gap: 0, style: {position: "relative", overflow: "hidden", width: "100%",
         containerType: "inline-size", backgroundColor: "color-mix(in srgb, var(--main-foreground, #303030) 5%, transparent)"},
