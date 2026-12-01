@@ -3,6 +3,19 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [1.76.0] - 2026-12-01
+
+### Features
+
+- new logo (`f3b0013`)
+
+### Outros
+
+- Fixa período nos testes de exportação do CSV financeiro (`16d32b7`)
+- Adiciona visão de uploads dos compradores aos relatórios do backoffice (`a846986`)
+- Corrige reconexão OAuth e retomada da sincronização Nuvemshop (`a142b38`)
+- Trigger App Custom promotion on image publication (`d698913`)
+
 ## [1.75.0] - 2026-12-01
 
 ### Features
