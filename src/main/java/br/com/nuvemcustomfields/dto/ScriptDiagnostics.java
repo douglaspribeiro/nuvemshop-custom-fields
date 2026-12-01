@@ -15,7 +15,7 @@ public record ScriptDiagnostics(
 ) {
 
     public static ScriptDiagnostics failed(List<Long> configuredIds, String error) {
-        return new ScriptDiagnostics(configuredIds, List.of(), configuredIds, error);
+        return new ScriptDiagnostics(configuredIds, List.of(), List.of(), error);
     }
 
     public boolean healthy() {
