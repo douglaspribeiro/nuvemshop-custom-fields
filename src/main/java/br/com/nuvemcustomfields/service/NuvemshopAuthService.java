@@ -11,14 +11,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.regex.Pattern;
 
@@ -75,8 +78,7 @@ public class NuvemshopAuthService {
                 .toUriString();
     }
 
-    @Transactional
-    public Store exchangeCodeAndUpsertStore(String code) {
+    private NuvemshopTokenResponse exchangeCode(String code) {
         LOGGER.info("nuvemshop.oauth.exchange.start code_present={}", code != null && !code.isBlank());
         MultiValueMap<String, String> payload = new LinkedMultiValueMap<>();
         payload.add("client_id", properties.clientId());
@@ -113,6 +115,30 @@ public class NuvemshopAuthService {
         }
 
         LOGGER.info("nuvemshop.oauth.exchange.done store_id={} scope={}", token.storeId(), token.scope());
+        return token;
+    }
+
+    @Transactional
+    public Store exchangeCodeAndReconnectStore(String code, Long expectedStoreId) {
+        Store store = storeRepository.findActiveByStoreIdForUpdate(expectedStoreId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "A loja não está ativa."));
+        if (storeRepository.isInstallationBlocked(expectedStoreId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "A loja não está autorizada.");
+        }
+        NuvemshopTokenResponse token = exchangeCode(code);
+        if (!expectedStoreId.equals(token.storeId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Autorize o acesso usando a loja original.");
+        }
+        loadAuthorizedProfile(token);
+        store.setAccessToken(token.accessToken());
+        store.setScope(token.scope());
+        LOGGER.info("nuvemshop.oauth.reconnected store_id={}", expectedStoreId);
+        return storeRepository.save(store);
+    }
+
+    @Transactional
+    public Store exchangeCodeAndUpsertStore(String code) {
+        NuvemshopTokenResponse token = exchangeCode(code);
         Store store = storeRepository.findByStoreIdForUpdate(token.storeId()).orElseGet(Store::new);
         if (storeRepository.isInstallationBlocked(token.storeId()) || store.getAccessBlockedAt() != null) {
             throw new org.springframework.web.server.ResponseStatusException(
@@ -120,19 +146,16 @@ public class NuvemshopAuthService {
                     "Esta loja não está autorizada a utilizar o aplicativo.");
         }
         boolean erasureCancelled = store.isErasurePending();
+        StoreProfile profile = loadAuthorizedProfile(token);
         store.setStoreId(token.storeId());
         store.setAccessToken(token.accessToken());
         store.setScope(token.scope());
-        boolean profileLoaded = false;
-        try {
-            StoreProfile profile = apiClient.getStoreProfile(store);
+        boolean profileLoaded = profile != null;
+        if (profileLoaded) {
             store.setStoreName(profile.name());
             store.setStoreCountryCode(profile.countryCode());
             store.setStoreCurrency(profile.currency());
             store.setStoreEmail(profile.email());
-            profileLoaded = true;
-        } catch (RuntimeException ex) {
-            LOGGER.warn("nuvemshop.oauth.store_profile.unavailable store_id={} message={}", token.storeId(), ex.getMessage());
         }
         logStoreLocale(store, profileLoaded);
         store.setUninstalledAt(null);
@@ -143,7 +166,12 @@ public class NuvemshopAuthService {
         store.setDepartureJustification(null);
         Store saved = storeRepository.save(store);
         winbackTracking.reinstalled(saved.getStoreId());
-        webhookRegistrationService.registerRequiredWebhooks(saved);
+        try {
+            webhookRegistrationService.registerRequiredWebhooks(saved);
+        } catch (RestClientException ex) {
+            LOGGER.warn("nuvemshop.oauth.webhook_registration.failed store_id={} error={}",
+                    saved.getStoreId(), ex.getClass().getSimpleName());
+        }
         try {
             scriptInstallService.installPersonalizerScript(saved);
         } catch (RuntimeException ex) {
@@ -160,6 +188,25 @@ public class NuvemshopAuthService {
         );
         LOGGER.info("nuvemshop.oauth.installation.done store_id={}", saved.getStoreId());
         return saved;
+    }
+
+    private StoreProfile loadAuthorizedProfile(NuvemshopTokenResponse token) {
+        // The store lock keeps a delayed OAuth callback from overwriting an accepted token.
+        // The provider can issue another token before a callback without a known store can acquire that lock.
+        Store candidate = new Store();
+        candidate.setStoreId(token.storeId());
+        candidate.setAccessToken(token.accessToken());
+        try {
+            return apiClient.getStoreProfile(candidate);
+        } catch (RuntimeException ex) {
+            if (ex instanceof RestClientResponseException response && response.getStatusCode().value() == 401) {
+                LOGGER.warn("nuvemshop.oauth.token_rejected store_id={}", token.storeId());
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A Nuvemshop recusou a nova credencial.");
+            }
+            LOGGER.warn("nuvemshop.oauth.store_profile.unavailable store_id={} error={}",
+                    token.storeId(), ex.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private NuvemshopTokenResponse parseTokenResponse(String responseBody) {

@@ -114,12 +114,11 @@ public class AdminController {
     public String invalidAccessToken(HttpClientErrorException.Unauthorized ex, HttpSession session) {
         Object storeId = session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY);
         LOGGER.warn(
-                "admin.api.unauthorized store_id={} action=disconnect_and_reinstall message={}",
+                "admin.api.unauthorized store_id={} action=reconnect message={}",
                 storeId,
                 ex.getMessage()
         );
-        adminStoreService.markCurrentStoreDisconnected(session);
-        return "redirect:/admin/embedded";
+        return "redirect:" + AdminStoreConnectionController.PATH;
     }
 
     @GetMapping("/admin")
