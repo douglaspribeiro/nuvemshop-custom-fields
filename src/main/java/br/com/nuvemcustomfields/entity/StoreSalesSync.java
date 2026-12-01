@@ -41,6 +41,10 @@ public class StoreSalesSync {
     public void setHistoricalThrough(Instant value) { historicalThrough = value; }
 
     public String issueLabel() {
+        return issueLabel(lastError);
+    }
+
+    public static String issueLabel(String lastError) {
         if (lastError == null) return null;
         return switch (lastError) {
             case "AUTH_REQUIRED", "Unauthorized" -> "Reconectar loja: token recusado pela Nuvemshop";
