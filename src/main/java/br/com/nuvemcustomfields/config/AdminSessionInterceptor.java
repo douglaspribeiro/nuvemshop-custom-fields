@@ -1,9 +1,11 @@
 package br.com.nuvemcustomfields.config;
 
+import br.com.nuvemcustomfields.controller.AdminStoreConnectionController;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.i18n.AppLocaleResolver;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.repository.StoreRepository;
+import br.com.nuvemcustomfields.service.StoreConnectionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.method.HandlerMethod;
 import java.time.Instant;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.support.RequestContextUtils;
 
 import java.util.Locale;
 import java.util.Optional;
@@ -26,9 +29,11 @@ public class AdminSessionInterceptor implements HandlerInterceptor {
     public static final String STORE_SESSION_KEY = "storeId";
 
     private final StoreRepository storeRepository;
+    private final StoreConnectionService connection;
 
-    public AdminSessionInterceptor(StoreRepository storeRepository) {
+    public AdminSessionInterceptor(StoreRepository storeRepository, StoreConnectionService connection) {
         this.storeRepository = storeRepository;
+        this.connection = connection;
     }
 
     @Override
@@ -43,8 +48,21 @@ public class AdminSessionInterceptor implements HandlerInterceptor {
                     activeStore.isPresent()
             );
             if (activeStore.isPresent()) {
-                recordMerchantAccess(request, handler, activeStore.get());
-                applyStoreLocale(request, activeStore.get());
+                Store store = activeStore.get();
+                applyStoreLocale(request, store);
+                if (isMerchantPage(request, handler)) {
+                    recordMerchantAccess(store);
+                    String reconnectPath = request.getContextPath() + AdminStoreConnectionController.PATH;
+                    if ("GET".equals(request.getMethod()) && !reconnectPath.equals(request.getRequestURI())) {
+                        String issue = connection.verifyKnownFailure(store);
+                        if (issue != null) {
+                            RequestContextUtils.getOutputFlashMap(request).put(AdminStoreConnectionController.ISSUE_ATTRIBUTE, issue);
+                            RequestContextUtils.saveOutputFlashMap(reconnectPath, request, response);
+                            response.sendRedirect(reconnectPath);
+                            return false;
+                        }
+                    }
+                }
                 return true;
             }
         } else {
@@ -60,11 +78,14 @@ public class AdminSessionInterceptor implements HandlerInterceptor {
         return false;
     }
 
-    private void recordMerchantAccess(HttpServletRequest request, Object handler, Store store) {
-        if (Boolean.TRUE.equals(request.getSession().getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY))) return;
-        if (!(handler instanceof HandlerMethod method) || method.getMethod().getReturnType() != String.class
-                || method.hasMethodAnnotation(ResponseBody.class)
-                || AnnotatedElementUtils.hasAnnotation(method.getBeanType(), ResponseBody.class)) return;
+    private boolean isMerchantPage(HttpServletRequest request, Object handler) {
+        return !Boolean.TRUE.equals(request.getSession().getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY))
+                && handler instanceof HandlerMethod method && method.getMethod().getReturnType() == String.class
+                && !method.hasMethodAnnotation(ResponseBody.class)
+                && !AnnotatedElementUtils.hasAnnotation(method.getBeanType(), ResponseBody.class);
+    }
+
+    private void recordMerchantAccess(Store store) {
         Instant now = Instant.now();
         Instant cutoff = now.minusSeconds(60);
         if (store.getLastAdminAccessAt() != null && store.getLastAdminAccessAt().isAfter(cutoff)) return;

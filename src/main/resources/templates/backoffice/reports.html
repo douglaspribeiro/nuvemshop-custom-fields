@@ -57,7 +57,7 @@
     </section>
     <section class="panel" th:if="${!#lists.isEmpty(performance.syncIssues)}">
         <h2>Sincronização que precisa de atenção</h2>
-        <p class="report-muted">Estas lojas não entram nos totais confirmados. Reconexão ou regularização de acesso na Nuvemshop pode ser necessária; não representa ausência de vendas.</p>
+        <p class="report-muted">Os totais confirmados incluem lojas com sincronização concluída. A situação de cada loja indica a ação necessária para retomar a sincronização.</p>
         <table class="table report-table"><thead><tr><th>Loja</th><th>Plano</th><th>Situação</th></tr></thead>
             <tbody><tr th:each="row : ${performance.syncIssues}">
                 <td><a th:href="@{/backoffice/stores/{id}(id=${row.id})}" th:text="${row.name ?: 'Loja sem nome'}">Loja</a><small th:text="${row.id}">ID</small></td>
