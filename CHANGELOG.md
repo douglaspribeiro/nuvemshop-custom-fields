@@ -3,6 +3,12 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [1.76.0.2] - 2026-12-01
+
+### Outros
+
+- Distingue falha de consulta de scripts ausentes no backoffice (`8edf679`)
+
 ## [1.76.0.1] - 2026-12-01
 
 ### Outros
