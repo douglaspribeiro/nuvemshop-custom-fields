@@ -508,3 +508,104 @@ body.merchant-page { background:var(--merchant-bg); color:var(--merchant-ink); }
 @media(max-width:699px){.field-preview-quantity-list{grid-template-columns:minmax(0,1fr);}}
 
 .merchant-footer-version{display:block;margin-top:6px;color:#71867f}
+
+/* Shared homes. Other screens keep their existing layout during the rollout. */
+.merchant-sidebar-links { display: contents; }
+
+body.merchant-home {
+    --merchant-ink: #22223c;
+    --merchant-muted: #50516b;
+    --merchant-line: #dce0ee;
+    --merchant-green: #4338b8;
+    --merchant-green-dark: #342b91;
+    --merchant-bg: #f6f7fc;
+    --merchant-home-selection: #eeedfc;
+}
+
+.merchant-home-skip {
+    position: fixed;
+    z-index: 50;
+    top: 8px;
+    left: 12px;
+    padding: 10px 16px;
+    border-radius: 6px;
+    background: var(--merchant-green-dark);
+    color: #fff;
+    transform: translateY(calc(-100% - 8px));
+}
+
+.merchant-home-skip:focus { transform: none; }
+
+.merchant-home .merchant-sidebar-nav a:is(:hover, :focus-visible, [aria-current="page"]),
+.merchant-home .apps-row:is(:hover, :focus-visible, [aria-current="page"]),
+.merchant-home .apps-discover summary:hover,
+.merchant-home .apps-icon {
+    background: var(--merchant-home-selection);
+    color: var(--merchant-green-dark);
+}
+
+.merchant-home .apps-switcher-trigger {
+    border-color: var(--merchant-line);
+    background: #f8f8ff;
+}
+
+.merchant-home :is(a, button, summary):focus-visible {
+    outline: 3px solid var(--merchant-green);
+    outline-offset: 2px;
+}
+
+.merchant-home-menu-toggle[hidden], #merchant-home-menu[hidden] { display: none; }
+
+.merchant-home .merchant-home-start {
+    align-self: start;
+    border-inline-start: 4px solid var(--merchant-green);
+}
+
+.merchant-home-start h2 { font-size: 1.28rem; }
+
+.merchant-home-start .merchant-step-number {
+    background: var(--merchant-home-selection);
+    color: var(--merchant-green-dark);
+}
+
+.merchant-home-start [data-home-primary] { margin-top: 8px; }
+.merchant-home .merchant-home-single-column { grid-template-columns: minmax(0, 1fr); }
+.merchant-home .merchant-health { align-content: start; }
+.merchant-home .merchant-health .health-label { text-transform: none; letter-spacing: normal; }
+
+.merchant-home-task-list li {
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+}
+
+.merchant-home-task-list a { font-weight: 650; }
+
+@media (max-width: 1020px) {
+    .merchant-home .merchant-sidebar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: start;
+        gap: 12px;
+    }
+
+    .merchant-home .merchant-sidebar-nav {
+        grid-column: 1 / -1;
+        display: grid;
+        overflow: visible;
+    }
+
+    .merchant-home .merchant-sidebar-nav a { white-space: normal; }
+    .merchant-home .merchant-interface-return { grid-column: 1 / -1; }
+    .merchant-home-menu-toggle { grid-column: 2; min-height: 44px; }
+
+    .merchant-home .merchant-sidebar .apps-switcher[open] .apps-switcher-menu {
+        position: static;
+        width: 100%;
+    }
+}
+
+@media (max-width: 420px) {
+    .merchant-home .merchant-sidebar { grid-template-columns: minmax(0, 1fr); }
+    .merchant-home-menu-toggle { grid-column: 1; justify-self: start; }
+}
