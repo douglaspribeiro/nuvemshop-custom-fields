@@ -18,3 +18,7 @@ Esta pasta separa os artefatos conforme os itens solicitados pela equipe de homo
 - Os textos estao em Markdown para facilitar revisao e exportacao.
 - O diagrama esta em Mermaid; pode ser exportado como PNG/PDF se a equipe solicitar imagem.
 - O roteiro de video foi escrito como checklist de cenas para gravacao da demonstracao.
+
+## Complementos de Produto
+
+[Pacote da versão inicial do app próprio](complementos/README.md).

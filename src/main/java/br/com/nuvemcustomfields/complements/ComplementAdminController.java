@@ -29,14 +29,17 @@ public class ComplementAdminController {
     private final ComplementOffers offers;
     private final Messages messages;
     private final NuvemshopProperties properties;
+    private final ComplementInstallations installations;
 
     public ComplementAdminController(AdminStoreService stores, NuvemshopApiClient catalog,
-                                     ComplementOffers offers, Messages messages, NuvemshopProperties properties) {
+                                     ComplementOffers offers, Messages messages, NuvemshopProperties properties,
+                                     ComplementInstallations installations) {
         this.stores = stores;
         this.catalog = catalog;
         this.offers = offers;
         this.messages = messages;
         this.properties = properties;
+        this.installations = installations;
     }
 
     @GetMapping
@@ -53,6 +56,17 @@ public class ComplementAdminController {
         return "admin/complements";
     }
 
+    @GetMapping("/complements/settings")
+    public String settings(HttpSession session, Model model) {
+        if (!ComplementInstallations.standalone(session)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        Store store = page(session, model);
+        model.addAttribute("canReadCatalog", ComplementOffers.hasScope(store, "read_products"));
+        model.addAttribute("canCreateProducts", ComplementOffers.hasScope(store, "write_products"));
+        return "admin/complement-settings";
+    }
+
     @GetMapping("/complements/new")
     public String newOffer(@RequestParam(required = false) Long parentId,
                            @RequestParam(required = false) Long productId,
@@ -63,7 +77,7 @@ public class ComplementAdminController {
         Store store = page(session, model);
         boolean canCreate = ComplementOffers.hasScope(store, "write_products");
         model.addAttribute("canCreate", canCreate);
-        model.addAttribute("canReauthorize", !canCreate && ComplementOffers.hasScope(properties.scopes(), "write_products"));
+        model.addAttribute("canReauthorize", !ComplementInstallations.standalone(session) && !canCreate && ComplementOffers.hasScope(properties.scopes(), "write_products"));
         model.addAttribute("parentId", parentId);
         model.addAttribute("productId", productId);
         model.addAttribute("creationForm", parentId != null && create && canCreate);
@@ -144,7 +158,7 @@ public class ComplementAdminController {
     @GetMapping("/complements/{id}/preview")
     @ResponseBody
     public Preview preview(@PathVariable UUID id, HttpSession session) {
-        Store store = stores.requireCurrentStore(session);
+        Store store = currentStore(session);
         var offer = offers.list(store.getStoreId()).stream()
                 .filter(candidate -> candidate.ready() && candidate.id().equals(id.toString())).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -197,8 +211,15 @@ public class ComplementAdminController {
         return HOME;
     }
 
+    private Store currentStore(HttpSession session) {
+        if (session.getAttribute(ComplementInstallations.SESSION_KEY) instanceof Long storeId) {
+            return installations.store(storeId).orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
+        }
+        return stores.requireCurrentStore(session);
+    }
+
     private Store page(HttpSession session, Model model) {
-        Store store = stores.requireCurrentStore(session);
+        Store store = currentStore(session);
         if (session.getAttribute(CSRF) == null) session.setAttribute(CSRF, UUID.randomUUID().toString());
         model.addAttribute("csrf", session.getAttribute(CSRF));
         model.addAttribute("store", store);
@@ -206,7 +227,7 @@ public class ComplementAdminController {
     }
 
     private Store authorized(HttpSession session, String token) {
-        Store store = stores.requireCurrentStore(session);
+        Store store = currentStore(session);
         if (!token.equals(session.getAttribute(CSRF))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         return store;
     }

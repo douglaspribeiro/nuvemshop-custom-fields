@@ -29,18 +29,35 @@ A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 - Corrige reconexão OAuth e retomada da sincronização Nuvemshop (`a142b38`)
 - Trigger App Custom promotion on image publication (`d698913`)
 
-## [1.75.0] - 2026-12-01
-
-### Features
-
-- new logo (`f3b0013`)
+## [1.75.0.3] - 2026-11-26
 
 ### Outros
 
-- Fixa período nos testes de exportação do CSV financeiro (`16d32b7`)
-- Adiciona visão de uploads dos compradores aos relatórios do backoffice (`a846986`)
-- Corrige reconexão OAuth e retomada da sincronização Nuvemshop (`a142b38`)
-- Trigger App Custom promotion on image publication (`d698913`)
+- add teste in teste ui (`da0aeb7`)
+- Notify validated deploy after publishing an image (`73abde3`)
+- Prepara script inativo para o legado V1 da vitrine (`a844d81`)
+
+## [1.75.0.2] - 2026-11-23
+
+### Outros
+
+- add teste in teste ui (`935cb96`)
+
+## [1.75.0.1] - 2026-11-23
+
+### Outros
+
+- Revisa os benefícios dos planos e reposiciona o botão Duplicar campo (`76bcc3e`)
+
+## [1.75.0] - 2026-11-23
+
+### Features
+
+- adiciona novo painel do lojista com liberação gradual e anexos no suporte (`592a026`)
+
+### Outros
+
+- add teste in teste ui (`a40e98e`)
 
 ## [1.74.1] - 2026-11-19
 

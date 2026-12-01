@@ -5,9 +5,12 @@ import br.com.nuvemcustomfields.dto.ProductPage;
 import br.com.nuvemcustomfields.dto.ProductSummary;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.entity.SupportApp;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
+import br.com.nuvemcustomfields.repository.SupportTicketRepository;
 import br.com.nuvemcustomfields.service.NuvemshopApiClient;
+import br.com.nuvemcustomfields.service.DiscordSupportWebhookClient;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
@@ -46,7 +49,10 @@ class ComplementAdminTest {
     @Autowired DataSource source;
     @Autowired StoreRepository stores;
     @Autowired ComplementOffers offers;
+    @Autowired SupportTicketRepository tickets;
+    @MockitoBean DiscordSupportWebhookClient discord;
     @MockitoBean NuvemshopApiClient catalog;
+    @MockitoBean ComplementInstallations installations;
     @MockitoBean FeatureAccessProperties features;
     MockHttpSession session;
     long storeId;
@@ -60,6 +66,7 @@ class ComplementAdminTest {
         session = merchant("read_products");
         when(features.allows(anyLong(), eq(FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS))).thenReturn(true);
         storeId = (Long) session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY);
+        when(features.allows(storeId, FeatureAccessProperties.Feature.APPS_MENU)).thenReturn(true);
         mvc.perform(get(HOME).session(session)).andExpect(status().isOk());
         csrf = (String) session.getAttribute("complementAdminCsrf");
         when(catalog.listProducts(any(), anyInt(), anyInt(), nullable(String.class)))
@@ -67,6 +74,128 @@ class ComplementAdminTest {
                         1,30,2,false,null));
         when(catalog.getCatalogProduct(any(), eq(10L))).thenReturn(product(10, 11, "Agenda"));
         when(catalog.getCatalogProduct(any(), eq(20L))).thenReturn(product(20, 21, "Passante"));
+    }
+
+    @Test void publicPagesExplainInstallationAndUseTheOwnApplicationLink() throws Exception {
+        mvc.perform(get("/complementos/")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Como instalar")))
+                .andExpect(content().string(containsString("instalação por esta página ainda não está disponível")));
+        when(installations.authorizationUrl()).thenReturn(java.util.Optional.of("https://www.nuvemshop.com.br/apps/123/authorize"));
+        mvc.perform(get("/complementos/")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("https://www.nuvemshop.com.br/apps/123/authorize")))
+                .andExpect(content().string(containsString("href=\"/complementos/privacidade/\"")));
+        mvc.perform(get("/complementos/privacidade/")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Política de Privacidade")))
+                .andExpect(content().string(containsString("Direitos e contato")));
+    }
+
+    @Test void appSwitcherOnlyOpensComplementsForStoresWithAccess() throws Exception {
+        optIntoPreview();
+        when(features.allows(storeId, FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS)).thenReturn(false);
+        mvc.perform(get("/admin").session(session)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("href=\"/admin/apps\""))))
+                .andExpect(content().string(not(containsString("apps-switcher-trigger"))));
+        mvc.perform(get("/admin/apps").session(session)).andExpect(status().isForbidden());
+        when(features.allows(storeId, FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS)).thenReturn(true);
+        mvc.perform(get("/admin").session(session)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"/admin/apps/complements\"")));
+        String html = mvc.perform(get(HOME).session(session)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).containsOnlyOnce("class=\"apps-sidebar\"")
+                .contains("/support/?app=complements", "/admin/suggestions?app=complements", "/styles/complements.css?v=");
+    }
+
+    @Test void standaloneEntryUsesItsOwnSessionAndDoesNotExposeOtherApplications() throws Exception {
+        var identity = stores.findByStoreId(storeId).orElseThrow();
+        when(installations.install("code")).thenReturn(storeId);
+        when(installations.store(storeId)).thenReturn(java.util.Optional.of(identity));
+
+        String settings = HOME + "/settings";
+        mvc.perform(get(settings).session(session)).andExpect(status().isNotFound());
+
+        var callback = mvc.perform(get("/complements/oauth/callback").param("code", "code").session(session))
+                .andExpect(redirectedUrl(HOME)).andReturn();
+        var standalone = (MockHttpSession) callback.getRequest().getSession(false);
+        assertThat(standalone.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY)).isNull();
+
+        String html = mvc.perform(get(HOME).session(standalone)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("href=\"/admin/apps/complements/new\"")
+                .doesNotContain("apps-switcher-trigger", "href=\"/admin/apps\"", "href=\"/admin/products\"");
+        assertThat(html).contains("href=\"" + settings + "\"");
+        mvc.perform(get(settings).session(standalone)).andExpect(status().isOk())
+                .andExpect(model().attribute("canReadCatalog", true))
+                .andExpect(model().attribute("canCreateProducts", false))
+                .andExpect(content().string(not(containsString("apps-switcher-trigger"))));
+        mvc.perform(get("/admin/apps").session(standalone)).andExpect(redirectedUrl(HOME));
+        mvc.perform(get("/admin/products").session(standalone)).andExpect(redirectedUrl(HOME));
+
+        when(installations.store(storeId)).thenReturn(java.util.Optional.empty());
+        mvc.perform(get(HOME).session(standalone)).andExpect(status().isForbidden());
+    }
+
+    @Test void standaloneSupportUsesTheSessionAppAndKeepsEachAppsTicketsSeparate() throws Exception {
+        var standalone = new MockHttpSession();
+        standalone.setAttribute(ComplementInstallations.SESSION_KEY, storeId);
+        when(installations.store(storeId)).thenReturn(stores.findByStoreId(storeId));
+
+        mvc.perform(get("/support/").session(standalone))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Ajuda e suporte")))
+                .andExpect(content().string(not(containsString("apps-switcher-trigger"))));
+        mvc.perform(post("/support/tickets").param("subject", "Oferta faltando")
+                        .param("message", "Preciso de ajuda").param("app", "custom-fields").session(standalone))
+                .andExpect(status().is3xxRedirection());
+        var ticket = tickets.findByStoreIdOrderByLastMessageAtDesc(storeId).getFirst();
+        assertThat(ticket.getApp()).isEqualTo(SupportApp.COMPLEMENTS);
+        verify(discord).sendNewTicket(any(), argThat(sent ->
+                sent.getApp() == SupportApp.COMPLEMENTS));
+        mvc.perform(get("/support/tickets/" + ticket.getId()).session(standalone))
+                .andExpect(status().isOk());
+        mvc.perform(get("/support/tickets/" + ticket.getId()).session(session))
+                .andExpect(redirectedUrl("/support/"));
+        mvc.perform(get("/support/").session(session))
+                .andExpect(content().string(not(containsString("Oferta faltando"))));
+    }
+
+    @Test void classicAppsMenuRequiresBothGrantsAndDirectAccessRequiresComplements() throws Exception {
+        when(features.allows(storeId, FeatureAccessProperties.Feature.APPS_MENU)).thenReturn(false);
+        mvc.perform(get("/admin").session(session)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("href=\"/admin/apps\""))));
+        mvc.perform(get("/admin/apps").session(session)).andExpect(status().isOk());
+        when(features.allows(storeId, FeatureAccessProperties.Feature.APPS_MENU)).thenReturn(true);
+        when(features.allows(storeId, FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS)).thenReturn(false);
+        mvc.perform(get("/admin").session(session)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("href=\"/admin/apps\""))));
+        mvc.perform(get("/admin/apps").session(session)).andExpect(status().isForbidden());
+        when(features.allows(storeId, FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS)).thenReturn(true);
+        mvc.perform(get("/admin").session(session)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"/admin/apps\"")));
+        mvc.perform(get("/admin/apps").session(session)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("/styles/complements-classic.css?v=")))
+                .andExpect(content().string(not(containsString("merchant-sidebar"))));
+    }
+
+    @Test void groupsMultipleComplementsUnderOneProduct() throws Exception {
+        optIntoPreview();
+        when(catalog.getCatalogProduct(any(), eq(30L))).thenReturn(product(30, 31, "Caneta"));
+        mvc.perform(link("21", csrf)).andExpect(redirectedUrl(HOME));
+        mvc.perform(post(HOME + "/link").session(session)
+                        .param("parentId", "10").param("productId", "30").param("variantId", "31")
+                        .param("label", "Adicionar caneta").param("csrf", csrf))
+                .andExpect(redirectedUrl(HOME));
+        String html = mvc.perform(get(HOME).session(session)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).containsOnlyOnce("Produto principal: Agenda")
+                .contains("Adicionar passante", "Adicionar caneta", "new?parentId=10");
+    }
+
+    private void optIntoPreview() throws Exception {
+        when(features.allows(storeId, FeatureAccessProperties.Feature.MERCHANT_INTERFACE_PREVIEW)).thenReturn(true);
+        mvc.perform(get(HOME).session(session)).andExpect(status().isOk());
+        mvc.perform(post("/admin/interface").session(session).param("choice", "preview")
+                        .param("csrf", (String) session.getAttribute("merchantUiCsrf")))
+                .andExpect(redirectedUrl("/admin"));
     }
 
     @Test void linksAndManagesAnOfferOnlyWithinItsStore() throws Exception {
@@ -109,6 +238,23 @@ class ComplementAdminTest {
         mvc.perform(post(HOME + "/" + offer.id() + "/remove").session(session).param("csrf", csrf))
                 .andExpect(redirectedUrl(HOME));
         assertThat(offers.list(storeId)).isEmpty();
+    }
+
+    @Test void standaloneStorefrontUsesTheOwnInstallationAndYieldsToTheEnabledIntegration() throws Exception {
+        var store = stores.findByStoreId(storeId).orElseThrow();
+        offers.link(store, 10, 20, 21, "Passante", null, "pt");
+        var offer = offers.list(storeId).getFirst();
+        offers.update(storeId, UUID.fromString(offer.id()), offer.label(), null, true,
+                new ComplementOffers.Appearance(true, null, null, null, true, true));
+        when(installations.store(storeId)).thenReturn(java.util.Optional.of(store));
+
+        String standalone = "/public/complementos/stores/" + storeId + "/products/10";
+        mvc.perform(get(standalone)).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        store.setUninstalledAt(java.time.Instant.now());
+        stores.saveAndFlush(store);
+        mvc.perform(get(standalone)).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].variantId").value(21));
+        mvc.perform(get("/public/complementos/stores/" + (storeId + 1_000_000) + "/products/10"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
     }
 
     @Test void storefrontPublishesOnlyEligibleEnabledOffers() throws Exception {
