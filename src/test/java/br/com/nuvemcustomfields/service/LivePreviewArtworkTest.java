@@ -80,11 +80,42 @@ class LivePreviewArtworkTest {
     }
 
     @Test
+    void decodesJpegAndPngAndClipsTheTransformedPhotoToItsArea() throws IOException {
+        var source = new BufferedImage(640, 320, BufferedImage.TYPE_INT_RGB);
+        var brush = source.createGraphics();
+        brush.setColor(Color.RED);
+        brush.fillRect(0, 0, 640, 320);
+        brush.dispose();
+        for (String format : List.of("JPEG", "PNG")) {
+            var output = new ByteArrayOutputStream();
+            ImageIO.write(source, format, output);
+            var image = LivePreviewRaster.decodeBuyerImage(output.toByteArray());
+            assertThat(image.getWidth()).isEqualTo(512);
+            assertThat(image.getHeight()).isEqualTo(256);
+            var area = new Area(5L, 25, 25, 50, 50, null, null, null, null, null, null,
+                    new br.com.nuvemcustomfields.entity.LivePreviewComposition.PhotoPermissions(true, true, true, true));
+            var face = new Face("Frente", 1L, FRONT, List.of(area));
+            var pose = new br.com.nuvemcustomfields.entity.LivePreviewComposition.PhotoPose(0, 0, 180, true, 25);
+            var raster = LivePreviewRaster.render(base(120, 80), face, List.of(),
+                    Map.of(0, new LivePreviewRaster.PlacedPhoto(image, pose)));
+            var overlay = ImageIO.read(new ByteArrayInputStream(raster.overlay()));
+            assertThat(overlay.getRGB(0, 0)).isZero();
+            assertThat(overlay.getRGB(29, 40)).isZero();
+            assertThat(overlay.getRGB(90, 40)).isZero();
+            assertThat(overlay.getRGB(60, 19)).isZero();
+            assertThat(overlay.getRGB(60, 60)).isZero();
+            assertThat((overlay.getRGB(60, 40) >> 16) & 255).isGreaterThan(240);
+        }
+        assertThatThrownBy(() -> LivePreviewRaster.decodeBuyerImage(new byte[] {1, 2, 3}))
+                .isInstanceOf(IOException.class);
+    }
+
+    @Test
     void capturesEachPurchaseSeparatelyAndPreservesAvailableFacesWhenOneImageFails() throws IOException {
         var jdbc = mock(JdbcTemplate.class);
         var json = new ObjectMapper();
         var pending = new ArrayDeque<Runnable>();
-        var artwork = spy(new LivePreviewArtwork(jdbc, json, pending::add));
+        var artwork = spy(new LivePreviewArtwork(jdbc, json, pending::add, mock(LivePreviewImages.class)));
         var faces = List.of(new Face("Frente", 1L, FRONT, List.of(area(0))), new Face("Verso", 2L, BACK, List.of(area(25))));
         doReturn(base(240, 160)).when(artwork).fetch(eq(FRONT), anyLong());
         doThrow(new IOException("Unavailable")).when(artwork).fetch(eq(BACK), anyLong());
@@ -121,7 +152,7 @@ class LivePreviewArtworkTest {
     @Test
     void scopesDownloadsToTheExactLiveItemAndDoesNotSubstituteAnAbsentLayer() {
         var jdbc = mock(JdbcTemplate.class);
-        var artwork = new LivePreviewArtwork(jdbc, new ObjectMapper(), Runnable::run);
+        var artwork = new LivePreviewArtwork(jdbc, new ObjectMapper(), Runnable::run, mock(LivePreviewImages.class));
         var key = new ProductionItemService.Key(40L, 4_000_000_001L);
         when(jdbc.query(contains("p.store_id=? and p.order_id=? and p.item_id=?"),
                 org.mockito.ArgumentMatchers.<RowMapper<byte[]>>any(), eq(10L), eq(40L), eq(4_000_000_001L), eq(2)))
@@ -138,8 +169,8 @@ class LivePreviewArtworkTest {
         var pending = new ArrayDeque<Runnable>();
         var jdbc = mock(JdbcTemplate.class);
         var purchases = mock(LivePreviewPurchases.class);
-        var artwork = new LivePreviewArtwork(jdbc, new ObjectMapper(), pending::add);
-        var controller = new LivePreviewPurchasesController(purchases, artwork);
+        var artwork = new LivePreviewArtwork(jdbc, new ObjectMapper(), pending::add, mock(LivePreviewImages.class));
+        var controller = new LivePreviewPurchasesController(purchases, artwork, mock(LivePreviewImages.class));
         var confirmation = new Confirmation(20, 30, "revision", Map.of());
         String reference = "NCF-FILE:" + FIRST;
         when(purchases.confirm(10, confirmation, null)).thenReturn(reference);
@@ -163,7 +194,7 @@ class LivePreviewArtworkTest {
         var executor = mock(java.util.concurrent.Executor.class);
         doThrow(new RejectedExecutionException()).when(executor).execute(any());
         var controller = new LivePreviewPurchasesController(purchases,
-                new LivePreviewArtwork(jdbc, new ObjectMapper(), executor));
+                new LivePreviewArtwork(jdbc, new ObjectMapper(), executor, mock(LivePreviewImages.class)), mock(LivePreviewImages.class));
         var confirmation = new Confirmation(20, 30, "revision", Map.of());
         String reference = "NCF-FILE:" + FIRST;
         when(purchases.confirm(10, confirmation, null)).thenReturn(reference);

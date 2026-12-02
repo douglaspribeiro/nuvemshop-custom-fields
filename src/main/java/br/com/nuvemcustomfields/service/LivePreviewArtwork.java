@@ -5,11 +5,13 @@ import br.com.nuvemcustomfields.service.LivePreviewPurchases.Snapshot;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.awt.AWTError;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.SocketTimeoutException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -35,11 +37,14 @@ public class LivePreviewArtwork {
     private final ObjectMapper json;
     private final Executor executor;
 
+    private final LivePreviewImages images;
+
     public LivePreviewArtwork(JdbcTemplate jdbc, ObjectMapper json,
-                              @Qualifier("deploymentBackgroundExecutor") Executor executor) {
+                              @Qualifier("deploymentBackgroundExecutor") Executor executor, LivePreviewImages images) {
         this.jdbc = jdbc;
         this.json = json;
         this.executor = executor;
+        this.images = images;
     }
 
     /** Called after confirmation commits. The cart response does not wait for artwork. */
@@ -70,10 +75,22 @@ public class LivePreviewArtwork {
         if (snapshots.isEmpty()) return;
         var snapshot = json.readValue(snapshots.getFirst(), Snapshot.class);
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        var loaded = new HashMap<String, BufferedImage>();
         for (int index = 0; index < snapshot.faces().size() && System.nanoTime() < deadline; index++) {
             var face = snapshot.faces().get(index);
             try {
-                var raster = LivePreviewRaster.render(fetch(face.imageUrl(), deadline), face, snapshot.texts());
+                var photos = new HashMap<Integer, LivePreviewRaster.PlacedPhoto>();
+                for (var photo : snapshot.photos()) {
+                    if (photo.face() != index) continue;
+                    remainingMillis(deadline);
+                    var image = loaded.get(photo.id());
+                    if (image == null) {
+                        image = images.confirmed(storeId, photo.fieldId(), photo.id());
+                        loaded.put(photo.id(), image);
+                    }
+                    photos.put(photo.area(), new LivePreviewRaster.PlacedPhoto(image, photo.pose()));
+                }
+                var raster = LivePreviewRaster.render(fetch(face.imageUrl(), deadline), face, snapshot.texts(), photos);
                 jdbc.update("""
                         insert into live_preview_artwork (purchase_id,face_index,width,height,presentation,overlay)
                         select id,?,?,?,?,? from live_preview_purchases where store_id=? and id=?
