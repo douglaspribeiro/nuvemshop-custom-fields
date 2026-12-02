@@ -44,9 +44,10 @@ class LivePreviewPurchasesTest {
     private final StoreRepository stores = mock(StoreRepository.class);
     private final LivePreviewService previews = mock(LivePreviewService.class);
     private final PlanLimitService limits = mock(PlanLimitService.class);
-    private final LivePreviewPurchases purchases = new LivePreviewPurchases(jdbc, json, stores, previews, limits);
-    private final ProductionMediaService media = new ProductionMediaService(jdbc, mock(OptionImageStorage.class),
-            mock(NuvemshopProperties.class));
+    private final OptionImageStorage optionStorage = mock(OptionImageStorage.class);
+    private final NuvemshopProperties properties = mock(NuvemshopProperties.class);
+    private final ProductionMediaService media = new ProductionMediaService(jdbc, optionStorage, properties);
+    private final LivePreviewPurchases purchases = new LivePreviewPurchases(jdbc, json, stores, previews, limits, media);
     private final Store store = mock(Store.class);
     private final PersonalizationRule rule = mock(PersonalizationRule.class);
     private final LivePreview preview = new LivePreview(7L, "https://cdn.example.test/front.jpg", 8L, 10, 20, 40, 30);
@@ -105,6 +106,70 @@ class LivePreviewPurchasesTest {
         assertThat(json.readTree(snapshots.get(fallback)).at("/faces/0/imageUrl").asText()).isEqualTo(preview.imageUrl());
         assertThat(json.readTree(snapshots.get(selected)).at("/faces/0/imageUrl").asText())
                 .isEqualTo("https://cdn.example.test/blue.jpg");
+    }
+
+    @Test
+    void bindsConfiguredOptionAndPermissionsToTheOrderEvenAfterTheOptionChanges() throws Exception {
+        var field = field(19L, "Capa", FieldType.IMAGE_SELECT);
+        field.setRule(rule);
+        var original = new br.com.nuvemcustomfields.dto.ImageOption(ORIGINAL, "Floral");
+        var replacement = new br.com.nuvemcustomfields.dto.ImageOption("12345678-1234-1234-1234-123456789abd", "Floral");
+        field.setImageOptionsJson(ImageOptions.serialize(List.of(original)));
+        var fields = List.of(field);
+        when(rule.getFields()).thenReturn(fields);
+        when(limits.storefrontFields(store, fields)).thenReturn(fields);
+        when(limits.imageOptionLimit(PlanType.PREMIUM_ULTRA)).thenReturn(25);
+        when(rule.getStoreId()).thenReturn(STORE);
+        when(rule.getProductId()).thenReturn(PRODUCT);
+        when(optionStorage.enabled()).thenReturn(true);
+        when(properties.clientSecret()).thenReturn("synthetic-option-test-secret");
+        when(jdbc.queryForList(contains("join personalization_image_references"), eq(String.class), eq(STORE),
+                eq(ORIGINAL), eq(19L), eq(PRODUCT))).thenReturn(List.of(ORIGINAL));
+        var area = new LivePreviewComposition.Area(19L, 10, 20, 70, 40, null, null, null, null, null, null,
+                new LivePreviewComposition.PhotoPermissions(false, true, false, false, true));
+        var face = new LivePreviewComposition.Face("Options", preview.imageId(), preview.imageUrl(), List.of(area));
+        when(rule.getLivePreviewFacesJson()).thenReturn(new LivePreviewComposition(List.of(face)).toJson());
+        var contract = FieldResponse.from(field, 25, PlanType.PREMIUM_ULTRA,
+                (option, response) -> media.describe(field, option, response));
+        String optionToken = contract.imageOptions().getFirst().productionVariantRefs().get(VARIANT);
+        String revision = LivePreviewPurchases.revision(List.of(face), List.of(contract));
+        var pose = new LivePreviewComposition.PhotoPose(0, 0, 140, false, 0);
+        var adjustments = List.of(new LivePreviewPurchases.Adjustment(0, 0, pose));
+
+        var tampered = new LivePreviewPurchases.Confirmation(PRODUCT, VARIANT, revision,
+                Map.of("Capa", "Floral", "_ncf_image_19", optionToken + "x"), adjustments);
+        assertThatThrownBy(() -> purchases.confirm(STORE, tampered, null)).isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("400");
+        assertThat(media.retainPreviewOption(STORE + 1, PRODUCT, VARIANT, 19L, "Floral", "Capa", ORIGINAL, optionToken)).isFalse();
+        var unapproved = new LivePreviewPurchases.Confirmation(PRODUCT, VARIANT, revision,
+                Map.of("Capa", "Floral", "_ncf_image_19", optionToken),
+                List.of(new LivePreviewPurchases.Adjustment(0, 0, new LivePreviewComposition.PhotoPose(10, 0, 100, false, 0))));
+        assertThatThrownBy(() -> purchases.confirm(STORE, unapproved, null)).isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("400");
+        var valid = new LivePreviewPurchases.Confirmation(PRODUCT, VARIANT, revision,
+                Map.of("Capa", "Floral", "_ncf_image_19", optionToken), adjustments);
+        String reference = purchases.confirm(STORE, valid, null);
+        String id = LivePreviewPurchases.artifact(reference);
+
+        field.setImageOptionsJson(ImageOptions.serialize(List.of(replacement)));
+        assertThat(LivePreviewPurchases.revision(List.of(face), List.of(FieldResponse.from(field)))).isNotEqualTo(revision);
+        assertThatThrownBy(() -> purchases.confirm(STORE, valid, null)).isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409");
+        var mismatched = line(FIRST, "", reference, null);
+        mismatched.withArray("properties").addObject().put("name", "Capa").put("value", "Floral");
+        mismatched.withArray("properties").addObject().put("name", "_ncf_image_19").put("value", "wrong");
+        purchases.reconcile(STORE, ORDER, order(mismatched), Instant.now());
+        assertThat(boundItems).isEmpty();
+        var matched = line(FIRST, "", reference, null);
+        matched.withArray("properties").addObject().put("name", "Capa").put("value", "Floral");
+        matched.withArray("properties").addObject().put("name", "_ncf_image_19").put("value", optionToken);
+        purchases.reconcile(STORE, ORDER, order(matched), Instant.now());
+        assertThat(boundItems).containsEntry(id, FIRST);
+        var snapshot = json.readTree(snapshots.get(id));
+        assertThat(snapshot.at("/photos/0/id").asText()).isEqualTo(ORIGINAL);
+        assertThat(snapshot.at("/photos/0/optionImage").asBoolean()).isTrue();
+        assertThat(snapshot.at("/photos/0/pose")).isEqualTo(json.valueToTree(pose));
+        assertThat(snapshot.at("/options/0/label").asText()).isEqualTo("Floral");
     }
 
     @Test
@@ -285,7 +350,7 @@ class LivePreviewPurchasesTest {
         return order;
     }
 
-    private JsonNode line(long id, String text, String reference, String original) {
+    private com.fasterxml.jackson.databind.node.ObjectNode line(long id, String text, String reference, String original) {
         var line = json.createObjectNode().put("id", id).put("product_id", PRODUCT).put("variant_id", VARIANT);
         var props = line.putArray("properties");
         props.addObject().put("name", "Nome").put("value", text);

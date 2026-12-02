@@ -55,18 +55,22 @@ public class LivePreviewPurchases {
     }
 
     public record Adjustment(int face, int area, PhotoPose pose) {}
-    record Photo(int face, int area, long fieldId, String id, PhotoPose pose) {}
+    record Photo(int face, int area, long fieldId, String id, PhotoPose pose,
+                 @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean optionImage) {}
+    record OptionAnswer(long fieldId, String property, String label, String reference) {}
     private record Position(int face, int area) {}
     record Text(long fieldId, String property, String value) {}
     record Original(long fieldId, String id) {}
     record Snapshot(int version, List<Face> faces, List<Text> texts, List<Original> originals,
-                    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Photo> photos) {
+                    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Photo> photos,
+                    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<OptionAnswer> options) {
         Snapshot(int version, List<Face> faces, List<Text> texts, List<Original> originals) {
-            this(version, faces, texts, originals, List.of());
+            this(version, faces, texts, originals, List.of(), List.of());
         }
 
         Snapshot {
             if (photos == null) photos = List.of();
+            if (options == null) options = List.of();
         }
     }
     private record OrderedLine(long itemId, long productId, long variantId, String artifact, Map<String, String> properties) {}
@@ -76,14 +80,16 @@ public class LivePreviewPurchases {
     private final StoreRepository stores;
     private final LivePreviewService previews;
     private final PlanLimitService limits;
+    private final ProductionMediaService media;
 
     public LivePreviewPurchases(JdbcTemplate jdbc, ObjectMapper json, StoreRepository stores,
-                                LivePreviewService previews, PlanLimitService limits) {
+                                LivePreviewService previews, PlanLimitService limits, ProductionMediaService media) {
         this.jdbc = jdbc;
         this.json = json;
         this.stores = stores;
         this.previews = previews;
         this.limits = limits;
+        this.media = media;
     }
 
     public static List<Face> visibleFaces(PersonalizationRule rule, Set<Long> textFields) {
@@ -91,9 +97,13 @@ public class LivePreviewPurchases {
     }
 
     public static List<Face> visibleFaces(PersonalizationRule rule, Set<Long> textFields, Set<Long> photoFields) {
+        return visibleFaces(rule, textFields, photoFields, Set.of());
+    }
+
+    public static List<Face> visibleFaces(PersonalizationRule rule, Set<Long> textFields, Set<Long> photoFields, Set<Long> optionFields) {
         if (rule.getLivePreviewFacesJson() != null) {
             try {
-                return LivePreviewComposition.fromJson(rule.getLivePreviewFacesJson()).visible(textFields, photoFields,
+                return LivePreviewComposition.fromJson(rule.getLivePreviewFacesJson()).visible(textFields, photoFields, optionFields,
                         rule.isVariantRestricted() ? Set.copyOf(rule.getVariantIds()) : null);
             } catch (IllegalArgumentException invalid) {
                 return List.of();
@@ -110,6 +120,12 @@ public class LivePreviewPurchases {
                 .map(FieldResponse::id).collect(Collectors.toSet());
     }
 
+    public static Set<Long> optionFieldIds(List<FieldResponse> fields) {
+        return fields.stream().filter(field -> field.id() != null && field.fieldType() == FieldType.IMAGE_SELECT
+                        && !field.imageOptions().isEmpty())
+                .map(FieldResponse::id).collect(Collectors.toSet());
+    }
+
     public static String revision(List<Face> faces, List<FieldResponse> fields) {
         var areaFields = faces.stream().flatMap(face -> face.areas().stream()).map(LivePreviewComposition.Area::fieldId)
                 .collect(Collectors.toSet());
@@ -122,7 +138,15 @@ public class LivePreviewPurchases {
                     var entry = new ArrayList<>(List.of(field.id().toString(), field.propertyName(),
                             Boolean.toString(field.required()), String.valueOf(field.maxLength()),
                             String.valueOf(field.validationPattern())));
-                    if (photoFields.contains(field.id())) entry.add(String.join(",", field.options()));
+                    if (photoFields.contains(field.id())) {
+                        entry.add(String.join(",", field.options()));
+                        if (field.fieldType() == FieldType.IMAGE_SELECT) {
+                            for (var option : field.imageOptions()) {
+                                entry.add(option.label());
+                                entry.add(option.imageUrl());
+                            }
+                        }
+                    }
                     return entry;
                 })
                 .toList();
@@ -148,10 +172,12 @@ public class LivePreviewPurchases {
             throw invalid();
         }
         var fields = limits.storefrontFields(store, rule.getFields());
+        int imageLimit = limits.imageOptionLimit(store.getEffectivePlan());
         var contract = fields.stream().filter(field -> field.getFieldType() == FieldType.TEXT
-                || field.getFieldType() == FieldType.FILE_UPLOAD).map(FieldResponse::from).toList();
+                || field.getFieldType() == FieldType.FILE_UPLOAD || field.getFieldType() == FieldType.IMAGE_SELECT)
+                .map(field -> FieldResponse.from(field, imageLimit, store.getEffectivePlan())).toList();
         var faces = visibleFaces(rule, fields.stream().filter(field -> field.getFieldType() == FieldType.TEXT)
-                .map(PersonalizationField::getId).collect(Collectors.toSet()), photoFieldIds(contract));
+                .map(PersonalizationField::getId).collect(Collectors.toSet()), photoFieldIds(contract), optionFieldIds(contract));
         if (faces.isEmpty() || !revision(faces, contract).equals(request.revision())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "live.preview.confirmation.changed");
         }
@@ -169,8 +195,10 @@ public class LivePreviewPurchases {
         var texts = textValues(fields, areaFields, request.properties());
         var originals = originals(storeId, request, fields, uploadSession, now);
         var selectedFaces = faces.stream().map(face -> face.forVariant(request.variantId())).toList();
-        var photos = photos(storeId, request, selectedFaces, originals, fields);
-        var snapshot = new Snapshot(1, selectedFaces, texts, originals, photos);
+        var options = new ArrayList<OptionAnswer>();
+        var optionSources = optionSources(storeId, rule, request, selectedFaces, fields, imageLimit, options);
+        var photos = photos(storeId, request, selectedFaces, originals, fields, optionSources);
+        var snapshot = new Snapshot(1, selectedFaces, texts, originals, photos, List.copyOf(options));
         String id = UUID.randomUUID().toString();
         jdbc.update("""
                 insert into live_preview_purchases (id,store_id,product_id,variant_id,snapshot,created_at,expires_at)
@@ -180,8 +208,36 @@ public class LivePreviewPurchases {
         return "NCF-FILE:" + id;
     }
 
+    private Map<Long, String> optionSources(long storeId, PersonalizationRule rule, Confirmation request, List<Face> faces,
+                                             List<PersonalizationField> fields, int imageLimit, List<OptionAnswer> answers) {
+        var linked = faces.stream().flatMap(face -> face.areas().stream())
+                .filter(area -> area.photo() != null && area.photo().optionImage())
+                .map(LivePreviewComposition.Area::fieldId).collect(Collectors.toSet());
+        var sources = new HashMap<Long, String>();
+        for (var field : fields) {
+            if (!linked.contains(field.getId())) continue;
+            String property = OrderPersonalization.propertyName(field.getLabel());
+            String label = request.properties().getOrDefault(property, "");
+            String reference = request.properties().get("_ncf_image_" + field.getId());
+            if (label.isEmpty()) {
+                if (field.isRequired() || reference != null) throw invalid();
+                answers.add(new OptionAnswer(field.getId(), property, "", null));
+                continue;
+            }
+            var option = field.imageOptions().stream().limit(imageLimit).filter(image -> image.label().equals(label))
+                    .findFirst().orElseThrow(LivePreviewPurchases::invalid);
+            long variant = rule.isVariantRestricted() ? request.variantId() : 0;
+            if (!media.retainPreviewOption(storeId, request.productId(), variant, field.getId(), label, property, option.id(), reference)) {
+                throw invalid();
+            }
+            sources.put(field.getId(), option.id());
+            answers.add(new OptionAnswer(field.getId(), property, label, reference));
+        }
+        return sources;
+    }
+
     private List<Photo> photos(long storeId, Confirmation request, List<Face> faces, List<Original> originals,
-                               List<PersonalizationField> fields) {
+                               List<PersonalizationField> fields, Map<Long, String> optionSources) {
         var poses = new HashMap<Position, PhotoPose>();
         if (request.adjustments() != null) {
             if (request.adjustments().size() > LivePreviewComposition.MAX_FACES * LivePreviewComposition.MAX_AREAS) throw invalid();
@@ -192,7 +248,7 @@ public class LivePreviewPurchases {
                 }
             }
         }
-        var photoFields = faces.stream().flatMap(face -> face.areas().stream()).filter(area -> area.photo() != null)
+        var photoFields = faces.stream().flatMap(face -> face.areas().stream()).filter(area -> area.photo() != null && !area.photo().optionImage())
                 .map(LivePreviewComposition.Area::fieldId).collect(Collectors.toSet());
         var allowedFormats = fields.stream().filter(field -> photoFields.contains(field.getId()))
                 .collect(Collectors.toMap(PersonalizationField::getId, field -> BuyerUploadService.formats(field.getOptionsText())));
@@ -212,12 +268,14 @@ public class LivePreviewPurchases {
             var areas = faces.get(faceIndex).areas();
             for (int areaIndex = 0; areaIndex < areas.size(); areaIndex++) {
                 var area = areas.get(areaIndex);
-                var source = sources.get(area.fieldId());
-                if (area.photo() == null || source == null) continue;
+                if (area.photo() == null) continue;
+                boolean optionImage = area.photo().optionImage();
+                var source = (optionImage ? optionSources : sources).get(area.fieldId());
+                if (source == null) continue;
                 var pose = poses.remove(new Position(faceIndex, areaIndex));
                 if (pose == null) pose = PhotoPose.DEFAULT;
                 if (!pose.allowed(area.photo())) throw invalid();
-                photos.add(new Photo(faceIndex, areaIndex, area.fieldId(), source, pose));
+                photos.add(new Photo(faceIndex, areaIndex, area.fieldId(), source, pose, optionImage));
             }
         }
         if (!poses.isEmpty()) throw invalid();
@@ -358,15 +416,19 @@ public class LivePreviewPurchases {
                 and created_at<=? and expires_at>=?
                 """, String.class, storeId, line.artifact(), line.productId(), line.variantId(),
                 Timestamp.from(createdAt.plusSeconds(300)), Timestamp.from(createdAt));
-        if (candidate.isEmpty() || !matches(decode(candidate.getFirst()), line.properties())) return;
+        if (candidate.isEmpty()) return;
+        var snapshot = decode(candidate.getFirst());
+        if (!matches(snapshot, line.properties())) return;
         var existing = jdbc.queryForList("""
                 select id from live_preview_purchases where store_id=? and order_id=? and item_id=?
                 """, String.class, storeId, orderId, line.itemId());
         if (!existing.isEmpty()) return;
-        jdbc.update("""
+        int bound = jdbc.update("""
                 update live_preview_purchases set order_id=?,item_id=?,expires_at=?
                 where store_id=? and id=? and order_id is null
                 """, orderId, line.itemId(), Timestamp.from(expiry), storeId, line.artifact());
+        if (bound == 1) snapshot.photos().stream().filter(Photo::optionImage).map(Photo::id).distinct()
+                .forEach(image -> media.retainPreviewOptionUntil(storeId, image, expiry));
     }
 
     private static void countReference(Map<String, Integer> counts, JsonNode property) {
@@ -376,6 +438,8 @@ public class LivePreviewPurchases {
 
     private static boolean matches(Snapshot snapshot, Map<String, String> properties) {
         if (snapshot.texts().stream().anyMatch(text -> !text.value().equals(properties.getOrDefault(text.property(), "")))) return false;
+        if (snapshot.options().stream().anyMatch(option -> !option.label().equals(properties.getOrDefault(option.property(), ""))
+                || !java.util.Objects.equals(option.reference(), properties.get("_ncf_image_" + option.fieldId())))) return false;
         var originals = snapshot.originals().stream().collect(Collectors.groupingBy(Original::fieldId,
                 Collectors.mapping(original -> "NCF-FILE:" + original.id(), Collectors.joining("\n"))));
         var expected = new HashMap<String, String>();

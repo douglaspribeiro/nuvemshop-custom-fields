@@ -111,6 +111,41 @@ class LivePreviewArtworkTest {
     }
 
     @Test
+    void paintsTheOptionFromTheSnapshotsRetainedAssetWithinItsArea() throws IOException {
+        var jdbc = mock(JdbcTemplate.class);
+        var json = new ObjectMapper();
+        var images = mock(LivePreviewImages.class);
+        var artwork = spy(new LivePreviewArtwork(jdbc, json, Runnable::run, images));
+        var permissions = new br.com.nuvemcustomfields.entity.LivePreviewComposition.PhotoPermissions(false, true, false, false, true);
+        var pose = new br.com.nuvemcustomfields.entity.LivePreviewComposition.PhotoPose(0, 0, 130, false, 0);
+        var area = new Area(19L, 25, 25, 50, 50, null, null, null, null, null, null, permissions);
+        var face = new Face("Frente", 1L, FRONT, List.of(area));
+        var snapshot = new Snapshot(1, List.of(face), List.of(), List.of(),
+                List.of(new LivePreviewPurchases.Photo(0, 0, 19, SECOND, pose, true)), List.of());
+        when(jdbc.queryForList(contains("where store_id=? and id=?"), eq(String.class), eq(10L), eq(FIRST)))
+                .thenReturn(List.of(json.writeValueAsString(snapshot)));
+        doReturn(base(240, 160)).when(artwork).fetch(eq(FRONT), anyLong());
+        var option = new BufferedImage(24, 16, BufferedImage.TYPE_INT_RGB);
+        var brush = option.createGraphics();
+        brush.setColor(Color.BLUE);
+        brush.fillRect(0, 0, 24, 16);
+        brush.dispose();
+        when(images.confirmedOption(10L, SECOND)).thenReturn(option);
+        var overlay = org.mockito.ArgumentCaptor.forClass(byte[].class);
+
+        artwork.scheduleCapture(10L, "NCF-FILE:" + FIRST);
+
+        verify(images).confirmedOption(10L, SECOND);
+        verifyNoMoreInteractions(images);
+        verify(jdbc).update(contains("insert into live_preview_artwork"), eq(1), eq(240), eq(160),
+                any(byte[].class), overlay.capture(), eq(10L), eq(FIRST));
+        var image = ImageIO.read(new ByteArrayInputStream(overlay.getValue()));
+        assertThat(image.getRGB(120, 80)).isEqualTo(Color.BLUE.getRGB());
+        assertThat(image.getRGB(59, 80)).isZero();
+        assertThat(image.getRGB(180, 80)).isZero();
+    }
+
+    @Test
     void capturesEachPurchaseSeparatelyAndPreservesAvailableFacesWhenOneImageFails() throws IOException {
         var jdbc = mock(JdbcTemplate.class);
         var json = new ObjectMapper();

@@ -170,7 +170,7 @@ it.each([0, 1])("counts the reopened non-breaking space with %i byte(s) missing 
 
 it("reopens photo permissions and sends them only for an image upload area", () => {
     const html = editorHtml.replace('<option value="31">Nome</option>',
-        '<option value="31">Nome</option><option value="32" data-preview-photo>Arte</option>')
+        '<option value="31">Nome</option><option value="32" data-preview-photo>Arte</option><option value="33" data-preview-photo="option">Capa</option>')
         .replace('<select name="font">', '<div data-preview-text-settings><select name="font">')
         .replace('<button type="button" data-remove-area>', `</div>
             <fieldset data-preview-photo-settings hidden disabled>
@@ -192,6 +192,9 @@ it("reopens photo permissions and sends them only for an image upload area", () 
         expect(permissions.hidden).toBe(false);
         expect(text.hidden).toBe(true);
         expect(submit()).toMatchObject({fieldId: 32, photo});
+        field.value = "33";
+        field.dispatchEvent(new dom.window.Event("change"));
+        expect(submit()).toMatchObject({fieldId: 33, photo: {...photo, optionImage: true}});
         field.value = "31";
         field.dispatchEvent(new dom.window.Event("change"));
         expect(permissions.disabled).toBe(true);

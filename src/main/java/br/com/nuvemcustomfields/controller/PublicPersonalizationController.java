@@ -167,7 +167,8 @@ public class PublicPersonalizationController {
         var fieldIds = response.fields().stream().filter(field -> field.id() != null && field.fieldType() == FieldType.TEXT)
                 .map(FieldResponse::id).collect(Collectors.toSet());
         var photoIds = confirmable ? LivePreviewPurchases.photoFieldIds(response.fields()) : java.util.Set.<Long>of();
-        var faces = LivePreviewPurchases.visibleFaces(rule, fieldIds, photoIds);
+        var optionIds = confirmable ? LivePreviewPurchases.optionFieldIds(response.fields()) : java.util.Set.<Long>of();
+        var faces = LivePreviewPurchases.visibleFaces(rule, fieldIds, photoIds, optionIds);
         if (faces.isEmpty()) return response;
         var visible = rule.getLivePreviewFacesJson() == null
                 ? response.withLivePreview(rule.getLivePreview()) : response.withLivePreviewFaces(faces);
