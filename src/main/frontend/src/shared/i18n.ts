@@ -13,6 +13,8 @@ type Dictionary = {
     livePreviewFace: string;
     livePreviewEmptyFace: string;
     livePreviewEmpty: (label: string) => string;
+    livePreviewPhoto: {empty: (label: string) => string; loading: string; pdf: string; error: string;
+        retry: string; wait: string; x: string; y: string; zoom: string; crop: string; rotation: string};
     quantityInvalid: string;
     quantityMin: (min: number) => string;
     quantityMax: (max: number) => string;
@@ -37,6 +39,13 @@ const PT: Dictionary = {
     livePreviewFace: "Face da prévia",
     livePreviewEmptyFace: "Preencha os campos de texto para ver a personalização.",
     livePreviewEmpty: label => `Preencha “${label}” para ver o texto na imagem.`,
+    livePreviewPhoto: {
+        empty: label => `Envie um JPG ou PNG em “${label}” para ver a imagem na prévia.`,
+        loading: "Carregando a imagem…", pdf: "O PDF será enviado à loja para produção.",
+        error: "Não foi possível exibir a imagem.", retry: "Recarregar imagem", wait: "Aguarde a prévia da imagem ou tente recarregá-la antes de comprar.",
+        x: "Posição horizontal (%)", y: "Posição vertical (%)", zoom: "Escala (%)",
+        crop: "Preencher a área com recorte", rotation: "Rotação (°)",
+    },
     quantityRange: (min,max) => max != null ? (min === max ? `Escolha ${max} unidades.` : min > 0 ? `Escolha de ${min} a ${max} unidades.` : `Escolha até ${max} unidades.`) : min > 0 ? `Escolha pelo menos ${min} unidades.` : "",
     quantityInvalid: "Informe quantidades inteiras a partir de zero nas opções disponíveis.",
     quantityMin: min => `Escolha pelo menos ${min} unidades no total.`,
@@ -67,6 +76,13 @@ const ES: Dictionary = {
     livePreviewFace: "Cara de la vista previa",
     livePreviewEmptyFace: "Completá los campos de texto para ver la personalización.",
     livePreviewEmpty: label => `Completá “${label}” para ver el texto en la imagen.`,
+    livePreviewPhoto: {
+        empty: label => `Subí un JPG o PNG en “${label}” para ver la imagen en la vista previa.`,
+        loading: "Cargando la imagen…", pdf: "El PDF se enviará a la tienda para producción.",
+        error: "No pudimos mostrar la imagen.", retry: "Volver a cargar la imagen", wait: "Esperá la vista previa de la imagen o volvé a cargarla antes de comprar.",
+        x: "Posición horizontal (%)", y: "Posición vertical (%)", zoom: "Escala (%)",
+        crop: "Rellenar el área con recorte", rotation: "Rotación (°)",
+    },
     quantityRange: (min,max) => max != null ? (min === max ? `Elegí ${max} unidades.` : min > 0 ? `Elegí de ${min} a ${max} unidades.` : `Elegí hasta ${max} unidades.`) : min > 0 ? `Elegí al menos ${min} unidades.` : "",
     quantityInvalid: "Ingresá cantidades enteras desde cero en las opciones disponibles.",
     quantityMin: min => `Elegí al menos ${min} unidades en total.`,

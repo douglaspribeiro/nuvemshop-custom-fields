@@ -1,0 +1,132 @@
+import { Button, Checkbox, Column, Iframe, NumberField, Text } from "@tiendanube/nube-sdk-jsx";
+import type { NubeComponent, NubeSDK } from "@tiendanube/nube-sdk-types";
+import { appOrigin, type StyledPreviewArea } from "../shared/config";
+import { messages } from "../shared/i18n";
+import { createBuyerUploads, uploadReferences } from "./buyer-uploads";
+
+type Pose = {x: number; y: number; zoom: number; crop: boolean; rotation: number};
+type Status = "loading" | "image" | "pdf" | "error";
+type Frame = {node: NubeComponent; source: string; field: number; status: Status};
+type Placement = {face: number; area: number; pose: Pose; field: number; value: string};
+const INITIAL: Pose = {x: 0, y: 0, zoom: 100, crop: false, rotation: 0};
+
+export function createBuyerPhotoPreview(nube: NubeSDK) {
+    const frames = new Map<string, Frame>();
+    const placements = new Map<string, Placement>();
+    const visible = new Set<string>();
+    let sequence = 0;
+
+    return {
+        clear(field?: number) {
+            for (const entries of [frames, placements]) {
+                for (const [key, entry] of entries) {
+                    if (field == null || entry.field === field) entries.delete(key);
+                }
+            }
+        },
+        begin() { visible.clear(); },
+        unavailable() {
+            return [...visible].some(key => {
+                const status = frames.get(key)?.status;
+                return status === "loading" || status === "error";
+            });
+        },
+        adjustments() {
+            return [...placements.values()].map(({face, area, pose}) => ({face, area, pose}));
+        },
+        render(context: {store: number; product: number; variant?: number; locale: string; refresh: () => void},
+               face: number, index: number, area: StyledPreviewArea, label: string, value: string) {
+            const {store, product, variant, locale, refresh} = context;
+            const permission = area.photo;
+            if (!permission) return {};
+            const copy = messages(locale).livePreviewPhoto;
+            const references = uploadReferences(value).split("\n").filter(Boolean);
+            if (!references.length) return {controls: <Text key={index}>{copy.empty(label)}</Text>};
+
+            const key = `${face}-${index}`;
+            visible.add(key);
+            const source = JSON.stringify([store, product, variant, area.fieldId, references]);
+            let entry = frames.get(key);
+            const pose = () => {
+                const saved = placements.get(key);
+                return saved?.value === value ? saved.pose : INITIAL;
+            };
+            if (!entry || entry.source !== source) {
+                const target: Frame = {node: null as unknown as NubeComponent, source, field: area.fieldId, status: "loading"};
+                const frameId = `ncf-photo-${++sequence}`;
+                target.node = <Iframe id={frameId} src={`${appOrigin()}/buyer-photo-preview.html` as `https://${string}`}
+                    width="100%" height="100%" sandbox="allow-scripts allow-same-origin"
+                    style={{border: "none", display: "block", pointerEvents: "none"}}
+                    onMessage={async event => {
+                        if (frames.get(key) !== target) return;
+                        const data = event.value as {type?: string; status?: Status} | undefined;
+                        if (data?.type === "ncf-photo-ready") {
+                            target.status = "loading";
+                            try {
+                                const storage = nube.getBrowserAPIs().asyncSessionStorage;
+                                const token = await createBuyerUploads(store, product, storage).sessionToken();
+                                if (frames.get(key) !== target) return;
+                                nube.getBrowserAPIs().postMessageToIframe(target.node, {type: "ncf-photo-source",
+                                    store, product, variant: variant ?? 0, field: area.fieldId, references, token, locale, label, pose: pose()});
+                            } catch {
+                                if (frames.get(key) === target) {
+                                    target.status = "error";
+                                    refresh();
+                                }
+                            }
+                        } else if (data?.type === "ncf-photo-status" && (data.status === "image" || data.status === "pdf" || data.status === "error")
+                                && target.status !== data.status) {
+                            target.status = data.status;
+                            refresh();
+                        }
+                    }} />;
+                frames.set(key, target);
+                setTimeout(() => {
+                    if (frames.get(key) === target && target.status === "loading") {
+                        target.status = "error";
+                        refresh();
+                    }
+                }, 12_000);
+                entry = target;
+            }
+
+            const active = entry;
+            const overlay = <Column key={index} gap={0} style={{position: "absolute", top: `${area.top}%`, left: `${area.left}%`,
+                width: `${area.width}%`, height: `${area.height}%`, overflow: "hidden", pointerEvents: "none"}}>
+                {active.node}
+            </Column>;
+            const set = (change: Partial<Pose>) => {
+                if (frames.get(key) !== active || active.status !== "image") return;
+                const next = {...pose(), ...change};
+                placements.set(key, {face, area: index, pose: next, field: area.fieldId, value});
+                nube.getBrowserAPIs().postMessageToIframe(active.node, {type: "ncf-photo-pose", pose: next});
+            };
+            const number = (name: "x" | "y" | "zoom" | "rotation", min: number, max: number, step: number) =>
+                <NumberField name={`ncf-photo-${key}-${name}`} label={copy[name]} min={min} max={max} step={step} value={pose()[name]}
+                    onChange={event => {
+                        const value = Number(event.value);
+                        if (event.value != null && Number.isInteger(value) && value >= min && value <= max) set({[name]: value});
+                    }}/>;
+            const controls = active.status === "loading" ? <Text key={index}>{copy.loading}</Text>
+                : active.status === "pdf" ? <Text key={index}>{copy.pdf}</Text>
+                : active.status === "error" ? <Column key={index} gap={4}>
+                    <Text>{copy.error}</Text>
+                    <Button variant="transparent" onClick={() => {
+                        if (frames.get(key) !== active) return;
+                        frames.delete(key);
+                        refresh();
+                    }}>{copy.retry}</Button>
+                </Column> : Object.values(permission).some(Boolean) ? Column({
+                    key: index, gap: 6, style: {minWidth: "0"}, children: [
+                        <Text style={{fontSize: "14px", fontWeight: "600"}}>{label}</Text>,
+                        ...(permission.position ? [number("x", -50, 50, 1), number("y", -50, 50, 1)] : []),
+                        ...(permission.scale ? [number("zoom", 100, 200, 1)] : []),
+                        ...(permission.rotate ? [number("rotation", -90, 90, 1)] : []),
+                        ...(permission.crop ? [<Checkbox name={`ncf-photo-${key}-crop`} label={copy.crop} checked={pose().crop}
+                            onChange={event => set({crop: Boolean(event.value)})}/>] : []),
+                    ],
+                }) : undefined;
+            return {overlay, controls};
+        },
+    };
+}

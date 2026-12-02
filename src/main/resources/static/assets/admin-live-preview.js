@@ -51,12 +51,34 @@
         drawAreas(face);
     }
 
+    const photoOptions = {position: "photoPosition", scale: "photoScale", crop: "photoCrop", rotate: "photoRotate"};
+
+    function photoSettings(area) {
+        const field = input(area, "fieldId");
+        if (!field.selectedOptions[0]?.hasAttribute("data-preview-photo")) return undefined;
+        return Object.fromEntries(Object.entries(photoOptions).map(([key, name]) => [key, input(area, name).checked]));
+    }
+
     function addArea(face, value = {}) {
         const area = areaTemplate.content.firstElementChild.cloneNode(true);
         face.querySelector("[data-areas]").append(area);
         for (const [name, setting] of Object.entries({...defaults, ...value})) {
             const editor = input(area, name);
             if (editor) editor.value = setting ?? "";
+        }
+        const photoControls = area.querySelector("[data-preview-photo-settings]");
+        if (photoControls) {
+            const textControls = area.querySelector("[data-preview-text-settings]");
+            const field = input(area, "fieldId");
+            for (const [key, name] of Object.entries(photoOptions)) input(area, name).checked = value.photo?.[key] === true;
+            const syncControls = () => {
+                const isPhoto = field.selectedOptions[0]?.hasAttribute("data-preview-photo") === true;
+                photoControls.hidden = photoControls.disabled = !isPhoto;
+                textControls.hidden = isPhoto;
+                for (const control of textControls.querySelectorAll("select,input")) control.disabled = isPhoto;
+            };
+            field.addEventListener("change", syncControls);
+            syncControls();
         }
         area.addEventListener("input", () => {
             input(area, "width").setCustomValidity("");
@@ -186,7 +208,8 @@
                     return;
                 }
                 areas.push({...geometry, fieldId: Number(input(area, "fieldId").value),
-                    font: input(area, "font").value, color: input(area, "color").value, alignment: input(area, "alignment").value});
+                    font: input(area, "font").value, color: input(area, "color").value,
+                    alignment: input(area, "alignment").value, photo: photoSettings(area)});
             }
             const variantImages = [...face.querySelectorAll("[data-variant-image]")].map(row => {
                 const picker = input(row, "previewVariantImageId");

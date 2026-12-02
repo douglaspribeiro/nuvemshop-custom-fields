@@ -108,6 +108,72 @@ class LivePreviewPurchasesTest {
     }
 
     @Test
+    void bindsThePhotoAndItsApprovedPoseToTheOriginalAfterTheModelChanges() throws Exception {
+        var area = photoArea(new LivePreviewComposition.PhotoPermissions(true, true, true, true));
+        var pose = new LivePreviewComposition.PhotoPose(12, -10, 150, true, 42);
+        var request = photoConfirmation(area, "image/png", List.of(new LivePreviewPurchases.Adjustment(0, 0, pose)));
+        String reference = purchases.confirm(STORE, request, TOKEN);
+        String id = LivePreviewPurchases.artifact(reference);
+        when(rule.getLivePreviewFacesJson()).thenReturn(new LivePreviewComposition(List.of(
+                LivePreviewComposition.ofLegacy(preview, "Different face").faces().getFirst())).toJson());
+
+        purchases.reconcile(STORE, ORDER, order(line(FIRST, "", reference, ORIGINAL)), Instant.now());
+        assertThat(boundItems).containsEntry(id, FIRST);
+        var snapshot = json.readTree(snapshots.get(id));
+        assertThat(snapshot.at("/faces/0/name").asText()).isEqualTo("Photo");
+        assertThat(snapshot.at("/photos/0/id").asText()).isEqualTo(ORIGINAL);
+        assertThat(snapshot.at("/photos/0/pose")).isEqualTo(json.valueToTree(pose));
+        assertThat(snapshot.at("/originals/0/id").asText()).isEqualTo(ORIGINAL);
+        assertThat(snapshot.at("/texts").isEmpty()).isTrue();
+    }
+
+    @Test
+    void rejectsDisallowedAndOutOfBoundsAdjustments() throws Exception {
+        var locked = photoArea(new LivePreviewComposition.PhotoPermissions(false, true, false, false));
+        for (var pose : List.of(new LivePreviewComposition.PhotoPose(1, 0, 100, false, 0),
+                new LivePreviewComposition.PhotoPose(0, 0, 201, false, 0),
+                new LivePreviewComposition.PhotoPose(0, 0, 100, true, 0),
+                new LivePreviewComposition.PhotoPose(0, 0, 100, false, -1))) {
+            var request = photoConfirmation(locked, "image/jpeg", List.of(new LivePreviewPurchases.Adjustment(0, 0, pose)));
+            assertThatThrownBy(() -> purchases.confirm(STORE, request, TOKEN))
+                    .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+        }
+        assertThat(snapshots).isEmpty();
+    }
+
+    @Test
+    void keepsPdfAsAnOriginalAndRejectsAnAdjustmentToIt() throws Exception {
+        var area = photoArea(new LivePreviewComposition.PhotoPermissions(true, true, true, true));
+        var request = photoConfirmation(area, "application/pdf", List.of());
+        String id = LivePreviewPurchases.artifact(purchases.confirm(STORE, request, TOKEN));
+        var snapshot = json.readTree(snapshots.get(id));
+        assertThat(snapshot.at("/originals/0/id").asText()).isEqualTo(ORIGINAL);
+        assertThat(snapshot.has("photos")).isFalse();
+        var forged = photoConfirmation(area, "application/pdf",
+                List.of(new LivePreviewPurchases.Adjustment(0, 0, LivePreviewComposition.PhotoPose.DEFAULT)));
+        assertThatThrownBy(() -> purchases.confirm(STORE, forged, TOKEN))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+    }
+
+    private LivePreviewPurchases.Confirmation photoConfirmation(LivePreviewComposition.Area area, String type,
+                                                                 List<LivePreviewPurchases.Adjustment> adjustments) {
+        var face = new LivePreviewComposition.Face("Photo", preview.imageId(), preview.imageUrl(), List.of(area));
+        when(rule.getLivePreviewFacesJson()).thenReturn(new LivePreviewComposition(List.of(face)).toJson());
+        when(jdbc.queryForList(contains("join buyer_upload_sessions"), eq(String.class), eq(ORIGINAL), eq(STORE),
+                eq(PRODUCT), eq(9L), eq(LivePreviewPurchases.digest(TOKEN)), any(Timestamp.class), any(Timestamp.class)))
+                .thenReturn(List.of(ORIGINAL));
+        when(jdbc.queryForList(contains("select content_type"), eq(String.class), eq(STORE),
+                eq(PRODUCT), eq(9L), eq(ORIGINAL))).thenReturn(List.of(type));
+        var fields = rule.getFields().stream().map(FieldResponse::from).toList();
+        return new LivePreviewPurchases.Confirmation(PRODUCT, VARIANT, LivePreviewPurchases.revision(List.of(face), fields),
+                Map.of("_ncf_file_9", "NCF-FILE:" + ORIGINAL), adjustments);
+    }
+
+    private static LivePreviewComposition.Area photoArea(LivePreviewComposition.PhotoPermissions permission) {
+        return new LivePreviewComposition.Area(9L, 10, 20, 70, 40, null, null, null, null, null, null, permission);
+    }
+
+    @Test
     void bindsEachOfTwoIdenticalVariantsToItsOwnLongOrderLineAndKeepsTheConfirmedTemplate() throws Exception {
         when(jdbc.queryForList(contains("join buyer_upload_sessions"), eq(String.class), eq(ORIGINAL), eq(STORE),
                 eq(PRODUCT), eq(9L), anyString(), any(Timestamp.class), any(Timestamp.class))).thenReturn(List.of(ORIGINAL));

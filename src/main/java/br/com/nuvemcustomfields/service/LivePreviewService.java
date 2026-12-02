@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.entity.FieldType;
 import br.com.nuvemcustomfields.entity.LivePreview;
 import br.com.nuvemcustomfields.entity.LivePreviewComposition;
 import br.com.nuvemcustomfields.entity.PersonalizationField;
@@ -66,6 +67,19 @@ public class LivePreviewService {
         return catalog.variants().stream().filter(variant -> eligible.contains(variant.id())).toList();
     }
 
+    public static boolean acceptsPhotoField(PersonalizationField field) {
+        return field.getFieldType() == FieldType.FILE_UPLOAD && acceptsPhotoFormats(field.getOptionsText());
+    }
+
+    public static boolean acceptsPhotoFormats(String formats) {
+        try {
+            var accepted = BuyerUploadService.formats(formats);
+            return accepted.contains("JPEG") || accepted.contains("PNG");
+        } catch (BuyerUploadLedger.Rejected invalid) {
+            return false;
+        }
+    }
+
     public String editorComposition(PersonalizationRule rule) {
         if (rule.getLivePreviewFacesJson() != null) return rule.getLivePreviewFacesJson();
         return rule.getLivePreview() == null ? "{\"faces\":[]}"
@@ -81,7 +95,11 @@ public class LivePreviewService {
                 .map(PersonalizationField::getId).collect(Collectors.toSet());
         var variantIds = eligibleVariants(rule, catalog).stream().map(NuvemshopApiClient.ProductVariant::id)
                 .collect(Collectors.toSet());
-        var canonical = draft.validated(fieldIds, urls::get, variantIds);
+        var photoIds = OrderProductionService.allowed(store)
+                ? rule.getFields().stream().filter(LivePreviewService::acceptsPhotoField)
+                        .map(PersonalizationField::getId).collect(Collectors.toSet())
+                : java.util.Set.<Long>of();
+        var canonical = draft.validated(fieldIds, photoIds, urls::get, variantIds);
         String json = canonical.toJson();
         LivePreviewComposition.requireFitsStorage(json);
         rule.setLivePreviewFacesJson(json);

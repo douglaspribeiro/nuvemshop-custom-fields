@@ -1,6 +1,9 @@
 package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.service.LivePreviewArtwork;
+import br.com.nuvemcustomfields.service.LivePreviewImages;
+import java.io.IOException;
+import java.util.List;
 import br.com.nuvemcustomfields.service.LivePreviewPurchases;
 import java.util.Map;
 import org.springframework.http.CacheControl;
@@ -17,9 +20,28 @@ public class LivePreviewPurchasesController {
     private final LivePreviewPurchases purchases;
     private final LivePreviewArtwork artwork;
 
-    public LivePreviewPurchasesController(LivePreviewPurchases purchases, LivePreviewArtwork artwork) {
+    private final LivePreviewImages images;
+
+    public LivePreviewPurchasesController(LivePreviewPurchases purchases, LivePreviewArtwork artwork, LivePreviewImages images) {
         this.purchases = purchases;
         this.artwork = artwork;
+        this.images = images;
+    }
+
+    public record ImagePreviewRequest(long productId, long variantId, long fieldId, List<String> references) {}
+
+    @PostMapping(value = "/public/stores/{storeId}/buyer-uploads/preview-image", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<byte[]> image(@PathVariable long storeId, @RequestBody ImagePreviewRequest request,
+            @RequestHeader("X-Upload-Session") String uploadSession) {
+        try {
+            var image = images.temporary(storeId, request.productId(), request.variantId(), request.fieldId(),
+                    uploadSession, request.references());
+            if (image == null) return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.IMAGE_PNG)
+                    .header("X-Content-Type-Options", "nosniff").body(image);
+        } catch (IOException unavailable) {
+            return ResponseEntity.status(503).cacheControl(CacheControl.noStore()).build();
+        }
     }
 
     @PostMapping(value = "/public/stores/{storeId}/buyer-uploads/composition", consumes = MediaType.APPLICATION_JSON_VALUE)
