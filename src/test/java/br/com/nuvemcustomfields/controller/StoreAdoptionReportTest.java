@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
@@ -35,7 +37,7 @@ class StoreAdoptionReportTest {
     MockHttpSession session;
 
     @BeforeEach void setup(){
-        session=new MockHttpSession();session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        session=new MockHttpSession();backofficeAdmin(session);
     }
     Store store(long id,String name,String installed,String uninstalled){
         var s=new Store();s.setStoreId(id);s.setStoreName("adoção-test "+name);s.setStoreCurrency("BRL");

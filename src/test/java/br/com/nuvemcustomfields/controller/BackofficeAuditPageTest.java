@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.*;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
@@ -27,7 +29,7 @@ class BackofficeAuditPageTest {
     final long storeId = 998881001L;
     MockHttpSession session;
     @BeforeEach void setup() {
-        session = new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        session = new MockHttpSession(); backofficeAdmin(session);
         var store = new Store(); store.setStoreId(storeId); store.setStoreName("Ateliê de presentes"); stores.saveAndFlush(store);
     }
     UserJourneyAudit event(String action, String outcome, String actor, int seconds) {

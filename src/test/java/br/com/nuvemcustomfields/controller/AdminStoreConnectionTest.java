@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.PersonalizationField;
@@ -113,7 +115,8 @@ class AdminStoreConnectionTest {
         saveSync("HTTP_503");
         mvc.perform(get("/admin").session(session)).andExpect(status().isOk());
         saveSync("AUTH_REQUIRED");
-        session.setAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY, true);
+        backofficeAdmin(session);
+        BackofficeSessionInterceptor.enterStoreMode(session, (Long) session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY));
         mvc.perform(get("/admin").session(session)).andExpect(status().isOk());
         verifyNoInteractions(api);
     }

@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -60,7 +62,7 @@ class BackofficeScriptsPageTest {
         storeRepository.save(store);
 
         session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
     }
 
     @Test
@@ -85,7 +87,7 @@ class BackofficeScriptsPageTest {
                 .put("is_auto_install", false);
         when(apiClient.listScripts(org.mockito.ArgumentMatchers.any(Store.class))).thenReturn(scripts);
 
-        mockMvc.perform(get("/backoffice/stores/{storeId}/scripts", STORE_ID).session(session))
+        mockMvc.perform(get("/backoffice/stores/{storeId}/scripts", STORE_ID).header("Origin", "http://localhost").session(session))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Storefront SDK")))
                 .andExpect(content().string(containsString("draft")))
@@ -110,7 +112,7 @@ class BackofficeScriptsPageTest {
 
     @Test
     void backofficeCanRequestGatewayCancellation() throws Exception {
-        mockMvc.perform(post("/backoffice/stores/{storeId}/payment/cancel", STORE_ID).session(session))
+        mockMvc.perform(post("/backoffice/stores/{storeId}/payment/cancel", STORE_ID).header("Origin", "http://localhost").session(session))
                 .andExpect(redirectedUrl("/backoffice/stores/" + STORE_ID));
         verify(paymentSubscriptionService).cancel(STORE_ID);
     }
