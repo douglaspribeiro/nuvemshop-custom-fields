@@ -42,6 +42,7 @@ public class LivePreviewController {
         }
         model.addAttribute("maxFaces", LivePreviewComposition.MAX_FACES);
         model.addAttribute("maxAreas", LivePreviewComposition.MAX_AREAS);
+        model.addAttribute("maxCompositionBytes", LivePreviewComposition.MAX_JSON_BYTES);
         model.addAttribute("textFields", rule.getFields().stream().filter(LivePreview::acceptsField).toList());
         String token = (String) session.getAttribute(sessionKey(store));
         if (token == null) {
@@ -72,6 +73,8 @@ public class LivePreviewController {
             flash.addFlashAttribute("previewSaved", true);
         } catch (RestClientException unavailable) {
             flash.addFlashAttribute("previewError", "live.preview.catalog.error");
+        } catch (LivePreviewComposition.SizeExceeded tooLarge) {
+            flash.addFlashAttribute("previewError", "live.preview.composition.too.large");
         } catch (IllegalArgumentException invalid) {
             flash.addFlashAttribute("previewError", "live.preview.composition.invalid");
         }

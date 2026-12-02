@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -14,7 +15,10 @@ import java.util.function.Function;
 public record LivePreviewComposition(List<Face> faces) {
     public static final int MAX_FACES = 4;
     public static final int MAX_AREAS = 4;
-    public static final int MAX_JSON_LENGTH = 16_384;
+    // preview_faces_json is a MySQL TEXT column and its capacity is measured in bytes.
+    public static final int MAX_JSON_BYTES = 65_535;
+
+    public static final class SizeExceeded extends IllegalArgumentException {}
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
             .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
@@ -68,13 +72,20 @@ public record LivePreviewComposition(List<Face> faces) {
     }
 
     public static LivePreviewComposition fromJson(String json) {
-        if (json == null || json.length() > MAX_JSON_LENGTH) throw invalid();
+        if (json == null) throw invalid();
+        requireFitsStorage(json);
         try {
             var value = JSON.readValue(json, LivePreviewComposition.class);
             if (value == null) throw invalid();
             return value;
         } catch (JsonProcessingException error) {
             throw invalid();
+        }
+    }
+
+    public static void requireFitsStorage(String json) {
+        if (json.length() > MAX_JSON_BYTES || json.getBytes(StandardCharsets.UTF_8).length > MAX_JSON_BYTES) {
+            throw new SizeExceeded();
         }
     }
 

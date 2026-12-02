@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 
 const script = readFileSync(new URL("../../../resources/static/assets/admin-live-preview.js", import.meta.url), "utf8");
 
-const editorHtml = `<form data-live-preview-form data-loading="Carregando" data-error="Falhou" data-invalid="Inválida">
+const editorHtml = `<form data-live-preview-form data-loading="Carregando" data-error="Falhou" data-invalid="Inválida" data-too-large="Composição excede o tamanho máximo" data-max-composition-bytes="65535">
     <input type="hidden" name="composition">
     <div data-faces></div>
     <div data-face-actions hidden><button type="button" data-add-face>Adicionar face</button></div>
@@ -41,8 +41,8 @@ const editorHtml = `<form data-live-preview-form data-loading="Carregando" data-
     </fieldset></template>
 </form>`;
 
-function setup(faces: object[]) {
-    const dom = new JSDOM(editorHtml, {runScripts: "outside-only"});
+function setup(faces: object[], html = editorHtml) {
+    const dom = new JSDOM(html, {runScripts: "outside-only"});
     const form = dom.window.document.querySelector("form")!;
     form.dataset.model = JSON.stringify({faces});
     dom.window.eval(script);
@@ -120,6 +120,23 @@ it("reopens a saved variant image, serializes the link and restores the fallback
         expect(dom.window.document.activeElement).toBe(form.querySelector("[data-add-variant-image]"));
         form.dispatchEvent(new dom.window.Event("submit", {cancelable: true}));
         expect(JSON.parse(JSONInput.value).faces[0]).not.toHaveProperty("variantImages");
+    } finally {
+        dom.window.close();
+    }
+});
+
+it("prevents submitting an oversized saved model based on catalog URLs and allows removing the link", () => {
+    const html = editorHtml.replace('data-max-composition-bytes="65535"', 'data-max-composition-bytes="500"')
+        .split("https://cdn.example.test/back.jpg").join("https://cdn.example.test/" + "é".repeat(130) + ".jpg");
+    const {dom, form} = setup([{name: "Frente", imageId: 11, areas: [area],
+        variantImages: [{variantId: 101, imageId: 22}]}], html);
+    try {
+        const submit = () => form.dispatchEvent(new dom.window.Event("submit", {cancelable: true}));
+        expect(submit()).toBe(false);
+        expect(form.querySelector("[data-composition-status]")?.textContent).toBe("Composição excede o tamanho máximo");
+        form.querySelector<HTMLButtonElement>("[data-remove-variant-image]")!.click();
+        expect(submit()).toBe(true);
+        expect(form.querySelector("[data-composition-status]")?.textContent).toBe("");
     } finally {
         dom.window.close();
     }

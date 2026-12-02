@@ -83,9 +83,7 @@ public class LivePreviewService {
                 .collect(Collectors.toSet());
         var canonical = draft.validated(fieldIds, urls::get, variantIds);
         String json = canonical.toJson();
-        if (json.length() > LivePreviewComposition.MAX_JSON_LENGTH) {
-            throw new IllegalArgumentException("live.preview.composition.invalid");
-        }
+        LivePreviewComposition.requireFitsStorage(json);
         rule.setLivePreviewFacesJson(json);
         rule.setLivePreview(canonical.faces().getFirst().legacy());
     }

@@ -8,7 +8,7 @@
     const faceTemplate = form.querySelector("[data-face-template]");
     const variantImageTemplate = form.querySelector("[data-variant-image-template]");
     const areaTemplate = form.querySelector("[data-area-template]");
-    const {maxFaces = "4", maxAreas = "4", faceLabel = "Face", invalid, loading, error} = form.dataset;
+    const {maxFaces = "4", maxAreas = "4", faceLabel = "Face", invalid, loading, error, maxCompositionBytes, tooLarge} = form.dataset;
     const coordinates = ["left", "top", "width", "height"];
     const areaNumbers = [...coordinates, "size", "rotation", "curve"];
     const defaults = {left: 20, top: 40, width: 60, height: 20, font: "SANS", color: "#ffffff",
@@ -185,13 +185,26 @@
                 areas.push({...geometry, fieldId: Number(input(area, "fieldId").value),
                     font: input(area, "font").value, color: input(area, "color").value, alignment: input(area, "alignment").value});
             }
-            const variantImages = [...face.querySelectorAll("[data-variant-image]")].map(row => ({
-                variantId: Number(input(row, "previewVariantId").value),
-                imageId: Number(input(row, "previewVariantImageId").value),
-            }));
-            items.push({name: input(face, "faceName").value, imageId: Number(input(face, "imageId").value), areas,
+            const variantImages = [...face.querySelectorAll("[data-variant-image]")].map(row => {
+                const picker = input(row, "previewVariantImageId");
+                return {variantId: Number(input(row, "previewVariantId").value), imageId: Number(picker.value),
+                    imageUrl: picker.selectedOptions[0]?.dataset.imageUrl};
+            });
+            const picker = input(face, "imageId");
+            items.push({name: input(face, "faceName").value.trim(), imageId: Number(picker.value),
+                imageUrl: picker.selectedOptions[0]?.dataset.imageUrl, areas,
                 ...(variantImages.length ? {variantImages} : {})});
         }
-        input(form, "composition").value = JSON.stringify({faces: items});
+        // The catalog URLs are included only in the size estimate. The server resolves them independently.
+        if (new Blob([JSON.stringify({faces: items})]).size > Number(maxCompositionBytes)) {
+            event.preventDefault();
+            status.textContent = tooLarge;
+            return;
+        }
+        status.textContent = "";
+        input(form, "composition").value = JSON.stringify({faces: items.map(({imageUrl, variantImages, ...face}) => ({
+            ...face,
+            ...(variantImages ? {variantImages: variantImages.map(({variantId, imageId}) => ({variantId, imageId}))} : {}),
+        }))});
     });
 })();

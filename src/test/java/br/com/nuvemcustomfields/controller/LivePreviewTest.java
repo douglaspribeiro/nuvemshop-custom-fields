@@ -11,6 +11,7 @@ import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.AdminStoreService;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
+import br.com.nuvemcustomfields.service.LivePreviewPurchases;
 import br.com.nuvemcustomfields.service.LivePreviewService;
 import br.com.nuvemcustomfields.service.NuvemshopApiClient;
 import br.com.nuvemcustomfields.service.PlanLimitService;
@@ -22,6 +23,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -135,12 +139,16 @@ class LivePreviewTest {
         context.setVariable("previewError", "live.preview.invalid");
         context.setVariable("maxFaces", LivePreviewComposition.MAX_FACES);
         context.setVariable("maxAreas", LivePreviewComposition.MAX_AREAS);
+        context.setVariable("maxCompositionBytes", LivePreviewComposition.MAX_JSON_BYTES);
         context.setVariable("composition", LivePreviewComposition.ofLegacy(saved, "\"<script>Loja</script>").toJson());
         ownerRule.getFields().getFirst().setLabel("Texto <b>da loja</b>");
         var html = engine.process("admin/live-preview", context);
         assertThat(html).contains("action=\"/admin/products/45/live-preview\"", "value=\"test-operation-token\"",
                 "Texto &lt;b&gt;da loja&lt;/b&gt;", "data-max-faces=\"4\"", "&lt;script&gt;Loja&lt;/script&gt;",
-                locale.startsWith("pt") ? "Selecione uma imagem deste produto" : "Elegí una imagen de este producto");
+                "data-max-composition-bytes=\"65535\"",
+                locale.startsWith("pt") ? "Selecione uma imagem deste produto" : "Elegí una imagen de este producto",
+                locale.startsWith("pt") ? "data-too-large=\"A composição excede o tamanho máximo"
+                        : "data-too-large=\"La composición supera el tamaño máximo");
     }
 
     @Test
@@ -302,6 +310,56 @@ class LivePreviewTest {
                 .livePreviewFaces().getFirst();
         assertThat(restricted.imageUrl()).isEqualTo(saved.imageUrl());
         assertThat(restricted.variantImages()).isEmpty();
+    }
+
+    @Test
+    void savesAndReopensFourFacesWithThirtyVariantImagesEach() {
+        when(rules.findWithFieldsByStoreIdAndProductId(7L, 45L)).thenReturn(Optional.of(ownerRule));
+        var catalog = variantCatalog("https://cdn.example.test/" + "a".repeat(96) + ".jpg");
+        var draft = fourFaces(catalog);
+
+        service.saveComposition(owner, 45L, draft, catalog);
+
+        String stored = service.editorComposition(ownerRule);
+        assertThat(stored).hasSizeGreaterThan(16_384);
+        var reopened = LivePreviewComposition.fromJson(stored);
+        assertThat(reopened.faces()).hasSize(4).allSatisfy(face -> {
+            assertThat(face.variantImages()).hasSize(30);
+            assertThat(face.forVariant(987L).imageUrl()).isEqualTo(catalog.images().getLast().url());
+            assertThat(face.forVariant(500L).imageUrl()).isEqualTo(saved.imageUrl());
+        });
+        assertThat(LivePreviewPurchases.visibleFaces(ownerRule, Set.of(91L)))
+                .hasSize(4);
+    }
+
+    @Test
+    void rejectsOverflowInUtf8BytesAndPreservesThePreviousModel() {
+        when(rules.findWithFieldsByStoreIdAndProductId(7L, 45L)).thenReturn(Optional.of(ownerRule));
+        var catalog = variantCatalog("https://cdn.example.test/" + "é".repeat(320) + ".jpg");
+        var draft = fourFaces(catalog);
+        String previous = LivePreviewComposition.ofLegacy(saved, "Frente").toJson();
+        ownerRule.setLivePreviewFacesJson(previous);
+        ownerRule.setLivePreview(saved);
+
+        assertThatThrownBy(() -> service.saveComposition(owner, 45L, draft, catalog))
+                .isInstanceOf(LivePreviewComposition.SizeExceeded.class);
+        assertThat(ownerRule.getLivePreviewFacesJson()).isEqualTo(previous);
+        assertThat(ownerRule.getLivePreview()).isEqualTo(saved);
+    }
+
+    private LivePreviewService.Catalog variantCatalog(String imageUrl) {
+        var variants = LongStream.range(987, 1017)
+                .mapToObj(id -> new NuvemshopApiClient.ProductVariant(id, "Variação " + id, "")).toList();
+        return new LivePreviewService.Catalog(List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1),
+                new LivePreviewService.CatalogImage(456L, imageUrl, 2)), variants);
+    }
+
+    private LivePreviewComposition fourFaces(LivePreviewService.Catalog catalog) {
+        var areas = LivePreviewComposition.ofLegacy(saved, "Frente").faces().getFirst().areas();
+        var images = catalog.variants().stream()
+                .map(variant -> new LivePreviewComposition.VariantImage(variant.id(), 456L, null)).toList();
+        return new LivePreviewComposition(IntStream.rangeClosed(1, 4)
+                .mapToObj(i -> new LivePreviewComposition.Face("Face " + i, 123L, null, areas, images)).toList());
     }
 
     private static LivePreviewComposition withVariantImages(LivePreviewComposition.Face face,
