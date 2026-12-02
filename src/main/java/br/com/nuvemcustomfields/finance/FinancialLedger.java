@@ -24,6 +24,23 @@ public class FinancialLedger {
     public FinancialEntry require(String key){return jdbc.query("select document from financial_entries where entry_key=?",(r,n)->read(r.getString(1),FinancialEntry.class),key)
             .stream().findFirst().orElseThrow(()->new IllegalArgumentException("Lançamento não encontrado."));}
     public List<FinancialEntry> entries(){return jdbc.query("select document from financial_entries order by entry_date,entry_key",(r,n)->read(r.getString(1),FinancialEntry.class));}
+    Map<String, List<FinancialEntry>> paymentHistory(List<String> keys) {
+        Map<String, List<FinancialEntry>> history = new HashMap<>();
+        for (int start = 0; start < keys.size(); start += 250) {
+            var batch = keys.subList(start, Math.min(start + 250, keys.size()));
+            String parameters = String.join(",", Collections.nCopies(batch.size(), "?"));
+            jdbc.query("""
+                    select entry_key, after_document
+                    from financial_audit
+                    where action in ('CREATE', 'UPDATE') and entry_key in (%s)
+                    order by id desc
+                    """.formatted(parameters), row -> {
+                var entry = read(row.getString("after_document"), FinancialEntry.class);
+                history.computeIfAbsent(row.getString("entry_key"), ignored -> new ArrayList<>()).add(entry);
+            }, batch.toArray());
+        }
+        return history;
+    }
     public String storeDraft(String kind,Object document){
         jdbc.update("delete from financial_drafts where expires_at<?",Timestamp.from(Instant.now()));
         String id=UUID.randomUUID().toString();jdbc.update("insert into financial_drafts(draft_id,draft_kind,document,expires_at) values(?,?,?,?)",id,kind,json(document),Timestamp.from(Instant.now().plusSeconds(1800)));return id;
