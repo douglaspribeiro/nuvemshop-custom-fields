@@ -3,6 +3,21 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [1.77.0] - 2026-12-02
+
+### Features
+
+- painel financeiro (`3d63025`)
+
+### Correções
+
+- junit broken (`c9f5998`)
+
+### Outros
+
+- NC-63 — Comparativo diário de pagamentos confirmados (#29) (`7ec5f3e`)
+- Melhoria/nc 56 painel apps (#20) (`b0fd679`)
+
 ## [1.76.0.2] - 2026-12-01
 
 ### Outros
