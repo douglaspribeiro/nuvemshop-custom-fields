@@ -8,6 +8,7 @@ import static org.mockito.Mockito.*;
 import br.com.nuvemcustomfields.dto.FieldResponse;
 import br.com.nuvemcustomfields.entity.FieldType;
 import br.com.nuvemcustomfields.entity.LivePreview;
+import br.com.nuvemcustomfields.entity.LivePreviewComposition;
 import br.com.nuvemcustomfields.entity.PersonalizationField;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.PlanType;
@@ -85,6 +86,25 @@ class LivePreviewPurchasesTest {
                     String id = call.getArgument(5);
                     return call.getArgument(4).equals(boundItems.get(id)) ? List.of(id) : List.of();
                 });
+    }
+
+    @Test
+    void snapshotsTheSelectedVariantImageWithoutCarryingOtherVariantsIntoProduction() throws Exception {
+        var front = LivePreviewComposition.ofLegacy(preview, "Frente").faces().getFirst();
+        var composition = new LivePreviewComposition(List.of(new LivePreviewComposition.Face(
+                front.name(), front.imageId(), front.imageUrl(), front.areas(), List.of(
+                new LivePreviewComposition.VariantImage(VARIANT, 22L, "https://cdn.example.test/blue.jpg")))));
+        when(rule.getLivePreviewFacesJson()).thenReturn(composition.toJson());
+        String selected = LivePreviewPurchases.artifact(confirm("Ana", null));
+        assertThat(json.readTree(snapshots.get(selected)).at("/faces/0/imageUrl").asText())
+                .isEqualTo("https://cdn.example.test/blue.jpg");
+        assertThat(json.readTree(snapshots.get(selected)).at("/faces/0/variantImages").isMissingNode()).isTrue();
+
+        when(rule.getLivePreviewFacesJson()).thenReturn(new LivePreviewComposition(List.of(front)).toJson());
+        String fallback = LivePreviewPurchases.artifact(confirm("Bia", null));
+        assertThat(json.readTree(snapshots.get(fallback)).at("/faces/0/imageUrl").asText()).isEqualTo(preview.imageUrl());
+        assertThat(json.readTree(snapshots.get(selected)).at("/faces/0/imageUrl").asText())
+                .isEqualTo("https://cdn.example.test/blue.jpg");
     }
 
     @Test

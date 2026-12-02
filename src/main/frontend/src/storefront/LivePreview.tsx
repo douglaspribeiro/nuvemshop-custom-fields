@@ -1,6 +1,6 @@
 import { Column, Image, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeComponent, NubeComponentStyle } from "@tiendanube/nube-sdk-types";
-import type { PersonalizationConfig, StyledPreviewArea } from "../shared/config";
+import type { LivePreviewFace, PersonalizationConfig, StyledPreviewArea } from "../shared/config";
 import { messages } from "../shared/i18n";
 import { keyOf, type ValueMap } from "./values";
 
@@ -11,7 +11,7 @@ const textAlignments = { START: "left", CENTER: "center", END: "right" } as cons
 const graphemeSegmenter = typeof Intl.Segmenter === "function"
     ? new Intl.Segmenter(undefined, {granularity: "grapheme"}) : undefined;
 
-function facesOf(config: PersonalizationConfig) {
+function facesOf(config: PersonalizationConfig): LivePreviewFace[] {
     if (config.livePreviewFaces) return config.livePreviewFaces;
     const legacy = config.livePreview;
     return legacy ? [{name: "", imageUrl: legacy.imageUrl, areas: [{
@@ -70,9 +70,10 @@ function positionedText(text: string, area: StyledPreviewArea, key: number): Nub
     </Column>;
 }
 
-export function livePreview(config: PersonalizationConfig, values: ValueMap, index: number, onFaceChange: (index: number) => void) {
+export function livePreview(config: PersonalizationConfig, values: ValueMap, index: number, onFaceChange: (index: number) => void, variantId?: number) {
     const {faces, face, areas} = fieldsFor(config, index);
     if (!face || !areas.length) return undefined;
+    const imageUrl = face.variantImages?.find(image => image.variantId === variantId)?.imageUrl ?? face.imageUrl;
     const copy = messages(config.locale);
     const namedAreas = areas.map(({area, field}) => {
         const input = values[keyOf(field)];
@@ -81,7 +82,7 @@ export function livePreview(config: PersonalizationConfig, values: ValueMap, ind
     const photo: NubeComponent = {type: "col", gap: 0, style: {position: "relative", overflow: "hidden", width: "100%",
         containerType: "inline-size", backgroundColor: "color-mix(in srgb, var(--main-foreground, #303030) 5%, transparent)"},
         children: [
-            <Image src={face.imageUrl} alt={copy.livePreviewImage} width="100%" style={{display: "block", height: "auto", margin: "0"}}/>,
+            <Image src={imageUrl} alt={copy.livePreviewImage} width="100%" style={{display: "block", height: "auto", margin: "0"}}/>,
             ...namedAreas.flatMap(({area, text}, key) => text ? [positionedText(text, area, key)] : []),
         ]};
     const instruction = namedAreas.some(area => area.text) ? copy.livePreviewGuide

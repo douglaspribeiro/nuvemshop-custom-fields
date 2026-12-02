@@ -58,7 +58,11 @@ export type StyledPreviewArea = LivePreviewArea & {
     curve: number;
 };
 
-export type LivePreviewFace = {name: string; imageUrl: string; areas: StyledPreviewArea[]};
+type PreviewVariantImage = {variantId: number; imageUrl: string};
+
+export type LivePreviewFace = {
+    name: string; imageUrl: string; areas: StyledPreviewArea[]; variantImages?: PreviewVariantImage[];
+};
 
 export type PersonalizationConfig = {
     variantRestricted?: boolean;
@@ -152,7 +156,13 @@ function normalizePreviewFaces(faces: LivePreviewFace[] | undefined): LivePrevie
         && face.areas.every(area => validPreviewArea(area) && ["SANS", "SERIF", "MONO"].includes(area.font)
             && typeof area.color === "string" && /^#[a-f0-9]{6}$/i.test(area.color) && within(area.size, 2, 15)
             && ["START", "CENTER", "END"].includes(area.alignment) && within(area.rotation, -90, 90)
-            && within(area.curve, -60, 60)));
+            && within(area.curve, -60, 60)))
+        .map(({variantImages, ...face}) => ({
+            ...face,
+            variantImages: Array.isArray(variantImages) ? variantImages
+                .filter(image => image && Number.isSafeInteger(image.variantId) && image.variantId > 0
+                    && validPreviewImage(image.imageUrl)) : [],
+        }));
 }
 
 function normalize(config: PersonalizationConfig): PersonalizationConfig {

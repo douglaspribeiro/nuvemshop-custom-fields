@@ -265,6 +265,44 @@ describe("SDK storefront without a legacy script", () => {
         expect(preview).toContain("rotate(59.98deg)");
     });
 
+    it("switches the face image by eligible variant and returns to the base image without clearing text", async () => {
+        state.store.theme = "other";
+        const page = state.location.page;
+        if (page.type !== "product") throw new Error("expected product");
+        page.data.product.variants.push({...page.data.product.variants[0], id: 102},
+            {...page.data.product.variants[0], id: 103});
+        state.location.url = "https://shop.example.test/product?variant=101";
+        const area = {fieldId: 14, left: 10, top: 20, width: 70, height: 40, font: "SANS", color: "#ffffff",
+            size: 7, alignment: "CENTER", rotation: 0, curve: 0};
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true, variantRestricted: true, variantIds: [101, 102],
+            fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+            livePreviewFaces: [{name: "Frente", imageUrl: "https://cdn.example.test/base.jpg", areas: [area],
+                variantImages: [{variantId: 101, imageUrl: "https://cdn.example.test/blue.jpg"},
+                    {variantId: 102, imageUrl: "javascript:invalid()"}]}],
+        })}));
+        await boot();
+        field(currentTree())!.onChange!({value: "Ana"});
+        const preview = () => {
+            const updates = render.mock.calls.filter(([slot]) => slot === "after_product_detail_price");
+            return JSON.stringify(updates[updates.length - 1]?.[1]);
+        };
+        const select = (variant_id: number, product_id = 341531127) => listeners.get("product:variant_selected")!({
+            ...state, eventPayload: {variant_id, product_id},
+        } as unknown as NubeSDKState);
+        expect(preview()).toContain("blue.jpg");
+        select(102);
+        expect(preview()).toContain("base.jpg");
+        expect(preview()).toContain("Ana");
+        select(101, 42);
+        expect(preview()).toContain("base.jpg");
+        select(101);
+        expect(preview()).toContain("blue.jpg");
+        expect(preview()).toContain("Ana");
+        select(103);
+        expect(nube.clearSlot).toHaveBeenCalledWith("after_product_detail_price");
+    });
+
     it("keeps the standard form when the preview configuration is invalid", async () => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
             ...DISABLED, enabled: true,
