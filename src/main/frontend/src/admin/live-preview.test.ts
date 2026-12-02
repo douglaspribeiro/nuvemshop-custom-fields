@@ -16,10 +16,18 @@ const editorHtml = `<form data-live-preview-form data-loading="Carregando" data-
             <option value="11" data-image-url="https://cdn.example.test/front.jpg">Imagem 1</option>
             <option value="22" data-image-url="https://cdn.example.test/back.jpg">Imagem 2</option>
         </select>
+        <div data-variant-images></div><button type="button" data-add-variant-image>Adicionar variação</button>
         <figure data-live-preview-figure hidden><img data-live-preview-image><div data-areas-overlay></div></figure>
         <p data-image-status></p><div data-areas></div>
         <button type="button" data-add-area>Adicionar área</button>
         <button type="button" data-remove-face>Remover face</button>
+    </fieldset></template>
+    <template data-variant-image-template><fieldset data-variant-image>
+        <select name="previewVariantId"><option value="">Selecione</option><option value="101">Azul</option><option value="102">Verde</option></select>
+        <select name="previewVariantImageId"><option value="">Selecione</option>
+            <option value="22" data-image-url="https://cdn.example.test/back.jpg">Imagem 2</option>
+        </select>
+        <button type="button" data-remove-variant-image>Remover vínculo</button>
     </fieldset></template>
     <template data-area-template><fieldset data-area>
         <select name="fieldId"><option value="">Selecione</option><option value="31">Nome</option></select>
@@ -88,6 +96,30 @@ it("submits both faces and their text controls and moves keyboard focus when a f
         const payload = JSON.parse(form.querySelector<HTMLInputElement>("[name='composition']")!.value);
         expect(payload.faces[0]).toEqual({name: "Frente", imageId: 11, areas: [area]});
         expect(payload.faces[1]).toMatchObject({name: "Verso", imageId: 22, areas: [{fieldId: 31, curve: 0, font: "SANS"}]});
+    } finally {
+        dom.window.close();
+    }
+});
+
+it("reopens a saved variant image, serializes the link and restores the fallback on removal", () => {
+    const {dom, form} = setup([{name: "Frente", imageId: 11, areas: [area],
+        variantImages: [{variantId: 101, imageId: 22}]}]);
+    try {
+        const image = form.querySelector("img")!;
+        const variant = form.querySelector<HTMLSelectElement>("[name='previewVariantId']")!;
+        const picker = form.querySelector<HTMLSelectElement>("[name='previewVariantImageId']")!;
+        expect(variant.value).toBe("101");
+        expect(picker.value).toBe("22");
+        picker.dispatchEvent(new dom.window.Event("change"));
+        expect(image.src).toContain("back.jpg");
+        form.dispatchEvent(new dom.window.Event("submit", {cancelable: true}));
+        const JSONInput = form.querySelector<HTMLInputElement>("[name='composition']")!;
+        expect(JSON.parse(JSONInput.value).faces[0].variantImages).toEqual([{variantId: 101, imageId: 22}]);
+        form.querySelector<HTMLButtonElement>("[data-remove-variant-image]")!.click();
+        expect(image.src).toContain("front.jpg");
+        expect(dom.window.document.activeElement).toBe(form.querySelector("[data-add-variant-image]"));
+        form.dispatchEvent(new dom.window.Event("submit", {cancelable: true}));
+        expect(JSON.parse(JSONInput.value).faces[0]).not.toHaveProperty("variantImages");
     } finally {
         dom.window.close();
     }

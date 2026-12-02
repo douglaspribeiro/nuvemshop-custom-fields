@@ -69,7 +69,8 @@ public class LivePreviewPurchases {
     public static List<Face> visibleFaces(PersonalizationRule rule, Set<Long> textFields) {
         if (rule.getLivePreviewFacesJson() != null) {
             try {
-                return LivePreviewComposition.fromJson(rule.getLivePreviewFacesJson()).visible(textFields);
+                return LivePreviewComposition.fromJson(rule.getLivePreviewFacesJson()).visible(textFields,
+                        rule.isVariantRestricted() ? Set.copyOf(rule.getVariantIds()) : null);
             } catch (IllegalArgumentException invalid) {
                 return List.of();
             }
@@ -130,7 +131,8 @@ public class LivePreviewPurchases {
                 .collect(Collectors.toSet());
         var texts = textValues(fields, areaFields, request.properties());
         var originals = originals(storeId, request, fields, uploadSession, now);
-        var snapshot = new Snapshot(1, faces, texts, originals);
+        var selectedFaces = faces.stream().map(face -> face.forVariant(request.variantId())).toList();
+        var snapshot = new Snapshot(1, selectedFaces, texts, originals);
         String id = UUID.randomUUID().toString();
         jdbc.update("""
                 insert into live_preview_purchases (id,store_id,product_id,variant_id,snapshot,created_at,expires_at)

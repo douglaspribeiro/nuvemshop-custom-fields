@@ -50,7 +50,9 @@ public class LivePreviewController {
         }
         model.addAttribute("previewToken", token);
         try {
-            model.addAttribute("catalogImages", preview.images(store, productId));
+            var catalog = preview.catalog(store, productId);
+            model.addAttribute("catalogImages", catalog.images());
+            model.addAttribute("catalogVariants", preview.eligibleVariants(rule, catalog));
         } catch (RestClientException | IllegalArgumentException unavailable) {
             model.addAttribute("catalogUnavailable", true);
             model.addAttribute("catalogImages", List.of());
@@ -66,7 +68,7 @@ public class LivePreviewController {
         LivePreviewComposition draft = null;
         try {
             draft = LivePreviewComposition.fromJson(composition);
-            preview.saveComposition(store, productId, draft, preview.images(store, productId));
+            preview.saveComposition(store, productId, draft, preview.catalog(store, productId));
             flash.addFlashAttribute("previewSaved", true);
         } catch (RestClientException unavailable) {
             flash.addFlashAttribute("previewError", "live.preview.catalog.error");
@@ -87,7 +89,7 @@ public class LivePreviewController {
         Store store = authorized(session, token);
         preview.requireRule(store, productId);
         try {
-            var image = preview.images(store, productId).stream().filter(item -> imageId == item.id())
+            var image = preview.catalog(store, productId).images().stream().filter(item -> imageId == item.id())
                     .findFirst().orElseThrow(IllegalArgumentException::new);
             preview.save(store, productId, new LivePreview(imageId, image.url(), fieldId, left, top, width, height));
             flash.addFlashAttribute("previewSaved", true);

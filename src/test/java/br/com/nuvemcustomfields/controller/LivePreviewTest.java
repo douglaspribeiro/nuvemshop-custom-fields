@@ -191,7 +191,8 @@ class LivePreviewTest {
         when(rules.findWithFieldsByStoreIdAndProductId(7L, 45L)).thenReturn(Optional.of(ownerRule));
         var upgraded = new LivePreviewComposition(List.of(new LivePreviewComposition.Face(
                 "Frente", saved.imageId(), null, legacy.areas())));
-        service.saveComposition(owner, 45L, upgraded, List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1)));
+        service.saveComposition(owner, 45L, upgraded, new LivePreviewService.Catalog(
+                List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1)), List.of()));
         assertThat(ownerRule.getLivePreview()).isEqualTo(saved);
         assertThat(LivePreviewComposition.fromJson(ownerRule.getLivePreviewFacesJson()).faces().getFirst().name())
                 .isEqualTo("Frente");
@@ -214,7 +215,7 @@ class LivePreviewTest {
                 color, size, LivePreviewComposition.Alignment.END, degrees, curve);
         var back = new LivePreviewComposition.Face("Verso", imageId, null, List.of(badArea));
         var draft = new LivePreviewComposition(List.of(front, back));
-        var catalog = List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1));
+        var catalog = new LivePreviewService.Catalog(List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1)), List.of());
         assertThatThrownBy(() -> service.saveComposition(owner, 45L, draft, catalog)).isInstanceOf(IllegalArgumentException.class);
         assertThat(ownerRule.getLivePreview()).isEqualTo(saved);
         assertThat(ownerRule.getLivePreviewFacesJson()).isNull();
@@ -229,8 +230,8 @@ class LivePreviewTest {
         var curve = new LivePreviewComposition.Area(91L, 15, 10, 60, 30, LivePreviewComposition.Font.MONO,
                 "#345abc", 6, LivePreviewComposition.Alignment.END, -30, 55);
         var back = new LivePreviewComposition.Face("Verso", 456L, "https://untrusted.example.test/image.png", List.of(curve));
-        var catalog = List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1),
-                new LivePreviewService.CatalogImage(456L, "https://cdn.example.test/back.jpg", 2));
+        var catalog = new LivePreviewService.Catalog(List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1),
+                new LivePreviewService.CatalogImage(456L, "https://cdn.example.test/back.jpg", 2)), List.of());
         var draft = new LivePreviewComposition(List.of(front, back));
         ownerRule.setVariantRestricted(true);
         ownerRule.setVariantIds(List.of(987L));
@@ -251,6 +252,62 @@ class LivePreviewTest {
         assertThat(withoutText.livePreview()).isNull();
         assertThat(withoutText.livePreviewFaces()).isEmpty();
         assertThat(withoutText.fields()).hasSize(1);
+    }
+
+    @Test
+    void persistsOnlyCatalogImagesForEligibleVariantsAndPublishesTheBaseAndOverrides() throws Exception {
+        var stores = mock(StoreRepository.class);
+        var limits = mock(PlanLimitService.class);
+        configureStorefront(stores, limits, owner, ownerRule);
+        when(api.getCatalogProduct(owner, 45L)).thenReturn(new ObjectMapper().readTree("""
+                {"images":[{"id":123,"src":"https://cdn.example.test/example.jpg"},
+                           {"id":456,"src":"https://cdn.example.test/blue.jpg"}],
+                 "variants":[{"id":987,"product_id":45},{"id":988,"product_id":45},
+                             {"id":989,"product_id":46}]}
+                """));
+        ownerRule.setVariantRestricted(true);
+        ownerRule.setVariantIds(List.of(987L));
+        var face = LivePreviewComposition.ofLegacy(saved, "Frente").faces().getFirst();
+        var catalog = service.catalog(owner, 45L);
+        assertThat(service.eligibleVariants(ownerRule, catalog)).extracting(NuvemshopApiClient.ProductVariant::id)
+                .containsExactly(987L);
+
+        var mapping = new LivePreviewComposition.VariantImage(987L, 456L, "https://untrusted.example.test/injected.png");
+        service.saveComposition(owner, 45L, withVariantImages(face, List.of(mapping)), catalog);
+        String stored = ownerRule.getLivePreviewFacesJson();
+        var savedFace = LivePreviewComposition.fromJson(stored).faces().getFirst();
+        assertThat(savedFace.variantImages()).containsExactly(
+                new LivePreviewComposition.VariantImage(987L, 456L, "https://cdn.example.test/blue.jpg"));
+        assertThat(savedFace.forVariant(987L).imageId()).isEqualTo(456L);
+        assertThat(savedFace.forVariant(988L).imageId()).isEqualTo(123L);
+        var publicFace = publicController(stores, limits).getFields(7L, 45L, "", new MockHttpServletRequest())
+                .livePreviewFaces().getFirst();
+        assertThat(publicFace.imageUrl()).isEqualTo(saved.imageUrl());
+        assertThat(publicFace.variantImages()).extracting(variant -> variant.imageUrl())
+                .containsExactly("https://cdn.example.test/blue.jpg");
+        assertThat(publicController(stores, limits).getFields(8L, 45L, "", new MockHttpServletRequest())
+                .livePreviewFaces()).isEmpty();
+
+        for (var invalid : List.of(List.of(mapping, mapping),
+                List.of(new LivePreviewComposition.VariantImage(987L, 555L, null)),
+                List.of(new LivePreviewComposition.VariantImage(988L, 456L, null)),
+                List.of(new LivePreviewComposition.VariantImage(989L, 456L, null)))) {
+            assertThatThrownBy(() -> service.saveComposition(owner, 45L, withVariantImages(face, invalid), catalog))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThat(ownerRule.getLivePreviewFacesJson()).isEqualTo(stored);
+        }
+
+        ownerRule.setVariantIds(List.of(988L));
+        var restricted = publicController(stores, limits).getFields(7L, 45L, "", new MockHttpServletRequest())
+                .livePreviewFaces().getFirst();
+        assertThat(restricted.imageUrl()).isEqualTo(saved.imageUrl());
+        assertThat(restricted.variantImages()).isEmpty();
+    }
+
+    private static LivePreviewComposition withVariantImages(LivePreviewComposition.Face face,
+                                                              List<LivePreviewComposition.VariantImage> images) {
+        return new LivePreviewComposition(List.of(new LivePreviewComposition.Face(face.name(), face.imageId(),
+                face.imageUrl(), face.areas(), images)));
     }
 
     private PublicPersonalizationController publicController(StoreRepository stores, PlanLimitService limits) {

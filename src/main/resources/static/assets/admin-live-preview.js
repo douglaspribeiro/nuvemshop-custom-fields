@@ -6,6 +6,7 @@
     const addFaceButton = form.querySelector("[data-add-face]");
     const status = form.querySelector("[data-composition-status]");
     const faceTemplate = form.querySelector("[data-face-template]");
+    const variantImageTemplate = form.querySelector("[data-variant-image-template]");
     const areaTemplate = form.querySelector("[data-area-template]");
     const {maxFaces = "4", maxAreas = "4", faceLabel = "Face", invalid, loading, error} = form.dataset;
     const coordinates = ["left", "top", "width", "height"];
@@ -86,8 +87,9 @@
         const figure = face.querySelector("[data-live-preview-figure]");
         const image = face.querySelector("[data-live-preview-image]");
         const imageStatus = face.querySelector("[data-image-status]");
-        function selectImage() {
-            const url = picker.selectedOptions[0]?.dataset.imageUrl;
+        function selectImage(imagePicker = picker) {
+            const url = imagePicker.selectedOptions[0]?.dataset.imageUrl || picker.selectedOptions[0]?.dataset.imageUrl;
+            if (url && image.getAttribute("src") === url && !figure.hidden) return;
             figure.hidden = true;
             imageStatus.textContent = url ? loading : "";
             if (url) image.src = url;
@@ -104,7 +106,42 @@
             figure.hidden = true;
             imageStatus.textContent = error;
         });
-        picker.addEventListener("change", selectImage);
+        picker.addEventListener("change", () => selectImage());
+        const addVariantButton = face.querySelector("[data-add-variant-image]");
+        if (addVariantButton) {
+            const bindings = face.querySelector("[data-variant-images]");
+            function updateVariantChoices() {
+                const variants = [...bindings.querySelectorAll('[name="previewVariantId"]')];
+                const used = new Set(variants.map(select => select.value).filter(Boolean));
+                for (const select of variants) {
+                    for (const option of select.options) {
+                        option.disabled = option.value !== select.value && used.has(option.value);
+                    }
+                }
+                addVariantButton.disabled = variants.length >=
+                    variantImageTemplate.content.querySelector('[name="previewVariantId"]').options.length - 1;
+            }
+            function addVariantImage(setting = {}) {
+                const row = variantImageTemplate.content.firstElementChild.cloneNode(true);
+                bindings.append(row);
+                const variant = input(row, "previewVariantId");
+                const variantImage = input(row, "previewVariantImageId");
+                variant.value = setting.variantId ?? "";
+                variantImage.value = setting.imageId ?? "";
+                variant.addEventListener("change", updateVariantChoices);
+                variantImage.addEventListener("change", () => selectImage(variantImage));
+                row.querySelector("[data-remove-variant-image]").addEventListener("click", () => {
+                    row.remove();
+                    updateVariantChoices();
+                    selectImage();
+                    addVariantButton.focus();
+                });
+                updateVariantChoices();
+                return variant;
+            }
+            (value.variantImages ?? []).forEach(addVariantImage);
+            addVariantButton.addEventListener("click", () => addVariantImage().focus());
+        }
         face.querySelector("[data-add-area]").addEventListener("click", () => {
             input(addArea(face), "fieldId").focus();
         });
@@ -148,7 +185,12 @@
                 areas.push({...geometry, fieldId: Number(input(area, "fieldId").value),
                     font: input(area, "font").value, color: input(area, "color").value, alignment: input(area, "alignment").value});
             }
-            items.push({name: input(face, "faceName").value, imageId: Number(input(face, "imageId").value), areas});
+            const variantImages = [...face.querySelectorAll("[data-variant-image]")].map(row => ({
+                variantId: Number(input(row, "previewVariantId").value),
+                imageId: Number(input(row, "previewVariantImageId").value),
+            }));
+            items.push({name: input(face, "faceName").value, imageId: Number(input(face, "imageId").value), areas,
+                ...(variantImages.length ? {variantImages} : {})});
         }
         input(form, "composition").value = JSON.stringify({faces: items});
     });

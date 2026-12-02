@@ -1,8 +1,10 @@
 package br.com.nuvemcustomfields.entity;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -12,6 +14,7 @@ import java.util.function.Function;
 public record LivePreviewComposition(List<Face> faces) {
     public static final int MAX_FACES = 4;
     public static final int MAX_AREAS = 4;
+    public static final int MAX_JSON_LENGTH = 16_384;
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
             .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
@@ -19,7 +22,25 @@ public record LivePreviewComposition(List<Face> faces) {
     public enum Font { SANS, SERIF, MONO }
     public enum Alignment { START, CENTER, END }
 
-    public record Face(String name, Long imageId, String imageUrl, List<Area> areas) {
+    public record VariantImage(Long variantId, Long imageId, String imageUrl) {}
+
+    public record Face(String name, Long imageId, String imageUrl, List<Area> areas,
+                       @JsonInclude(JsonInclude.Include.NON_EMPTY) List<VariantImage> variantImages) {
+        public Face(String name, Long imageId, String imageUrl, List<Area> areas) {
+            this(name, imageId, imageUrl, areas, List.of());
+        }
+
+        public Face {
+            if (variantImages == null) variantImages = List.of();
+        }
+
+        public Face forVariant(long variantId) {
+            return variantImages.stream()
+                    .filter(image -> image.variantId() == variantId)
+                    .findFirst().map(image -> new Face(name, image.imageId(), image.imageUrl(), areas))
+                    .orElseGet(() -> new Face(name, imageId, imageUrl, areas));
+        }
+
         public LivePreview legacy() {
             Area area = areas.getFirst();
             return new LivePreview(imageId, imageUrl, area.fieldId(), area.left(), area.top(), area.width(), area.height());
@@ -47,7 +68,7 @@ public record LivePreviewComposition(List<Face> faces) {
     }
 
     public static LivePreviewComposition fromJson(String json) {
-        if (json == null || json.length() > 16_384) throw invalid();
+        if (json == null || json.length() > MAX_JSON_LENGTH) throw invalid();
         try {
             var value = JSON.readValue(json, LivePreviewComposition.class);
             if (value == null) throw invalid();
@@ -66,7 +87,7 @@ public record LivePreviewComposition(List<Face> faces) {
     }
 
     /** Canonicalize only after all faces and areas are checked. Image URLs come from the store catalog. */
-    public LivePreviewComposition validated(Set<Long> fieldIds, Function<Long, String> catalogUrl) {
+    public LivePreviewComposition validated(Set<Long> fieldIds, Function<Long, String> catalogUrl, Set<Long> variantIds) {
         if (faces == null || faces.isEmpty() || faces.size() > MAX_FACES) throw invalid();
         Set<String> names = new HashSet<>();
         return new LivePreviewComposition(faces.stream().map(face -> {
@@ -78,17 +99,34 @@ public record LivePreviewComposition(List<Face> faces) {
             String url = catalogUrl.apply(face.imageId);
             if (!LivePreview.validImageUrl(url) || face.areas.stream().anyMatch(
                     area -> area == null || !area.valid() || !fieldIds.contains(area.fieldId))) throw invalid();
-            return new Face(name, face.imageId, url, List.copyOf(face.areas));
+            return new Face(name, face.imageId, url, List.copyOf(face.areas),
+                    validatedVariantImages(face.variantImages, catalogUrl, variantIds));
         }).toList());
     }
 
-    public List<Face> visible(Set<Long> fieldIds) {
+    private static List<VariantImage> validatedVariantImages(List<VariantImage> images,
+                                                              Function<Long, String> catalogUrl, Set<Long> variantIds) {
+        Set<Long> seen = new HashSet<>();
+        return images.stream().map(image -> {
+            if (image == null || image.variantId() == null || !variantIds.contains(image.variantId())
+                    || !seen.add(image.variantId()) || image.imageId() == null || image.imageId() <= 0) throw invalid();
+            String url = catalogUrl.apply(image.imageId());
+            if (!LivePreview.validImageUrl(url)) throw invalid();
+            return new VariantImage(image.variantId(), image.imageId(), url);
+        }).sorted(Comparator.comparingLong(VariantImage::variantId)).toList();
+    }
+
+    public List<Face> visible(Set<Long> fieldIds, Set<Long> allowedVariants) {
         if (faces == null || faces.size() > MAX_FACES) return List.of();
         return faces.stream()
                 .filter(face -> face != null && face.name != null && !face.name.isBlank()
                         && LivePreview.validImageUrl(face.imageUrl) && face.areas != null && face.areas.size() <= MAX_AREAS)
                 .map(face -> new Face(face.name, face.imageId, face.imageUrl, face.areas.stream()
-                        .filter(area -> area != null && area.valid() && fieldIds.contains(area.fieldId)).toList()))
+                        .filter(area -> area != null && area.valid() && fieldIds.contains(area.fieldId)).toList(),
+                        face.variantImages.stream().filter(image -> image != null && image.variantId() != null
+                                && image.variantId() > 0 && image.imageId() != null && image.imageId() > 0
+                                && LivePreview.validImageUrl(image.imageUrl())
+                                && (allowedVariants == null || allowedVariants.contains(image.variantId()))).toList()))
                 .filter(face -> !face.areas.isEmpty()).toList();
     }
 
