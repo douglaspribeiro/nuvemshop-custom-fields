@@ -141,3 +141,29 @@ it("prevents submitting an oversized saved model based on catalog URLs and allow
         dom.window.close();
     }
 });
+
+it.each([0, 1])("counts the reopened non-breaking space with %i byte(s) missing from the save limit", missingBytes => {
+    const faces = [
+        {name: "Frente", imageId: 11, imageUrl: "https://cdn.example.test/front.jpg", areas: [area]},
+        {name: "Frente\u00a0", imageId: 22, imageUrl: "https://cdn.example.test/back.jpg", areas: [area]},
+    ];
+    const canonicalBytes = Buffer.byteLength(JSON.stringify({faces}));
+    const html = editorHtml.replace('data-max-composition-bytes="65535"',
+        `data-max-composition-bytes="${canonicalBytes - missingBytes}"`);
+    const {dom, form} = setup(faces, html);
+    try {
+        const names = form.querySelectorAll<HTMLInputElement>("[name='faceName']");
+        expect(names[1].value).toBe(faces[1].name);
+        names[0].value = " \u2003Frente ";
+
+        expect(form.dispatchEvent(new dom.window.Event("submit", {cancelable: true}))).toBe(missingBytes === 0);
+        if (missingBytes === 0) {
+            const payload = JSON.parse(form.querySelector<HTMLInputElement>("[name='composition']")!.value);
+            expect(payload.faces.map((face: {name: string}) => face.name)).toEqual([names[0].value, faces[1].name]);
+        } else {
+            expect(form.querySelector("[data-composition-status]")?.textContent).toBe("Composição excede o tamanho máximo");
+        }
+    } finally {
+        dom.window.close();
+    }
+});

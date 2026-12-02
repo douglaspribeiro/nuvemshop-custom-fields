@@ -14,6 +14,9 @@
     const defaults = {left: 20, top: 40, width: 60, height: 20, font: "SANS", color: "#ffffff",
         size: 7, alignment: "CENTER", rotation: 0, curve: 0};
 
+    // Match Java String.strip() for the size estimate, including its treatment of non-breaking spaces.
+    const faceNamePadding = /^[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+|[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+$/g;
+
     function input(container, name) {
         return container.querySelector(`[name="${name}"]`);
     }
@@ -191,12 +194,13 @@
                     imageUrl: picker.selectedOptions[0]?.dataset.imageUrl};
             });
             const picker = input(face, "imageId");
-            items.push({name: input(face, "faceName").value.trim(), imageId: Number(picker.value),
+            items.push({name: input(face, "faceName").value, imageId: Number(picker.value),
                 imageUrl: picker.selectedOptions[0]?.dataset.imageUrl, areas,
                 ...(variantImages.length ? {variantImages} : {})});
         }
         // The catalog URLs are included only in the size estimate. The server resolves them independently.
-        if (new Blob([JSON.stringify({faces: items})]).size > Number(maxCompositionBytes)) {
+        const estimatedFaces = items.map(face => ({...face, name: face.name.replace(faceNamePadding, "")}));
+        if (new Blob([JSON.stringify({faces: estimatedFaces})]).size > Number(maxCompositionBytes)) {
             event.preventDefault();
             status.textContent = tooLarge;
             return;
