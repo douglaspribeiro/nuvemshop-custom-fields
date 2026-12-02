@@ -3,6 +3,7 @@ package br.com.nuvemcustomfields.controller;
 import br.com.nuvemcustomfields.service.NexoSessionTokenService;
 import br.com.nuvemcustomfields.restock.RestockAccess;
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
+import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import jakarta.servlet.http.HttpSession;
@@ -46,7 +47,7 @@ public class AdminEmbeddedController {
             LOGGER.debug("admin.embedded.session_present store_id={}", id);
             return "redirect:"+OrderFilesLinkController.afterAuthentication(session,id);
         }
-        LOGGER.debug("admin.embedded.open session_id={}", session.getId());
+        LOGGER.debug("admin.embedded.open");
         model.addAttribute("nuvemshopClientId", properties.clientId());
         return "admin/embedded";
     }
@@ -63,8 +64,9 @@ public class AdminEmbeddedController {
             return storeRepository.findActiveByStoreId(storeId)
                     .map(store -> {
                         session.removeAttribute(RestockAccess.SESSION);
+                        BackofficeSessionInterceptor.clearStoreMode(session, false);
                         session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, store.getStoreId());
-                        LOGGER.info("admin.nexo.session.created session_id={} store_id={}", session.getId(), store.getStoreId());
+                        LOGGER.info("admin.nexo.session.created store_id={}", store.getStoreId());
                         return ResponseEntity.ok(Map.<String, Object>of("redirect", OrderFilesLinkController.afterAuthentication(session,store.getStoreId())));
                     })
                     .orElseGet(() -> {

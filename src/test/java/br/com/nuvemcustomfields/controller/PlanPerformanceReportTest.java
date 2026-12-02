@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
@@ -34,7 +36,7 @@ class PlanPerformanceReportTest {
 
     @BeforeEach void setup() {
         session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
     }
     Store store(long id, PlanType plan) {
         var s = new Store(); s.setStoreId(id); s.setStoreName("Relatório " + id); s.setPlan(plan); s.setAccessToken("fixture-token"); s.setScope("read_orders");

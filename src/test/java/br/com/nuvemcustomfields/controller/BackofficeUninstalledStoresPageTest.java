@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.entity.StoreOrderSales;
@@ -79,7 +81,7 @@ class BackofficeUninstalledStoresPageTest {
         stores.save(uninstalled);
 
         session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
     }
 
     @AfterEach

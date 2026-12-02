@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.service;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
@@ -195,7 +197,7 @@ class WinbackDiscountIntegrationTest {
                 .andExpect(status().isBadRequest());
         campaignService.respond(feedback.getId(), "MISSING_FEATURE", "Upload de arquivos", false);
         assertThat(campaign.getFeatureStatus()).isEqualTo("NOVA");
-        var session = new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        var session = new MockHttpSession(); backofficeAdmin(session);
         mvc.perform(get("/backoffice/winback/" + campaign.getId()).session(session)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Solicitação de funcionalidade")));
         campaignService.featureStatus(campaign.getId(), "ENTREGUE"); campaignService.featureStatus(campaign.getId(), "ENTREGUE");

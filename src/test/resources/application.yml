@@ -7,6 +7,10 @@ spring:
     url: jdbc:h2:mem:${random.uuid};MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
     username: sa
     password:
+  sql:
+    init:
+      schema-locations: classpath:db/migration/V109__backoffice_operators.sql
+      data-locations: classpath:backoffice-test-data.sql
   flyway:
     enabled: false
   jpa:
@@ -38,10 +42,6 @@ nuvemshop:
     premium-amount: 9.99
     premium-plus-amount: 19.99
     premium-ultra-amount: 59.90
-
-backoffice:
-  username: admin
-  password: admin
 
 pricing:
   fx-estimates:

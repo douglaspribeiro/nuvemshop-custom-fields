@@ -292,8 +292,6 @@ A configuracao padrao fica em `src/main/resources/application.yml`. As principai
 | `MERCADO_PAGO_PREMIUM_PLUS_AMOUNT` | `29.99` | Mensalidade Pro em BRL. |
 | `DISCORD_PAYMENT_WEBHOOK_URL` | vazio | URL privada do webhook que recebe avisos de pagamentos aprovados; nunca versionar o token. |
 | `DISCORD_SUPPORT_WEBHOOK_URL` | usa o webhook de pagamentos | URL opcional para avisos de novos chamados e respostas de lojas. |
-| `BACKOFFICE_USERNAME` | `admin` | Usuario do backoffice. |
-| `BACKOFFICE_PASSWORD` | `admin` | Senha do backoffice. |
 
 Para testar o OAuth localmente, `APP_BASE_URL` e `NUVEMSHOP_REDIRECT_URI` precisam apontar para uma URL acessivel pela Nuvemshop, normalmente via tunnel HTTPS.
 
@@ -473,7 +471,7 @@ ao vivo.
 
 ## Operacao
 
-O backoffice interno permite acompanhar lojas instaladas, status, eventos de plano, logs recentes, feature flags e relatorios gerenciais. As credenciais sao configuradas por `BACKOFFICE_USERNAME` e `BACKOFFICE_PASSWORD`.
+O backoffice interno permite acompanhar lojas instaladas, status, eventos de plano, logs recentes, feature flags e relatorios gerenciais. Consulte o [roteiro de contas nominais e recuperação](docs/backoffice-operadores.md).
 
 O painel soma unidades de pedidos pagos das lojas ativas: todas as unidades e as que possuem
 `products[].properties` de personalizacao. A sincronizacao historica consulta a API de pedidos

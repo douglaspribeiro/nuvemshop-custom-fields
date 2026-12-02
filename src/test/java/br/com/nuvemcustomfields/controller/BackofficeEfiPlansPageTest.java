@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.PaymentEnvironment;
 import br.com.nuvemcustomfields.payment.EfiGateway;
@@ -28,7 +30,7 @@ class BackofficeEfiPlansPageTest {
 
     private MockHttpSession session() {
         var session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
         return session;
     }
 

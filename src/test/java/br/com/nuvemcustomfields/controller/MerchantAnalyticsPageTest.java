@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.*;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -34,7 +36,8 @@ class MerchantAnalyticsPageTest {
             .doesNotContain("query-secret", "private-token", "private-owner@example.com");
     }
     @Test void operatorVisitsDoNotLoadTheMerchantAnalyticsTag() throws Exception {
-        var session=merchant(); session.setAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY,true);
+        var session=merchant(); backofficeAdmin(session);
+        BackofficeSessionInterceptor.enterStoreMode(session, (Long) session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY));
         String html=mvc.perform(get("/admin/help").session(session)).andExpect(status().isOk())
             .andReturn().getResponse().getContentAsString();
         assertThat(html).doesNotContain("googletagmanager.com/gtag/js", "admin_page_view");

@@ -39,7 +39,8 @@ public class AdminSessionInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
-        if (ComplementInstallations.standalone(request.getSession(false))) {
+        if (ComplementInstallations.standalone(request.getSession(false))
+                && !Boolean.TRUE.equals(request.getSession(false).getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY))) {
             String path = request.getRequestURI().substring(request.getContextPath().length());
             if (path.equals(ComplementInstallations.PANEL_PATH)
                     || path.startsWith(ComplementInstallations.PANEL_PATH + "/")) return true;
@@ -75,9 +76,8 @@ public class AdminSessionInterceptor implements HandlerInterceptor {
             }
         } else {
             LOGGER.warn(
-                    "admin.session.missing uri={} session_id={} store_id={}",
+                    "admin.session.missing uri={} store_id={}",
                     request.getRequestURI(),
-                    request.getSession().getId(),
                     storeId
             );
         }

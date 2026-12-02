@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.MerchantInterfacePreference.Choice;
@@ -55,7 +57,7 @@ class MerchantSupportAttachmentsTest {
         MockHttpSession owner = merchantSession(storeId);
         MockHttpSession anotherStore = merchantSession(788211L);
         MockHttpSession operator = new MockHttpSession();
-        operator.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(operator);
         byte[] bytes = "arquivo de diagnóstico".getBytes(java.nio.charset.StandardCharsets.UTF_8);
 
         mvc.perform(get("/support/").session(owner))
