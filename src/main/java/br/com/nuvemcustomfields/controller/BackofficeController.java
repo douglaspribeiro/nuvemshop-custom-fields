@@ -20,6 +20,7 @@ import br.com.nuvemcustomfields.service.ScriptInstallService;
 import br.com.nuvemcustomfields.service.SupportService;
 import br.com.nuvemcustomfields.service.PaymentSubscriptionService;
 import br.com.nuvemcustomfields.service.PaymentConfigurationService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -526,9 +527,15 @@ public class BackofficeController {
     }
 
     @PostMapping("/backoffice/flags")
-    public String saveFlag(@RequestParam String key, @RequestParam(defaultValue = "false") boolean enabled, @RequestParam(required = false) String description) {
-        LOGGER.info("backoffice.flags.save key={} enabled={}", key, enabled);
-        backofficeService.saveFlag(key, enabled, description);
+    public String saveFlag(@RequestParam String key, @RequestParam(defaultValue = "false") boolean enabled,
+                           @RequestParam(required = false) String description, HttpServletRequest request) {
+        try {
+            String savedKey = backofficeService.saveFlag(key, enabled, description);
+            BackofficeSessionInterceptor.usePersistedFlagTarget(request, savedKey);
+        } catch (IllegalArgumentException ex) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Chave da flag inválida.", ex);
+        }
         return "redirect:/backoffice/flags";
     }
 }

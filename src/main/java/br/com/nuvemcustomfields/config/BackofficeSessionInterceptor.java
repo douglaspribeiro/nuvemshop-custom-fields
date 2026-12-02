@@ -4,6 +4,7 @@ import br.com.nuvemcustomfields.backoffice.OperatorAccounts;
 import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Operator;
 import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Role;
 import br.com.nuvemcustomfields.complements.ComplementInstallations;
+import br.com.nuvemcustomfields.entity.FeatureFlag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -192,7 +193,21 @@ public class BackofficeSessionInterceptor implements HandlerInterceptor {
         return path.equals("/oauth/callback") || path.equals("/admin/embedded") || path.equals("/admin/nexo/session");
     }
 
+    public static void usePersistedFlagTarget(HttpServletRequest request, String persistedKey) {
+        if (request.getAttribute(AUDIT) instanceof Audit audit) {
+            request.setAttribute(AUDIT, new Audit(audit.actor(), audit.action(), flagTarget(persistedKey)));
+        }
+    }
+
+    private static String flagTarget(String input) {
+        String key = FeatureFlag.canonicalKey(input);
+        return key == null ? null : "flag:" + key;
+    }
+
     private static String auditTarget(HttpServletRequest request, String route, boolean mode, HttpSession session) {
+        if (route.equals("/backoffice/flags") && "POST".equals(request.getMethod())) {
+            return flagTarget(request.getParameter("key"));
+        }
         Object variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         if (variables instanceof Map<?, ?> values) {
             for (String field : new String[] {"ticketId", "storeId", "id", "productId", "orderId"}) {
