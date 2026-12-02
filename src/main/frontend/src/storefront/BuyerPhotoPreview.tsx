@@ -8,7 +8,8 @@ type Pose = {x: number; y: number; zoom: number; crop: boolean; rotation: number
 type Status = "loading" | "image" | "pdf" | "error";
 type Frame = {node: NubeComponent; source: string; field: number; status: Status};
 type Context = {store: number; product: number; variant?: number};
-type PhotoSource = {productId: number; variantId: number; fieldId: number; references: string[]};
+type ImageScope = {productId: number; variantId: number; fieldId: number};
+type ImageCheck = ImageScope & ({references: string[]} | {imageId: string});
 type Placement = {face: number; area: number; pose: Pose; field: number; value: string};
 const INITIAL: Pose = {x: 0, y: 0, zoom: 100, crop: false, rotation: 0};
 
@@ -28,16 +29,21 @@ function optionImagePath(url: string | undefined, store: number) {
     return undefined;
 }
 
-export async function verifyUnseenPhotos(store: number, sources: PhotoSource[], token: string) {
+export async function verifyUnseenImages(store: number, sources: ImageCheck[], token?: string) {
     const signal = AbortSignal.timeout(8000);
     for (const source of sources) {
-        const response = await fetch(`${appOrigin()}/public/stores/${store}/buyer-uploads/preview-image`, {
-            method: "POST", credentials: "omit", cache: "no-store", signal,
-            headers: {"Content-Type": "application/json", "X-Upload-Session": token}, body: JSON.stringify(source),
+        const option = "imageId" in source;
+        if (!option && !token) return false;
+        const endpoint = option ? "preview-option" : "preview-image";
+        const headers: Record<string, string> = {"Content-Type": "application/json"};
+        if (!option && token) headers["X-Upload-Session"] = token;
+        const response = await fetch(`${appOrigin()}/public/stores/${store}/buyer-uploads/${endpoint}`, {
+            method: "POST", credentials: "omit", cache: "no-store", signal, headers, body: JSON.stringify(source),
         });
         // The endpoint has already decoded the source when it responds. Only the visible iframe needs its pixels.
         void response.body?.cancel().catch(() => {});
-        if (response.status !== 204 && (!response.ok || response.headers.get("Content-Type") !== "image/png")) return false;
+        if (response.status === 204) continue;
+        if (option || !response.ok || response.headers.get("Content-Type") !== "image/png") return false;
     }
     return true;
 }
@@ -56,7 +62,7 @@ export function createBuyerPhotoPreview(nube: NubeSDK) {
             }
         },
         readiness(context: Context, uploads: {fieldId: number; value: string; optionUrl?: string}[]) {
-            const unchecked: PhotoSource[] = [];
+            const unchecked: ImageCheck[] = [];
             for (const {fieldId, value, optionUrl} of uploads) {
                 const references = referencesOf(value);
                 const optionPath = optionImagePath(optionUrl, context.store);
@@ -67,7 +73,12 @@ export function createBuyerPhotoPreview(nube: NubeSDK) {
                 if (matching.some(frame => frame.status === "loading" || frame.status === "error")) {
                     return {blocked: true, unchecked: []};
                 }
-                if (!matching.length && !optionPath) unchecked.push({productId: context.product, variantId: context.variant ?? 0, fieldId, references});
+                if (!matching.length) {
+                    const scope = {productId: context.product, variantId: context.variant ?? 0, fieldId};
+                    unchecked.push(optionPath
+                        ? {...scope, imageId: optionPath.slice(optionPath.lastIndexOf("/") + 1)}
+                        : {...scope, references});
+                }
             }
             return {blocked: false, unchecked};
         },

@@ -38,16 +38,13 @@ public class LivePreviewArtwork {
     private final Executor executor;
 
     private final LivePreviewImages images;
-    private final ProductionMediaService media;
 
     public LivePreviewArtwork(JdbcTemplate jdbc, ObjectMapper json,
-                              @Qualifier("deploymentBackgroundExecutor") Executor executor, LivePreviewImages images,
-                              ProductionMediaService media) {
+                              @Qualifier("deploymentBackgroundExecutor") Executor executor, LivePreviewImages images) {
         this.jdbc = jdbc;
         this.json = json;
         this.executor = executor;
         this.images = images;
-        this.media = media;
     }
 
     /** Called after confirmation commits. The cart response does not wait for artwork. */
@@ -89,7 +86,7 @@ public class LivePreviewArtwork {
                     String key = (photo.optionImage() ? "option:" : "upload:") + photo.id();
                     var image = loaded.get(key);
                     if (image == null) {
-                        image = photo.optionImage() ? readOption(storeId, photo.id())
+                        image = photo.optionImage() ? images.confirmedOption(storeId, photo.id())
                                 : images.confirmed(storeId, photo.fieldId(), photo.id());
                         loaded.put(key, image);
                     }
@@ -105,16 +102,6 @@ public class LivePreviewArtwork {
             } catch (IOException unavailable) {
                 // Keep the JSON and originals when this face's catalog image cannot be captured.
             }
-        }
-    }
-
-    private BufferedImage readOption(long storeId, String id) throws IOException {
-        try (var input = media.open(storeId, id)) {
-            byte[] bytes = input.readNBytes(MAX_BYTES + 1);
-            if (bytes.length > MAX_BYTES) throw new IOException("Option image exceeds byte limit");
-            return LivePreviewRaster.decodeBuyerImage(bytes);
-        } catch (RuntimeException unavailable) {
-            throw new IOException("Option image unavailable", unavailable);
         }
     }
 

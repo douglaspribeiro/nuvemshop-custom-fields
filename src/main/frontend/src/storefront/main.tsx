@@ -14,7 +14,7 @@ import { messages } from "../shared/i18n";
 import { createCartImageRenderer } from "./cart-images";
 import { PersonalizationFields, SDK_MARKER_ID } from "./PersonalizationFields";
 import { LIVE_PREVIEW_SLOT, livePreview, previewImages, previewUsesField } from "./LivePreview";
-import { createBuyerPhotoPreview, verifyUnseenPhotos } from "./BuyerPhotoPreview";
+import { createBuyerPhotoPreview, verifyUnseenImages } from "./BuyerPhotoPreview";
 import { buyerUploadField, resetBuyerUploadFields } from "./BuyerUploadField";
 import { createBuyerUploads } from "./buyer-uploads";
 import { type FieldError, type ValueMap, hasAnyValue, toCartProperties, validate } from "./values";
@@ -484,7 +484,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
                     const readiness = photoReadiness();
                     if (readiness?.blocked) { showPhotoError(); return; }
                     if (readiness?.unchecked.length) {
-                        const verified = token && await verifyUnseenPhotos(checkedStore, readiness.unchecked, token).catch(() => false);
+                        const verified = await verifyUnseenImages(checkedStore, readiness.unchecked, token).catch(() => false);
                         if (!current()) return;
                         if (!verified || photoReadiness()?.blocked) { showPhotoError(); return; }
                     }

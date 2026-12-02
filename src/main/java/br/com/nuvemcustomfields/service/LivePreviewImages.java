@@ -1,13 +1,17 @@
 package br.com.nuvemcustomfields.service;
 
 import br.com.nuvemcustomfields.entity.BuyerStorageProvider;
+import br.com.nuvemcustomfields.entity.PersonalizationRule;
+import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -20,28 +24,30 @@ public class LivePreviewImages {
     private final StoreRepository stores;
     private final LivePreviewService previews;
     private final PlanLimitService limits;
+    private final ProductionMediaService media;
+    private static final int MAX_OPTION_BYTES = 4 * 1024 * 1024;
     private final Semaphore renders = new Semaphore(2);
 
     public LivePreviewImages(JdbcTemplate jdbc, BuyerFileStorage storage, StoreRepository stores,
-                             LivePreviewService previews, PlanLimitService limits) {
+                             LivePreviewService previews, PlanLimitService limits, ProductionMediaService media) {
         this.jdbc = jdbc;
         this.storage = storage;
         this.stores = stores;
         this.previews = previews;
         this.limits = limits;
+        this.media = media;
     }
 
+    private record Access(Store store, PersonalizationRule rule) {}
     private record Source(String type, String bucket, String objectKey, BuyerStorageProvider provider) {}
 
     public byte[] temporary(long storeId, long productId, long variantId, long fieldId,
                             String token, List<String> references) throws IOException {
         if (token == null || !token.matches("[a-f0-9]{64}") || references == null
                 || references.isEmpty() || references.size() > 10) throw missing();
-        var store = stores.findActiveByStoreId(storeId).filter(OrderProductionService::allowed)
-                .orElseThrow(LivePreviewImages::missing);
-        var rule = previews.requireRule(store, productId);
-        if (!rule.isEnabled() || (rule.isVariantRestricted() && !rule.getVariantIds().contains(variantId))) throw missing();
-        var field = limits.storefrontFields(store, rule.getFields()).stream()
+        var access = access(storeId, productId, variantId);
+        var rule = access.rule();
+        var field = limits.storefrontFields(access.store(), rule.getFields()).stream()
                 .filter(item -> Long.valueOf(fieldId).equals(item.getId()) && LivePreviewService.acceptsPhotoField(item))
                 .findFirst().orElseThrow(LivePreviewImages::missing);
         if (references.size() > field.getMaxFiles()
@@ -67,6 +73,31 @@ public class LivePreviewImages {
             if (firstImage == null && isImage(file.type())) firstImage = file;
         }
         return firstImage == null ? null : LivePreviewRaster.png(read(firstImage));
+    }
+
+    public void checkOption(long storeId, long productId, long variantId, long fieldId, String imageId) throws IOException {
+        var access = access(storeId, productId, variantId);
+        var rule = access.rule();
+        if (LivePreviewPurchases.visibleFaces(rule, Set.of(), Set.of(), Set.of(fieldId)).isEmpty()) throw missing();
+        int optionLimit = limits.imageOptionLimit(access.store().getEffectivePlan());
+        boolean configured = limits.storefrontFields(access.store(), rule.getFields()).stream()
+                .filter(field -> Long.valueOf(fieldId).equals(field.getId()) && LivePreviewService.acceptsOptionField(field))
+                .flatMap(field -> field.imageOptions().stream().limit(optionLimit))
+                .anyMatch(option -> option.id().equals(imageId));
+        if (!configured) throw missing();
+        confirmedOption(storeId, imageId);
+    }
+
+    BufferedImage confirmedOption(long storeId, String imageId) throws IOException {
+        return decode(() -> media.open(storeId, imageId), MAX_OPTION_BYTES);
+    }
+
+    private Access access(long storeId, long productId, long variantId) {
+        var store = stores.findActiveByStoreId(storeId).filter(OrderProductionService::allowed)
+                .orElseThrow(LivePreviewImages::missing);
+        var rule = previews.requireRule(store, productId);
+        if (!rule.isEnabled() || (rule.isVariantRestricted() && !rule.getVariantIds().contains(variantId))) throw missing();
+        return new Access(store, rule);
     }
 
     BufferedImage confirmed(long storeId, long fieldId, String id) throws IOException {
@@ -96,15 +127,20 @@ public class LivePreviewImages {
     }
 
     private BufferedImage read(Source file) throws IOException {
+        return decode(() -> storage.forProvider(file.provider()).read(file.bucket(), file.objectKey()),
+                (int) BuyerUploadPolicy.MAX_FILE_BYTES);
+    }
+
+    private BufferedImage decode(Supplier<InputStream> source, int maxBytes) throws IOException {
         try {
             if (!renders.tryAcquire(2, TimeUnit.SECONDS)) throw new IOException("Image processing busy");
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IOException("Image processing interrupted", interrupted);
         }
-        try (var input = storage.forProvider(file.provider()).read(file.bucket(), file.objectKey())) {
-            byte[] bytes = input.readNBytes((int) BuyerUploadPolicy.MAX_FILE_BYTES + 1);
-            if (bytes.length > BuyerUploadPolicy.MAX_FILE_BYTES) throw new IOException("Image exceeds byte limit");
+        try (var input = source.get()) {
+            byte[] bytes = input.readNBytes(maxBytes + 1);
+            if (bytes.length > maxBytes) throw new IOException("Image exceeds byte limit");
             return LivePreviewRaster.decodeBuyerImage(bytes);
         } catch (RuntimeException unavailable) {
             throw new IOException("Image unavailable", unavailable);
