@@ -506,7 +506,7 @@ describe("SDK storefront without a legacy script", () => {
 			expect.objectContaining({ headers: { Accept: "application/json" } }));
 	});
 
-    it.each(["image", "pdf"])("links a buyer upload to one clipped area and confirms %s with its original", async status => {
+    it.each(["image", "pdf", "error", "unseen-error", "unseen-ok"])("confirms the whole composition and handles photo state %s", async status => {
         const page = state.location.page;
         if (page.type !== "product") throw new Error("expected product");
         page.data.product.variants.push({...page.data.product.variants[0], id: 102});
@@ -519,13 +519,25 @@ describe("SDK storefront without a legacy script", () => {
         Object.assign(nube, {getBrowserAPIs: () => ({asyncSessionStorage: storage, postMessageToIframe: post})});
         const fetchMock = vi.mocked(fetch).mockImplementation(async url => {
             const body = String(url).includes("/personalization?") ? {...DISABLED, enabled: true, variantRestricted: true,
-                variantIds: [101], fields: [{id: 11, label: "Arte", propertyName: "_ncf_file_11", fieldType: "FILE_UPLOAD",
-                    required: true, options: ["JPEG", "PNG", "PDF"]}], livePreviewRevision: revision,
-                livePreviewFaces: [{name: "Frente", imageUrl: "https://cdn.example.test/front.jpg", areas: [{
-                    fieldId: 11, left: 10, top: 20, width: 70, height: 40,
-                    photo: {position: false, scale: true, crop: true, rotate: false},
-                }]}],
+                variantIds: [101], fields: [
+                    {id: 11, label: "Arte", propertyName: "_ncf_file_11", fieldType: "FILE_UPLOAD",
+                        required: true, options: ["JPEG", "PNG", "PDF"]},
+                    {id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []},
+                ], livePreviewRevision: revision,
+                livePreviewFaces: [
+                    {name: "Frente", imageUrl: "https://cdn.example.test/front.jpg", areas: [{
+                        fieldId: 11, left: 10, top: 20, width: 70, height: 40,
+                        photo: {position: false, scale: true, crop: true, rotate: false},
+                    }]},
+                    {name: "Verso", imageUrl: "https://cdn.example.test/back.jpg", areas: [{
+                        fieldId: 14, left: 10, top: 20, width: 70, height: 40, font: "SANS",
+                        color: "#ffffff", size: 7, alignment: "CENTER", rotation: 0, curve: 0,
+                    }]},
+                ],
             } : String(url).endsWith("/composition") ? {reference: "NCF-FILE:00000000-0000-4000-8000-000000000002"} : {ready: true};
+            if (String(url).endsWith("/preview-image")) return status === "unseen-ok"
+                ? {ok: true, status: 200, headers: new Headers({"Content-Type": "image/png"})} as Response
+                : {ok: false, status: 503} as Response;
             return {ok: true, json: async () => body} as Response;
         });
         await boot();
@@ -540,9 +552,25 @@ describe("SDK storefront without a legacy script", () => {
             const updates = render.mock.calls.filter(([slot]) => slot === "after_product_detail_price");
             return updates[updates.length - 1]?.[1] as Node;
         };
+        const selectFace = (value: string) => find(preview(), node => node.name === "ncf-preview-face")!.onChange!({value});
+        const hasConfirmed = () => fetchMock.mock.calls.some(([url]) => String(url).endsWith("/composition"));
         const uploadFrame = find(currentTree(), node => Boolean(node.src?.includes("/buyer-upload.html")))!;
+        if (status.startsWith("unseen")) selectFace("1");
         await uploadFrame.onMessage!({value: {type: "ncf-upload-value", value: `arte.${status === "pdf" ? "pdf" : "png"} — ${upload}`, token}});
-        const imageFrame = find(preview(), node => Boolean(node.src?.endsWith("/buyer-photo-preview.html")))!;
+        if (status.startsWith("unseen")) {
+            add("unseen");
+            await vi.advanceTimersByTimeAsync(1);
+            const unseenRequest = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/preview-image"))?.[1];
+            expect(unseenRequest?.headers).toMatchObject({"X-Upload-Session": token});
+            expect(JSON.parse(String(unseenRequest?.body))).toEqual({
+                productId: 341531127, variantId: 101, fieldId: 11, references: [upload],
+            });
+            expect(hasConfirmed()).toBe(status === "unseen-ok");
+            expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(status === "unseen-ok");
+            if (status === "unseen-ok") return;
+            selectFace("0");
+        }
+        let imageFrame = find(preview(), node => Boolean(node.src?.endsWith("/buyer-photo-preview.html")))!;
         expect(imageFrame.src).not.toContain(token);
         expect(JSON.stringify(preview())).toContain('"overflow":"hidden"');
         add();
@@ -550,10 +578,23 @@ describe("SDK storefront without a legacy script", () => {
         await imageFrame.onMessage!({value: {type: "ncf-photo-ready"}});
         expect(post).toHaveBeenCalledWith(imageFrame, expect.objectContaining({type: "ncf-photo-source", token,
             store: 7278258, product: 341531127, field: 11, references: [upload]}));
-        await imageFrame.onMessage!({value: {type: "ncf-photo-status", status}});
+        if (status === "error") {
+            await imageFrame.onMessage!({value: {type: "ncf-photo-status", status: "error"}});
+            selectFace("1");
+            add("hidden-error");
+            await vi.advanceTimersByTimeAsync(1);
+            expect(hasConfirmed()).toBe(false);
+            expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(false);
+            selectFace("0");
+            find(preview(), node => node.type === "button")!.onClick!();
+            const retried = find(preview(), node => Boolean(node.src?.endsWith("/buyer-photo-preview.html")))!;
+            expect(retried.id).not.toBe(imageFrame.id);
+            imageFrame = retried;
+        }
+        await imageFrame.onMessage!({value: {type: "ncf-photo-status", status: status === "pdf" ? "pdf" : "image"}});
         expect(find(preview(), node => node.name === "ncf-photo-0-0-x")).toBeUndefined();
         expect(find(preview(), node => node.name === "ncf-photo-0-0-rotation")).toBeUndefined();
-        if (status === "image") {
+        if (status !== "pdf") {
             find(preview(), node => node.name === "ncf-photo-0-0-zoom")!.onChange!({value: "140"});
             expect(post).toHaveBeenLastCalledWith(imageFrame, {type: "ncf-photo-pose",
                 pose: {x: 0, y: 0, zoom: 140, crop: false, rotation: 0}});
@@ -566,7 +607,7 @@ describe("SDK storefront without a legacy script", () => {
         const request = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/composition"))![1]!;
         const body = JSON.parse(String(request.body));
         expect(body.properties._ncf_file_11).toBe(upload);
-        if (status === "image") {
+        if (status !== "pdf") {
             expect(body.adjustments).toEqual([{face: 0, area: 0, pose: {x: 0, y: 0, zoom: 140, crop: false, rotation: 0}}]);
         } else {
             expect(body).not.toHaveProperty("adjustments");

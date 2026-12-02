@@ -7,13 +7,32 @@ import { createBuyerUploads, uploadReferences } from "./buyer-uploads";
 type Pose = {x: number; y: number; zoom: number; crop: boolean; rotation: number};
 type Status = "loading" | "image" | "pdf" | "error";
 type Frame = {node: NubeComponent; source: string; field: number; status: Status};
+type Context = {store: number; product: number; variant?: number};
+type PhotoSource = {productId: number; variantId: number; fieldId: number; references: string[]};
 type Placement = {face: number; area: number; pose: Pose; field: number; value: string};
 const INITIAL: Pose = {x: 0, y: 0, zoom: 100, crop: false, rotation: 0};
+
+const referencesOf = (value: string) => uploadReferences(value).split("\n").filter(Boolean);
+const sourceKey = (context: Context, fieldId: number, references: string[]) =>
+    JSON.stringify([context.store, context.product, context.variant ?? 0, fieldId, references]);
+
+export async function verifyUnseenPhotos(store: number, sources: PhotoSource[], token: string) {
+    const signal = AbortSignal.timeout(8000);
+    for (const source of sources) {
+        const response = await fetch(`${appOrigin()}/public/stores/${store}/buyer-uploads/preview-image`, {
+            method: "POST", credentials: "omit", cache: "no-store", signal,
+            headers: {"Content-Type": "application/json", "X-Upload-Session": token}, body: JSON.stringify(source),
+        });
+        // The endpoint has already decoded the source when it responds. Only the visible iframe needs its pixels.
+        void response.body?.cancel().catch(() => {});
+        if (response.status !== 204 && (!response.ok || response.headers.get("Content-Type") !== "image/png")) return false;
+    }
+    return true;
+}
 
 export function createBuyerPhotoPreview(nube: NubeSDK) {
     const frames = new Map<string, Frame>();
     const placements = new Map<string, Placement>();
-    const visible = new Set<string>();
     let sequence = 0;
 
     return {
@@ -24,28 +43,34 @@ export function createBuyerPhotoPreview(nube: NubeSDK) {
                 }
             }
         },
-        begin() { visible.clear(); },
-        unavailable() {
-            return [...visible].some(key => {
-                const status = frames.get(key)?.status;
-                return status === "loading" || status === "error";
-            });
+        readiness(context: Context, uploads: {fieldId: number; value: string}[]) {
+            const unchecked: PhotoSource[] = [];
+            for (const {fieldId, value} of uploads) {
+                const references = referencesOf(value);
+                if (!references.length) continue;
+                const source = sourceKey(context, fieldId, references);
+                const matching = [...frames.values()].filter(frame => frame.source === source);
+                if (matching.some(frame => frame.status === "loading" || frame.status === "error")) {
+                    return {blocked: true, unchecked: []};
+                }
+                if (!matching.length) unchecked.push({productId: context.product, variantId: context.variant ?? 0, fieldId, references});
+            }
+            return {blocked: false, unchecked};
         },
         adjustments() {
             return [...placements.values()].map(({face, area, pose}) => ({face, area, pose}));
         },
-        render(context: {store: number; product: number; variant?: number; locale: string; refresh: () => void},
+        render(context: Context & {locale: string; refresh: () => void},
                face: number, index: number, area: StyledPreviewArea, label: string, value: string) {
             const {store, product, variant, locale, refresh} = context;
             const permission = area.photo;
             if (!permission) return {};
             const copy = messages(locale).livePreviewPhoto;
-            const references = uploadReferences(value).split("\n").filter(Boolean);
+            const references = referencesOf(value);
             if (!references.length) return {controls: <Text key={index}>{copy.empty(label)}</Text>};
 
             const key = `${face}-${index}`;
-            visible.add(key);
-            const source = JSON.stringify([store, product, variant, area.fieldId, references]);
+            const source = sourceKey(context, area.fieldId, references);
             let entry = frames.get(key);
             const pose = () => {
                 const saved = placements.get(key);

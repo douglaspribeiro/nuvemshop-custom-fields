@@ -34,6 +34,15 @@ export function previewUsesField(config: PersonalizationConfig, index: number, k
     return fieldsFor(config, index).areas.some(({field}) => keyOf(field) === key);
 }
 
+export function previewPhotoUploads(config: PersonalizationConfig, values: ValueMap) {
+    const linked = new Set(facesOf(config).flatMap(face => face.areas.filter(area => area.photo).map(area => area.fieldId)));
+    return config.fields.flatMap(field => {
+        const value = values[keyOf(field)];
+        return field.fieldType === "FILE_UPLOAD" && field.id != null && linked.has(field.id) && typeof value === "string"
+            ? [{fieldId: field.id, value}] : [];
+    });
+}
+
 function curvedText(graphemes: string[], area: StyledPreviewArea, style: NubeComponentStyle): NubeComponent {
     // Keep rendering proportional to the visible arc. The input and cart retain the entire value.
     const capacity = Math.max(2, Math.min(72, Math.floor(area.width / area.size * 1.7)));

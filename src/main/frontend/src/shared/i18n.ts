@@ -42,7 +42,7 @@ const PT: Dictionary = {
     livePreviewPhoto: {
         empty: label => `Envie um JPG ou PNG em “${label}” para ver a imagem na prévia.`,
         loading: "Carregando a imagem…", pdf: "O PDF será enviado à loja para produção.",
-        error: "Não foi possível exibir a imagem.", retry: "Recarregar imagem", wait: "Aguarde a prévia da imagem ou tente recarregá-la antes de comprar.",
+        error: "Não foi possível exibir a imagem.", retry: "Recarregar imagem", wait: "Confira a imagem em todas as faces. Aguarde a prévia ou tente recarregá-la antes de comprar.",
         x: "Posição horizontal (%)", y: "Posição vertical (%)", zoom: "Escala (%)",
         crop: "Preencher a área com recorte", rotation: "Rotação (°)",
     },
@@ -79,7 +79,7 @@ const ES: Dictionary = {
     livePreviewPhoto: {
         empty: label => `Subí un JPG o PNG en “${label}” para ver la imagen en la vista previa.`,
         loading: "Cargando la imagen…", pdf: "El PDF se enviará a la tienda para producción.",
-        error: "No pudimos mostrar la imagen.", retry: "Volver a cargar la imagen", wait: "Esperá la vista previa de la imagen o volvé a cargarla antes de comprar.",
+        error: "No pudimos mostrar la imagen.", retry: "Volver a cargar la imagen", wait: "Revisá la imagen en todas las caras. Esperá la vista previa o volvé a cargarla antes de comprar.",
         x: "Posición horizontal (%)", y: "Posición vertical (%)", zoom: "Escala (%)",
         crop: "Rellenar el área con recorte", rotation: "Rotación (°)",
     },

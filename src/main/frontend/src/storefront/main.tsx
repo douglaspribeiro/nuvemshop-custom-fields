@@ -13,8 +13,8 @@ import { normalizedColor, normalizeProperties } from "../shared/properties";
 import { messages } from "../shared/i18n";
 import { createCartImageRenderer } from "./cart-images";
 import { PersonalizationFields, SDK_MARKER_ID } from "./PersonalizationFields";
-import { LIVE_PREVIEW_SLOT, livePreview, previewUsesField } from "./LivePreview";
-import { createBuyerPhotoPreview } from "./BuyerPhotoPreview";
+import { LIVE_PREVIEW_SLOT, livePreview, previewPhotoUploads, previewUsesField } from "./LivePreview";
+import { createBuyerPhotoPreview, verifyUnseenPhotos } from "./BuyerPhotoPreview";
 import { buyerUploadField, resetBuyerUploadFields } from "./BuyerUploadField";
 import { createBuyerUploads } from "./buyer-uploads";
 import { type FieldError, type ValueMap, hasAnyValue, toCartProperties, validate } from "./values";
@@ -250,7 +250,6 @@ function renderLivePreview(nube: NubeSDK) {
     }
     const generation = draftGeneration;
     const selected = selectedVariantId(nube);
-    photoPreview.begin();
     const photoContext = store && productId ? {store, product: productId, variant: selected,
         locale: config.locale, refresh: () => renderLivePreview(nube)} : undefined;
     const component = livePreview(config, values, previewFace, next => {
@@ -426,9 +425,17 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 
 	const properties = toCartProperties(activeFields, values, eligibleVariant);
     const revision = allowed && state?.location?.page?.type === "product" ? config.livePreviewRevision : undefined;
-    if (revision && photoPreview.unavailable()) {
+    const photoContext = revision && store && productId ? {
+        store, product: productId, variant: payload.item?.variant_id ?? selectedVariantId(nube),
+    } : undefined;
+    const photoUploads = photoContext ? previewPhotoUploads(config, values) : [];
+    const photoReadiness = () => photoContext ? photoPreview.readiness(photoContext, photoUploads) : undefined;
+    const showPhotoError = () => {
         directMessage = messages(config.locale).livePreviewPhoto.wait;
         render(nube);
+    };
+    if (photoReadiness()?.blocked) {
+        showPhotoError();
         respond(nube, requestId, false, "preview_image_unavailable");
         return;
     }
@@ -465,7 +472,16 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
                 if (revision) {
                     if (!variant) throw new Error();
                     const headers: Record<string, string> = {"Content-Type": "application/json"};
-                    if (client) headers["X-Upload-Session"] = await client.sessionToken();
+                    const token = client ? await client.sessionToken() : undefined;
+                    if (token) headers["X-Upload-Session"] = token;
+                    if (!current()) return;
+                    const readiness = photoReadiness();
+                    if (readiness?.blocked) { showPhotoError(); return; }
+                    if (readiness?.unchecked.length) {
+                        const verified = token && await verifyUnseenPhotos(checkedStore, readiness.unchecked, token).catch(() => false);
+                        if (!current()) return;
+                        if (!verified || photoReadiness()?.blocked) { showPhotoError(); return; }
+                    }
                     const response = await fetch(`${appOrigin()}/public/stores/${checkedStore}/buyer-uploads/composition`, {
                         method: "POST", credentials: "omit", headers,
                         body: JSON.stringify({productId: checkedProduct, variantId: variant, revision, properties, ...(adjustments.length ? {adjustments} : {})}),
@@ -478,6 +494,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
                     properties[COMPOSITION_PROPERTY] = reference;
                 }
                 if (current()) {
+                    if (photoReadiness()?.blocked) { showPhotoError(); return; }
                     errors = [];
                     directMessage = "";
                     reissue(nube, payload, properties);
