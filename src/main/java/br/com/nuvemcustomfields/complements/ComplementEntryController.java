@@ -53,6 +53,9 @@ public class ComplementEntryController {
         }
         var event = objectMapper.readValue(body, WebhookPayload.class);
         if ("app/uninstalled".equals(event.event()) && event.storeId() != null) {
+            if (!installations.matchesWebhookApp(event.id())) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
             installations.uninstall(event.storeId());
         }
         return ResponseEntity.noContent().build();

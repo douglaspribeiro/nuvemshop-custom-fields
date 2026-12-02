@@ -97,6 +97,10 @@ public class ComplementInstallations {
         return enabled() && WebhookSecurityService.isValid(body, signature, clientSecret);
     }
 
+    boolean matchesWebhookApp(Long appId) {
+        return WebhookSecurityService.matchesApp(appId, clientId);
+    }
+
     @Transactional
     public void uninstall(long storeId) {
         stores.findByStoreIdForUpdate(storeId).ifPresent(store -> {
