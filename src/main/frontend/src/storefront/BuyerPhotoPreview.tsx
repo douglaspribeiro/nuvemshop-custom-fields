@@ -13,8 +13,20 @@ type Placement = {face: number; area: number; pose: Pose; field: number; value: 
 const INITIAL: Pose = {x: 0, y: 0, zoom: 100, crop: false, rotation: 0};
 
 const referencesOf = (value: string) => uploadReferences(value).split("\n").filter(Boolean);
-const sourceKey = (context: Context, fieldId: number, references: string[]) =>
-    JSON.stringify([context.store, context.product, context.variant ?? 0, fieldId, references]);
+const sourceKey = (context: Context, fieldId: number, references: string[], optionPath?: string) =>
+    JSON.stringify([context.store, context.product, context.variant ?? 0, fieldId, optionPath ?? references]);
+
+function optionImagePath(url: string | undefined, store: number) {
+    if (!url) return undefined;
+    try {
+        const parsed = new URL(url, appOrigin());
+        const path = parsed.pathname;
+        const prefix = `/public/stores/${store}/images/`;
+        if (parsed.origin === appOrigin() && path.startsWith(prefix)
+                && /^[a-f0-9-]{36}$/.test(path.slice(prefix.length))) return path;
+    } catch { /* A malformed option URL cannot be displayed. */ }
+    return undefined;
+}
 
 export async function verifyUnseenPhotos(store: number, sources: PhotoSource[], token: string) {
     const signal = AbortSignal.timeout(8000);
@@ -43,17 +55,19 @@ export function createBuyerPhotoPreview(nube: NubeSDK) {
                 }
             }
         },
-        readiness(context: Context, uploads: {fieldId: number; value: string}[]) {
+        readiness(context: Context, uploads: {fieldId: number; value: string; optionUrl?: string}[]) {
             const unchecked: PhotoSource[] = [];
-            for (const {fieldId, value} of uploads) {
+            for (const {fieldId, value, optionUrl} of uploads) {
                 const references = referencesOf(value);
-                if (!references.length) continue;
-                const source = sourceKey(context, fieldId, references);
+                const optionPath = optionImagePath(optionUrl, context.store);
+                if (optionUrl && !optionPath) return {blocked: true, unchecked: []};
+                if (!references.length && !optionPath) continue;
+                const source = sourceKey(context, fieldId, references, optionPath);
                 const matching = [...frames.values()].filter(frame => frame.source === source);
                 if (matching.some(frame => frame.status === "loading" || frame.status === "error")) {
                     return {blocked: true, unchecked: []};
                 }
-                if (!matching.length) unchecked.push({productId: context.product, variantId: context.variant ?? 0, fieldId, references});
+                if (!matching.length && !optionPath) unchecked.push({productId: context.product, variantId: context.variant ?? 0, fieldId, references});
             }
             return {blocked: false, unchecked};
         },
@@ -61,16 +75,20 @@ export function createBuyerPhotoPreview(nube: NubeSDK) {
             return [...placements.values()].map(({face, area, pose}) => ({face, area, pose}));
         },
         render(context: Context & {locale: string; refresh: () => void},
-               face: number, index: number, area: StyledPreviewArea, label: string, value: string) {
+               face: number, index: number, area: StyledPreviewArea, label: string, value: string, optionUrl?: string) {
             const {store, product, variant, locale, refresh} = context;
             const permission = area.photo;
             if (!permission) return {};
             const copy = messages(locale).livePreviewPhoto;
-            const references = referencesOf(value);
-            if (!references.length) return {controls: <Text key={index}>{copy.empty(label)}</Text>};
+            const references = permission.optionImage ? [] : referencesOf(value);
+            const optionPath = optionImagePath(optionUrl, store);
+            if (!references.length && !optionPath) {
+                const instruction = optionUrl ? copy.error : permission.optionImage ? copy.emptyOption(label) : copy.empty(label);
+                return {controls: <Text key={index}>{instruction}</Text>};
+            }
 
             const key = `${face}-${index}`;
-            const source = sourceKey(context, area.fieldId, references);
+            const source = sourceKey(context, area.fieldId, references, optionPath);
             let entry = frames.get(key);
             const pose = () => {
                 const saved = placements.get(key);
@@ -87,6 +105,11 @@ export function createBuyerPhotoPreview(nube: NubeSDK) {
                         const data = event.value as {type?: string; status?: Status} | undefined;
                         if (data?.type === "ncf-photo-ready") {
                             target.status = "loading";
+                            if (optionPath) {
+                                nube.getBrowserAPIs().postMessageToIframe(target.node, {type: "ncf-option-source",
+                                    path: optionPath, locale, label, pose: pose()});
+                                return;
+                            }
                             try {
                                 const storage = nube.getBrowserAPIs().asyncSessionStorage;
                                 const token = await createBuyerUploads(store, product, storage).sessionToken();

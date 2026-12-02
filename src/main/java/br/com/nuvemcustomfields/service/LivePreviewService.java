@@ -67,6 +67,15 @@ public class LivePreviewService {
         return catalog.variants().stream().filter(variant -> eligible.contains(variant.id())).toList();
     }
 
+    public static boolean acceptsOptionField(PersonalizationField field) {
+        if (field.getFieldType() != FieldType.IMAGE_SELECT) return false;
+        try {
+            return !field.imageOptions().isEmpty();
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
     public static boolean acceptsPhotoField(PersonalizationField field) {
         return field.getFieldType() == FieldType.FILE_UPLOAD && acceptsPhotoFormats(field.getOptionsText());
     }
@@ -99,7 +108,11 @@ public class LivePreviewService {
                 ? rule.getFields().stream().filter(LivePreviewService::acceptsPhotoField)
                         .map(PersonalizationField::getId).collect(Collectors.toSet())
                 : java.util.Set.<Long>of();
-        var canonical = draft.validated(fieldIds, photoIds, urls::get, variantIds);
+        var optionIds = OrderProductionService.allowed(store)
+                ? rule.getFields().stream().filter(LivePreviewService::acceptsOptionField)
+                        .map(PersonalizationField::getId).collect(Collectors.toSet())
+                : java.util.Set.<Long>of();
+        var canonical = draft.validated(fieldIds, photoIds, optionIds, urls::get, variantIds);
         String json = canonical.toJson();
         LivePreviewComposition.requireFitsStorage(json);
         rule.setLivePreviewFacesJson(json);

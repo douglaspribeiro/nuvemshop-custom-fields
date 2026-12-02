@@ -111,11 +111,47 @@ class LivePreviewArtworkTest {
     }
 
     @Test
+    void paintsTheOptionFromTheSnapshotsRetainedAssetWithinItsArea() throws IOException {
+        var jdbc = mock(JdbcTemplate.class);
+        var json = new ObjectMapper();
+        var media = mock(ProductionMediaService.class);
+        var buyerImages = mock(LivePreviewImages.class);
+        var artwork = spy(new LivePreviewArtwork(jdbc, json, Runnable::run, buyerImages, media));
+        var permissions = new br.com.nuvemcustomfields.entity.LivePreviewComposition.PhotoPermissions(false, true, false, false, true);
+        var pose = new br.com.nuvemcustomfields.entity.LivePreviewComposition.PhotoPose(0, 0, 130, false, 0);
+        var area = new Area(19L, 25, 25, 50, 50, null, null, null, null, null, null, permissions);
+        var face = new Face("Frente", 1L, FRONT, List.of(area));
+        var snapshot = new Snapshot(1, List.of(face), List.of(), List.of(),
+                List.of(new LivePreviewPurchases.Photo(0, 0, 19, SECOND, pose, true)), List.of());
+        when(jdbc.queryForList(contains("where store_id=? and id=?"), eq(String.class), eq(10L), eq(FIRST)))
+                .thenReturn(List.of(json.writeValueAsString(snapshot)));
+        doReturn(base(240, 160)).when(artwork).fetch(eq(FRONT), anyLong());
+        var option = new BufferedImage(24, 16, BufferedImage.TYPE_INT_RGB);
+        var brush = option.createGraphics();
+        brush.setColor(Color.BLUE);
+        brush.fillRect(0, 0, 24, 16);
+        brush.dispose();
+        when(media.open(10L, SECOND)).thenReturn(new ByteArrayInputStream(LivePreviewRaster.png(option)));
+        var overlay = org.mockito.ArgumentCaptor.forClass(byte[].class);
+
+        artwork.scheduleCapture(10L, "NCF-FILE:" + FIRST);
+
+        verify(media).open(10L, SECOND);
+        verifyNoInteractions(buyerImages);
+        verify(jdbc).update(contains("insert into live_preview_artwork"), eq(1), eq(240), eq(160),
+                any(byte[].class), overlay.capture(), eq(10L), eq(FIRST));
+        var image = ImageIO.read(new ByteArrayInputStream(overlay.getValue()));
+        assertThat(image.getRGB(120, 80)).isEqualTo(Color.BLUE.getRGB());
+        assertThat(image.getRGB(59, 80)).isZero();
+        assertThat(image.getRGB(180, 80)).isZero();
+    }
+
+    @Test
     void capturesEachPurchaseSeparatelyAndPreservesAvailableFacesWhenOneImageFails() throws IOException {
         var jdbc = mock(JdbcTemplate.class);
         var json = new ObjectMapper();
         var pending = new ArrayDeque<Runnable>();
-        var artwork = spy(new LivePreviewArtwork(jdbc, json, pending::add, mock(LivePreviewImages.class)));
+        var artwork = spy(new LivePreviewArtwork(jdbc, json, pending::add, mock(LivePreviewImages.class), mock(ProductionMediaService.class)));
         var faces = List.of(new Face("Frente", 1L, FRONT, List.of(area(0))), new Face("Verso", 2L, BACK, List.of(area(25))));
         doReturn(base(240, 160)).when(artwork).fetch(eq(FRONT), anyLong());
         doThrow(new IOException("Unavailable")).when(artwork).fetch(eq(BACK), anyLong());
@@ -152,7 +188,7 @@ class LivePreviewArtworkTest {
     @Test
     void scopesDownloadsToTheExactLiveItemAndDoesNotSubstituteAnAbsentLayer() {
         var jdbc = mock(JdbcTemplate.class);
-        var artwork = new LivePreviewArtwork(jdbc, new ObjectMapper(), Runnable::run, mock(LivePreviewImages.class));
+        var artwork = new LivePreviewArtwork(jdbc, new ObjectMapper(), Runnable::run, mock(LivePreviewImages.class), mock(ProductionMediaService.class));
         var key = new ProductionItemService.Key(40L, 4_000_000_001L);
         when(jdbc.query(contains("p.store_id=? and p.order_id=? and p.item_id=?"),
                 org.mockito.ArgumentMatchers.<RowMapper<byte[]>>any(), eq(10L), eq(40L), eq(4_000_000_001L), eq(2)))
@@ -169,7 +205,7 @@ class LivePreviewArtworkTest {
         var pending = new ArrayDeque<Runnable>();
         var jdbc = mock(JdbcTemplate.class);
         var purchases = mock(LivePreviewPurchases.class);
-        var artwork = new LivePreviewArtwork(jdbc, new ObjectMapper(), pending::add, mock(LivePreviewImages.class));
+        var artwork = new LivePreviewArtwork(jdbc, new ObjectMapper(), pending::add, mock(LivePreviewImages.class), mock(ProductionMediaService.class));
         var controller = new LivePreviewPurchasesController(purchases, artwork, mock(LivePreviewImages.class));
         var confirmation = new Confirmation(20, 30, "revision", Map.of());
         String reference = "NCF-FILE:" + FIRST;
@@ -194,7 +230,7 @@ class LivePreviewArtworkTest {
         var executor = mock(java.util.concurrent.Executor.class);
         doThrow(new RejectedExecutionException()).when(executor).execute(any());
         var controller = new LivePreviewPurchasesController(purchases,
-                new LivePreviewArtwork(jdbc, new ObjectMapper(), executor, mock(LivePreviewImages.class)), mock(LivePreviewImages.class));
+                new LivePreviewArtwork(jdbc, new ObjectMapper(), executor, mock(LivePreviewImages.class), mock(ProductionMediaService.class)), mock(LivePreviewImages.class));
         var confirmation = new Confirmation(20, 30, "revision", Map.of());
         String reference = "NCF-FILE:" + FIRST;
         when(purchases.confirm(10, confirmation, null)).thenReturn(reference);

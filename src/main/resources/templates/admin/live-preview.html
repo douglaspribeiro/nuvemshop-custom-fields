@@ -10,7 +10,7 @@
 </head>
 <body class="merchant-page">
 <th:block th:replace="~{fragments/merchant-shell :: navigation('products')}"></th:block>
-<main class="shell" th:with="preview=${rule.livePreview},hasFields=${!#lists.isEmpty(textFields) or !#lists.isEmpty(photoFields)}">
+<main class="shell" th:with="preview=${rule.livePreview},hasFields=${!#lists.isEmpty(textFields) or !#lists.isEmpty(photoFields) or !#lists.isEmpty(optionFields)}">
     <header class="page-header">
         <div>
             <h1 th:text="#{live.preview.title}"></h1>
@@ -99,6 +99,7 @@
                             <option value="" th:text="#{live.preview.choose.field}"></option>
                             <option th:each="field : ${textFields}" th:value="${field.id}" th:text="${field.label}"></option>
                             <option th:each="field : ${photoFields}" data-preview-photo th:value="${field.id}" th:text="${field.label}"></option>
+                            <option th:each="field : ${optionFields}" data-preview-photo="option" th:value="${field.id}" th:text="${field.label}"></option>
                         </select>
                     </label>
                     <div class="grid two">
