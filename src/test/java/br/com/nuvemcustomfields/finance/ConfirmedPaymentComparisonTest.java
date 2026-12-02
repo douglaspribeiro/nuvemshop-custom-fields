@@ -3,6 +3,8 @@ package br.com.nuvemcustomfields.finance;
 import br.com.nuvemcustomfields.entity.PaymentEnvironment;
 import br.com.nuvemcustomfields.entity.PaymentProviderType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -109,6 +111,23 @@ class ConfirmedPaymentComparisonTest {
         assertThat(report.currentObserved().count()).isEqualTo(1);
         assertThat(report.payments().getFirst().reversalLabel()).isEqualTo("Estorno e contestação");
         assertThat(report.refundsWithoutPayment()).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"refunded, 1, 0", "charged_back, 0, 1"})
+    void excludesDatedReversalWithoutIndependentProof(String status, long refunds, long disputes) {
+        var reversal = entry("reversal", "reversal", "1", PaymentProviderType.MERCADO_PAGO, PaymentEnvironment.PRODUCTION,
+                PAYMENT, null, "sub-a", "BRL", "900", "2024-03-12", "2024-03-12T13:00:00Z", status, CONFIRMED, "API");
+        when(ledger.paymentHistory(List.of("reversal"))).thenReturn(Map.of("reversal", List.of(reversal)));
+
+        var report = service.compare(List.of(reversal), "BRL", now);
+
+        assertThat(report.payments()).isEmpty();
+        assertThat(report.currentObserved().gross()).isNull();
+        assertThat(report.currentObserved().count()).isZero();
+        assertThat(report.chart()).isNull();
+        assertThat(report.refundsWithoutPayment()).isEqualTo(refunds);
+        assertThat(report.disputesWithoutPayment()).isEqualTo(disputes);
     }
 
     @Test

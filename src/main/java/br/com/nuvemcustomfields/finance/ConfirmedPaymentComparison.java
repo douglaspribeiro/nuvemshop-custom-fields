@@ -61,10 +61,11 @@ public class ConfirmedPaymentComparison {
                     }
                 }
                 var prior = history.getOrDefault(entry.key(), List.of());
-                var proof = prior.stream().filter(e -> PAID.contains(status(e.status())))
-                        .map(e -> payment(e, related, now)).flatMap(Optional::stream).findFirst();
-                if (proof.isEmpty()) proof = payment(entry, related, now);
-                proof.ifPresent(candidates::add);
+                // A reversal can annotate the charge, but only a payment snapshot can prove the original gross.
+                prior.stream().map(e -> confirmedPayment(e, related, now))
+                        .flatMap(Optional::stream).findFirst()
+                        .or(() -> confirmedPayment(entry, related, now))
+                        .ifPresent(candidates::add);
             }
             if (candidates.isEmpty()) {
                 if (reversals != Reversal.NONE || records.stream().anyMatch(e -> PAID.contains(status(e.status())))) {
@@ -114,10 +115,10 @@ public class ConfirmedPaymentComparison {
         return date == null || !date.isBefore(first) && !date.isAfter(now.atZone(ZONE).toLocalDate());
     }
 
-    private static Optional<Payment> payment(FinancialEntry entry, List<FinancialEntry> adjustments, Instant now) {
-        if (entry.certainty() != CONFIRMED || !known(entry.amountCertainty()) || entry.gross() == null
-                || entry.gross().signum() <= 0 || entry.currency() == null || entry.key() == null
-                || !PAID.contains(status(entry.status())) && reversal(entry.status()) == Reversal.NONE) {
+    private static Optional<Payment> confirmedPayment(FinancialEntry entry, List<FinancialEntry> adjustments, Instant now) {
+        if (!PAID.contains(status(entry.status())) || !documented(entry) || entry.certainty() != CONFIRMED
+                || !known(entry.amountCertainty()) || entry.gross() == null || entry.gross().signum() <= 0
+                || entry.currency() == null || entry.key() == null) {
             return Optional.empty();
         }
         // The NC-40 Stripe API path records charge creation, which does not prove the confirmation instant.
