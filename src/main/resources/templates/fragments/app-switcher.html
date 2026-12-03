@@ -1,7 +1,7 @@
 <!doctype html>
 <html xmlns:th="http://www.thymeleaf.org">
 <body>
-<section class="apps-sidebar" th:fragment="switcher(current)">
+<section class="apps-sidebar" th:fragment="switcher(current, restockPanelVisible)">
     <p class="apps-sidebar-title" th:text="#{merchant.shell.apps}">Aplicativos da loja</p>
     <details class="apps-switcher">
         <summary class="apps-switcher-trigger">
@@ -25,13 +25,13 @@
                 <summary><span class="apps-icon" aria-hidden="true">♡</span><span th:text="#{complements.favorites}">Favoritos</span><small th:text="#{merchant.shell.discover}">Conhecer</small></summary>
                 <p th:text="#{complements.favorites.detail}"></p>
             </details>
-            <a th:if="${restockVisible == true}" th:href="@{/avise-me/painel}" class="apps-row" data-app-theme="restock"
+            <a th:if="${restockPanelVisible}" th:href="@{/avise-me/painel}" class="apps-row" data-app-theme="restock"
                th:aria-current="${current == 'restock'} ? 'true'">
                 <span class="apps-icon" aria-hidden="true">♧</span>
                 <span class="apps-row-name" th:text="#{complements.restock}">Avise-me</span>
                 <small th:text="${current == 'restock'} ? #{complements.current} : #{complements.open}">Abrir</small>
             </a>
-            <details th:unless="${restockVisible == true}" class="apps-discover" data-app-theme="restock">
+            <details th:unless="${restockPanelVisible}" class="apps-discover" data-app-theme="restock">
                 <summary><span class="apps-icon" aria-hidden="true">♧</span><span th:text="#{complements.restock}">Avise-me</span><small th:text="#{merchant.shell.discover}">Conhecer</small></summary>
                 <p th:text="#{complements.restock.detail}"></p>
                 <a th:href="@{/avise-me}" th:text="#{merchant.shell.discover}">Conhecer</a>

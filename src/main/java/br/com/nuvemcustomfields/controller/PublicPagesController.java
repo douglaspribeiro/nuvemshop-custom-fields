@@ -99,7 +99,7 @@ public class PublicPagesController {
     public String support(@RequestParam(name = "app", required = false) String app, HttpSession session, Model model) {
         Store store = currentStore(session);
         SupportApp supportApp = supportApp(session, store, app);
-        populateSupportModel(model, store, supportApp);
+        populateSupportModel(model, store, supportApp, session);
         model.addAttribute("tickets", store == null ? List.of() : supportService.ticketsForStore(store.getStoreId(), supportApp));
         return "public/support";
     }
@@ -150,7 +150,7 @@ public class PublicPagesController {
         }
         SupportApp supportApp = supportApp(session, store, app);
         var ticket = supportService.requireStoreTicket(ticketId, store.getStoreId(), supportApp);
-        populateSupportModel(model, store, supportApp);
+        populateSupportModel(model, store, supportApp, session);
         model.addAttribute("ticket", ticket);
         model.addAttribute("messages", supportService.messages(ticketId));
         model.addAttribute("attachmentsByMessage", supportService.attachmentsByMessage(ticketId));
@@ -236,9 +236,13 @@ public class PublicPagesController {
         return SupportApp.CUSTOM_FIELDS;
     }
 
-    private void populateSupportModel(Model model, Store store, SupportApp app) {
+    private void populateSupportModel(Model model, Store store, SupportApp app, HttpSession session) {
         model.addAttribute("store", store);
         model.addAttribute("supportInRestock", app == SupportApp.RESTOCK);
+        // The resolved app plus a current store establishes the support route's Avise-me access.
+        model.addAttribute("restockSupportPanelVisible", store != null && app == SupportApp.RESTOCK);
+        model.addAttribute("restockSupportStandalone", app == SupportApp.RESTOCK
+                && session.getAttribute(RestockAccess.SESSION) instanceof Long);
         model.addAttribute("supportAppParam", app == SupportApp.CUSTOM_FIELDS ? null : app.name().toLowerCase(java.util.Locale.ROOT));
         model.addAttribute("supportInComplements", app == SupportApp.COMPLEMENTS);
     }

@@ -1,15 +1,23 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
+import br.com.nuvemcustomfields.config.MerchantUiModelInterceptor;
 import br.com.nuvemcustomfields.dto.PlanUsage;
+import br.com.nuvemcustomfields.entity.MerchantInterfacePreference.Choice;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
+import br.com.nuvemcustomfields.repository.StoreRepository;
+import br.com.nuvemcustomfields.restock.RestockAccess;
+import br.com.nuvemcustomfields.service.MerchantInterfaceService;
+import br.com.nuvemcustomfields.service.SupportService;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -19,12 +27,16 @@ import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
+import org.springframework.ui.ExtendedModelMap;
+import org.springframework.web.servlet.ModelAndView;
 import org.thymeleaf.context.WebContext;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import org.thymeleaf.web.servlet.JakartaServletWebApplication;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class MerchantHomeViewTest {
     @ParameterizedTest
@@ -140,19 +152,56 @@ class MerchantHomeViewTest {
         assertThat(sharedPanel).contains("href=\"/admin\"");
     }
 
-    @Test
-    void restockSupportKeepsItsThemeAndRespectsThePanelLinkGate() {
-        var support = Map.<String, Object>of("supportInRestock", true, "supportAppParam", "restock",
-                "supportInComplements", false, "tickets", List.of(), "error", "Mensaje de error");
-        String unavailable = render("public/support", "es-AR", support);
-        assertThat(unavailable).contains("<header class=\"merchant-topbar\" data-app-theme=\"restock\">",
-                "class=\"notice error\">Mensaje de error</p>", "class=\"button primary\"")
-                .doesNotContain("href=\"/avise-me/painel\"");
-        var available = new HashMap<>(support);
-        available.put("restockVisible", true);
-        assertThat(render("public/support", "es-AR", available)).contains(
-                "href=\"/avise-me/painel\" class=\"apps-row\" data-app-theme=\"restock\"",
-                "aria-current=\"true\"", "Avísame");
+    @ParameterizedTest
+    @CsvSource({"false,true", "false,false", "true,true", "true,false"})
+    void restockSupportOffersPanelOnlyWithAuthorizedAccess(boolean standalone, boolean authorized) {
+        var request = new MockHttpServletRequest("GET", "/support/");
+        var session = request.getSession();
+        var store = new Store();
+        store.setStoreId(42L);
+        store.setStoreName("Loja de exemplo");
+        var stores = mock(StoreRepository.class);
+        var restock = mock(RestockAccess.class);
+        var features = mock(FeatureAccessProperties.class);
+        var preferences = mock(MerchantInterfaceService.class);
+        var support = mock(SupportService.class);
+        if (standalone) {
+            session.setAttribute(RestockAccess.SESSION, 42L);
+            when(restock.standalone(42L)).thenReturn(authorized ? Optional.of(store) : Optional.empty());
+        } else {
+            session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, 42L);
+            when(stores.findActiveByStoreId(42L)).thenReturn(Optional.of(store));
+            when(restock.store(42L)).thenReturn(authorized ? Optional.of(store) : Optional.empty());
+        }
+        when(preferences.isEligible(42L)).thenReturn(true);
+        when(preferences.getChoice(42L)).thenReturn(Optional.of(Choice.PREVIEW));
+
+        var controller = new PublicPagesController(stores, support, null, null, preferences, null, features, restock);
+        var advice = new FeatureAppsMenuModelAdvice(features, restock);
+        var model = new ExtendedModelMap();
+        model.addAttribute("restockVisible", advice.restockVisible(request));
+        model.addAttribute("appsMenuVisible", advice.appsMenuVisible(request));
+        model.addAttribute("productComplementsVisible", advice.productComplementsVisible(request));
+        model.addAttribute("standaloneComplements", advice.standaloneComplements(request));
+        String template = controller.support("restock", session, model);
+        var view = new ModelAndView(template, model);
+        new MerchantUiModelInterceptor(preferences).postHandle(request, new MockHttpServletResponse(), controller, view);
+
+        assertThat(view.getModel()).containsEntry("restockVisible", false)
+                .containsEntry("restockSupportPanelVisible", authorized);
+        String html = render(template, "es-AR", view.getModel());
+        if (authorized) {
+            assertThat(html).contains("<header class=\"merchant-topbar\" data-app-theme=\"restock\">",
+                    "class=\"merchant-brand\" href=\"/avise-me/painel\"", "Avísame");
+            if (standalone) {
+                assertThat(html).doesNotContain("class=\"apps-switcher\"");
+            } else {
+                assertThat(html).contains("href=\"/avise-me/painel\" class=\"apps-row\" data-app-theme=\"restock\"")
+                        .containsPattern("data-app-theme=\"restock\"\\s+aria-current=\"true\"");
+            }
+        } else {
+            assertThat(html).doesNotContain("data-app-theme=\"restock\"", "href=\"/avise-me/painel\"");
+        }
     }
 
     @ParameterizedTest

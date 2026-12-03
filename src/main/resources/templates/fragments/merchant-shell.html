@@ -24,8 +24,9 @@
 </th:block>
 <header class="merchant-topbar" th:fragment="previewNavigation(active, home)" th:with="complementsApp=${active == 'apps' or active == 'new-offer' or active == 'complements-settings' or active == 'complements-support' or active == 'complements-suggestions'},
                         restockApp=${active == 'support' and supportInRestock == true},
+                        restockPanelVisible=${restockVisible == true or (restockApp and restockSupportPanelVisible == true)},
                         currentApp=${complementsApp or standaloneComplements == true ? 'complements' : (restockApp ? 'restock' : 'nc')},
-                        appHref=${currentApp == 'complements'} ? @{/admin/apps/complements} : (${restockApp} ? (${restockVisible == true} ? @{/avise-me/painel} : null) : @{/admin}),
+                        appHref=${currentApp == 'complements'} ? @{/admin/apps/complements} : (${restockApp} ? (${restockPanelVisible} ? @{/avise-me/painel} : null) : @{/admin}),
                         appMark=${currentApp == 'complements' ? '◇' : (restockApp ? '♧' : '▤')},
                         appName=${currentApp == 'complements'} ? #{complements.title} : (${restockApp} ? #{complements.restock} : #{common.app.name})"
         th:attr="data-app-theme=${currentApp}">
@@ -49,8 +50,8 @@
             <strong th:text="${#strings.isEmpty(store.storeName) ? #messages.msg('merchant.store.fallback') : store.storeName}">Minha loja</strong>
             <small th:unless="${standaloneComplements == true}" th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="#{plan.title(${planName})}">Plano FREE</small>
         </div>
-        <th:block th:if="${standaloneComplements != true and (restockVisible == true or (productComplementsVisible and (appsMenuVisible or complementsApp or active == 'apps-directory')))}">
-            <th:block th:replace="~{fragments/app-switcher :: switcher(${currentApp})}"></th:block>
+        <th:block th:if="${standaloneComplements != true and ((restockPanelVisible and restockSupportStandalone != true) or (productComplementsVisible and (appsMenuVisible or complementsApp or active == 'apps-directory')))}">
+            <th:block th:replace="~{fragments/app-switcher :: switcher(${currentApp},${restockPanelVisible})}"></th:block>
         </th:block>
         <button th:if="${home}" class="button merchant-home-menu-toggle" type="button" data-merchant-home-toggle hidden
                 aria-controls="merchant-home-menu" aria-expanded="false" th:text="#{merchant.home.menu}"></button>
