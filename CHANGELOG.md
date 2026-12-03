@@ -3,6 +3,12 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [1.77.2] - 2026-12-02
+
+### Manutenção
+
+- log level (`6329d16`)
+
 ## [1.77.1] - 2026-12-02
 
 ### Manutenção
