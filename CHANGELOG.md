@@ -3,6 +3,13 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [1.78.0.2] - 2026-12-03
+
+### Outros
+
+- Corrige cancelamento de assinatura pendente no Dodo (`6f061a5`)
+- Permite cupom de retorno em qualquer plano pago (`c46289e`)
+
 ## [1.78.0.1] - 2026-12-03
 
 ### Outros
