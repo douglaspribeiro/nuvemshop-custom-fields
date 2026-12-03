@@ -3,6 +3,24 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [1.78.0] - 2026-12-02
+
+### Features
+
+- exibe os pagamentos recebidos no gráfico financeiro (`43f9e59`)
+- consolida a navegação e a home do lojista (NC-56) [skip ci] (#17) (`b6d148a`)
+- adiciona novo painel do lojista com liberação gradual e anexos no suporte (`592a026`)
+
+### Outros
+
+- NC-56 — Tema visual por aplicativo (#30) (`846d319`)
+- em desenvolvimento o avise me (`1daf24e`)
+- Adiciona entrada própria e suporte de Complementos de Produto (`470b7c9`)
+- add teste in teste ui (`da0aeb7`)
+- Notify validated deploy after publishing an image (`73abde3`)
+- Prepara script inativo para o legado V1 da vitrine (`a844d81`)
+- Revisa os benefícios dos planos e reposiciona o botão Duplicar campo (`76bcc3e`)
+
 ## [1.77.2] - 2026-12-02
 
 ### Manutenção
