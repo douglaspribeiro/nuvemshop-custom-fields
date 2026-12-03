@@ -639,12 +639,14 @@ public class PaymentSubscriptionService {
         GatewaySubscription remote = gateway.getSubscription(local.getProviderSubscriptionId());
         validateRemote(local, remote);
         if (local.isCancellationPending()) {
-            if (!canceled(remote.status()) && remote.cancellationEffectiveAt() == null) {
-                gateway.cancel(local.getProviderSubscriptionId());
+            boolean immediate = canCancelUnpaidDodoSubscription(local, remote, gateway);
+            if (immediate || (!canceled(remote.status()) && remote.cancellationEffectiveAt() == null)) {
+                if (immediate) gateway.cancelImmediately(remote.id());
+                else gateway.cancel(remote.id());
                 remote = gateway.getSubscription(local.getProviderSubscriptionId());
                 validateRemote(local, remote);
             }
-            if (!canceled(remote.status()) && remote.cancellationEffectiveAt() == null) {
+            if (!canceled(remote.status()) && (immediate || remote.cancellationEffectiveAt() == null)) {
                 throw new PaymentGatewayException("Aguardando a confirmação do cancelamento pelo provedor.");
             }
         }
@@ -658,6 +660,17 @@ public class PaymentSubscriptionService {
             return local;
         }
         return synchronize(local, remote, invoice.orElse(null), "PAYMENT_RECONCILE");
+    }
+
+    private boolean canCancelUnpaidDodoSubscription(PaymentSubscription local, GatewaySubscription remote,
+            PaymentGateway gateway) {
+        if (!local.getProvider().isDodo() || local.isAccessActive() || local.getPaidStartedAt() != null
+                || !"pending".equals(remote.status())) return false;
+        requireProvider(local, local.getProvider());
+        return gateway.getLatestInvoice(remote.id())
+                .filter(invoice -> remote.id().equals(invoice.subscriptionId()))
+                .map(invoice -> "requires_payment_method".equals(invoice.paymentStatus()))
+                .orElse(false);
     }
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
