@@ -76,14 +76,25 @@ class ConfirmedPaymentPageUnitTest {
     @Test
     void differentiatesEmptyComparisonAndQueryFailure() throws Exception {
         mvc.perform(get("/backoffice/finance").session(operator())).andExpect(status().isOk())
-                .andExpect(content().string(containsString("Nenhum valor comprovado")));
+                .andExpect(content().string(containsString("Nenhum pagamento recebido")));
         doThrow(new DataRetrievalFailureException("internal")).when(comparison).compare(anyList(), isNull(), any());
         mvc.perform(get("/backoffice/finance").session(operator())).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Comparativo indisponível")))
-                .andExpect(content().string(not(containsString("Nenhum valor comprovado"))));
+                .andExpect(content().string(not(containsString("Nenhum pagamento recebido"))));
         when(ledger.entries()).thenThrow(new DataRetrievalFailureException("internal"));
         mvc.perform(get("/backoffice/finance").session(operator())).andExpect(status().isServiceUnavailable())
                 .andExpect(content().string(containsString("Dados financeiros indisponíveis")));
+    }
+
+    @Test
+    void rendersGatewayAmountsEvenWithoutAnyDatedPayments() throws Exception {
+        when(ledger.entries()).thenReturn(List.of(ConfirmedPaymentComparisonTest.payment("undated", null, "BRL", "95")));
+
+        mvc.perform(get("/backoffice/finance").session(operator())).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Pagamentos recebidos sem data informada")))
+                .andExpect(content().string(containsString("95 BRL · 1 cobrança(s)")))
+                .andExpect(content().string(containsString("href=\"/backoffice/finance/undated\"")))
+                .andExpect(content().string(not(containsString("Nenhum pagamento recebido"))));
     }
 
     private static MockHttpSession operator() {

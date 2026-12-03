@@ -73,26 +73,32 @@ public class ConfirmedPaymentComparison {
                 }
                 continue;
             }
-            var payment = candidates.getFirst();
+            var payment = candidates.stream()
+                    .min(Comparator.comparing((Payment p) -> p.day() == null)
+                            .thenComparing(Payment::referenceDate).thenComparing(Payment::key))
+                    .orElseThrow();
             if (candidates.stream().anyMatch(p -> !payment.sameFacts(p))) {
                 incomplete.add(new Unverified(records, reversals));
                 continue;
             }
             // Read the current ledger entry for reconciliation even when proof came from its audit history.
-            var key = candidates.stream().map(Payment::key).min(String::compareTo).orElseThrow();
-            accepted.add(new Payment(key, payment.currency(), payment.day(), payment.gross(),
-                    candidates.stream().allMatch(Payment::dateOnly), reversals));
+            accepted.add(new Payment(payment.key(), payment.currency(), payment.day(), payment.gross(),
+                    payment.dateOnly(), payment.referenceDate(), reversals));
         }
 
         var currencies = new TreeSet<String>();
-        accepted.stream().filter(p -> !p.day().isBefore(first)).map(Payment::currency).forEach(currencies::add);
+        accepted.stream().filter(p -> p.day() == null || !p.day().isBefore(first)).map(Payment::currency).forEach(currencies::add);
         incomplete.stream().flatMap(c -> c.entries().stream()).filter(e -> relevant(e, first, now)).map(FinancialEntry::currency).filter(Objects::nonNull).forEach(currencies::add);
         String currency = requestedCurrency == null ? null : requestedCurrency.strip().toUpperCase(Locale.ROOT);
         if (!currencies.contains(Objects.toString(currency, ""))) currency = currencies.isEmpty() ? null : currencies.first();
         String selectedCurrency = currency;
-        var selected = accepted.stream().filter(p -> p.currency().equals(selectedCurrency) && !p.day().isBefore(first))
-                .sorted(Comparator.comparing(Payment::day).thenComparing(Payment::key)).toList();
-        var byDay = selected.stream().collect(Collectors.groupingBy(Payment::day));
+        var selected = accepted.stream()
+                .filter(p -> p.currency().equals(selectedCurrency) && (p.day() == null || !p.day().isBefore(first)))
+                .sorted(Comparator.comparing(Payment::day, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(Payment::key)).toList();
+        var dated = selected.stream().filter(p -> p.day() != null).toList();
+        var undated = selected.stream().filter(p -> p.day() == null).toList();
+        var byDay = dated.stream().collect(Collectors.groupingBy(Payment::day));
         var days = new ArrayList<Day>();
         int lastDay = Math.max(previous.lengthOfMonth(), today.getDayOfMonth());
         for (int n = 1; n <= lastDay; n++) {
@@ -103,8 +109,8 @@ public class ConfirmedPaymentComparison {
         var gaps = incomplete.stream().filter(charge -> charge.entries().stream().anyMatch(e ->
                 (e.currency() == null || e.currency().equals(selectedCurrency)) && relevant(e, first, now))).toList();
         return new Comparison(List.copyOf(currencies), currency, previous, current, today, cutoff, List.copyOf(days),
-                observedThrough(selected, previous, cutoff), observedThrough(selected, current, cutoff),
-                chart(days), selected, !gaps.isEmpty(),
+                observedThrough(dated, previous, cutoff), observedThrough(dated, current, cutoff),
+                chart(days), selected, undated.size(), sum(undated), !gaps.isEmpty(),
                 gaps.stream().filter(c -> c.reversal().hasRefund()).count(),
                 gaps.stream().filter(c -> c.reversal().hasDispute()).count());
     }
@@ -121,7 +127,7 @@ public class ConfirmedPaymentComparison {
                 || entry.currency() == null || entry.key() == null) {
             return Optional.empty();
         }
-        // The NC-40 Stripe API path records charge creation, which does not prove the confirmation instant.
+        // Older Stripe rows record charge creation in the payment fields.
         boolean stripeCreation = entry.provider() == PaymentProviderType.STRIPE && "API".equals(entry.source());
         Instant instant = stripeCreation ? null : entry.paidAt();
         var projected = FinancialAgenda.project(entry, adjustments);
@@ -131,10 +137,22 @@ public class ConfirmedPaymentComparison {
         LocalDate date = instant == null
                 ? (!stripeCreation || documentedOverride) && known(projected.dateCertainty()) ? projected.paidDate() : null
                 : instant.atZone(ZONE).toLocalDate();
-        if (date == null || instant != null && instant.isAfter(now) || date.isAfter(now.atZone(ZONE).toLocalDate())) {
+        boolean referenceDate = false;
+        if (date == null) {
+            if (stripeCreation && entry.paidAt() != null) {
+                if (entry.paidAt().isAfter(now)) return Optional.empty();
+                date = entry.paidAt().atZone(ZONE).toLocalDate();
+            } else {
+                date = entry.dateCertainty() == PROVIDER || stripeCreation ? entry.date() : null;
+                if (date == null) date = entry.postedDate();
+            }
+            referenceDate = date != null;
+        }
+        if (instant != null && instant.isAfter(now) || date != null && date.isAfter(now.atZone(ZONE).toLocalDate())) {
             return Optional.empty();
         }
-        return Optional.of(new Payment(entry.key(), entry.currency(), date, entry.gross(), instant == null, Reversal.NONE));
+        return Optional.of(new Payment(entry.key(), entry.currency(), date, entry.gross(),
+                date != null && instant == null && !referenceDate, referenceDate, Reversal.NONE));
     }
 
     private static boolean production(FinancialEntry entry) {
@@ -165,6 +183,7 @@ public class ConfirmedPaymentComparison {
         var payments = byDay.getOrDefault(date, List.of());
         return new Point(date, sum(payments), payments.size(),
                 payments.stream().filter(Payment::dateOnly).count(),
+                payments.stream().filter(Payment::referenceDate).count(),
                 payments.stream().filter(p -> p.reversal().hasRefund()).count(),
                 payments.stream().filter(p -> p.reversal().hasDispute()).count());
     }
@@ -225,9 +244,11 @@ public class ConfirmedPaymentComparison {
         }
     }
 
-    public record Payment(String key, String currency, LocalDate day, BigDecimal gross, boolean dateOnly, Reversal reversal) {
+    public record Payment(String key, String currency, LocalDate day, BigDecimal gross, boolean dateOnly,
+                          boolean referenceDate, Reversal reversal) {
         boolean sameFacts(Payment other) {
-            return currency.equals(other.currency) && day.equals(other.day) && gross.compareTo(other.gross) == 0;
+            return currency.equals(other.currency) && gross.compareTo(other.gross) == 0
+                    && (day == null || other.day == null || referenceDate != other.referenceDate || day.equals(other.day));
         }
         public String reversalLabel() {
             return switch (reversal) {
@@ -239,7 +260,7 @@ public class ConfirmedPaymentComparison {
         }
     }
 
-    public record Point(LocalDate date, BigDecimal gross, int count, long dateOnly, long refunds, long disputes) {}
+    public record Point(LocalDate date, BigDecimal gross, int count, long dateOnly, long referenceDates, long refunds, long disputes) {}
     public record Day(int number, Point previous, Point current) {}
     public record Observed(BigDecimal gross, int count, BigDecimal average) {}
     public record Dot(int x, int y) {}
@@ -247,6 +268,7 @@ public class ConfirmedPaymentComparison {
     public record Chart(BigDecimal maximum, Series previous, Series current) {}
     public record Comparison(List<String> currencies, String currency, YearMonth previous, YearMonth current,
                              LocalDate today, int cutoff, List<Day> days, Observed previousObserved,
-                             Observed currentObserved, Chart chart, List<Payment> payments, boolean incomplete,
+                             Observed currentObserved, Chart chart, List<Payment> payments,
+                             int undatedCount, BigDecimal undatedGross, boolean incomplete,
                              long refundsWithoutPayment, long disputesWithoutPayment) {}
 }

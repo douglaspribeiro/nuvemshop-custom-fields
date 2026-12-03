@@ -148,17 +148,36 @@ class ConfirmedPaymentComparisonTest {
     }
 
     @Test
-    void requiresAConfirmedStripeDateInsteadOfUsingChargeCreation() {
+    void usesStripeChargeCreationAsReferenceAndPrefersAnExplicitPaymentDate() {
         var stripe = entry("stripe", "stripe", "1", PaymentProviderType.STRIPE, PaymentEnvironment.PRODUCTION, PAYMENT,
                 null, "sub-a", "USD", "12", "2024-03-01", "2024-03-01T14:00:00Z", "succeeded", CONFIRMED, "API");
         var override = entry("override", "override", "1", PaymentProviderType.STRIPE, PaymentEnvironment.PRODUCTION,
                 ADJUSTMENT, "stripe", "sub-a", "USD", null, "2024-03-03", null, "date_override", CONFIRMED, "REPORT");
-        assertThat(service.compare(List.of(stripe), "USD", now).payments()).isEmpty();
+        var provisional = service.compare(List.of(stripe), "USD", now);
+        assertThat(provisional.payments()).singleElement().satisfies(p -> {
+            assertThat(p.referenceDate()).isTrue();
+            assertThat(p.day()).isEqualTo("2024-03-01");
+        });
         var report = service.compare(List.of(stripe, override), "USD", now);
         assertThat(report.payments()).singleElement().satisfies(p -> {
             assertThat(p.dateOnly()).isTrue();
+            assertThat(p.referenceDate()).isFalse();
             assertThat(p.day()).isEqualTo("2024-03-03");
         });
+    }
+
+    @Test
+    void keepsUndatedPaymentsVisibleAndUsesGatewayReferenceDatesForDailyPoints() {
+        var undated = payment("undated", null, "BRL", "100");
+        var reference = payment("reference", null, "BRL", "30")
+                .withProviderReferenceDate(LocalDate.of(2024, 3, 28));
+        var report = service.compare(List.of(undated, reference), "BRL", now);
+
+        assertThat(report.undatedCount()).isEqualTo(1);
+        assertThat(report.undatedGross()).isEqualByComparingTo("100");
+        assertThat(report.currentObserved().gross()).isEqualByComparingTo("30");
+        assertThat(report.days().get(27).current().referenceDates()).isEqualTo(1);
+        assertThat(report.chart().current().dots()).hasSize(1);
     }
 
     static FinancialEntry payment(String id, String date, String currency, String gross) {

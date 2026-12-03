@@ -26,8 +26,8 @@
       </label>
       <button type="submit" class="button">Aplicar moeda</button>
     </form>
-    <p>Valores observados no livro financeiro, sem conversão. A fonte não atesta cobertura diária integral.
-      Dias sem valor comprovado ficam indisponíveis. Datas sem horário preservam o dia documentado.</p>
+    <p>Valores informados pelos gateways, por moeda. Quando falta a data do pagamento, o gráfico usa a data de
+      referência informada pelo gateway. Dias sem lançamentos ficam sem ponto.</p>
     <p th:if="${comparison.incomplete}" class="finance-alert">
       Há lançamentos sem comprovação suficiente de data, valor ou identidade. Uma reversão isolada não comprova pagamento.
     </p>
@@ -37,7 +37,8 @@
     <p th:if="${comparison.refundsWithoutPayment > 0 || comparison.disputesWithoutPayment > 0}"
        th:text="|Reversões sem pagamento elegível para o gráfico, inclusive sem data: ${comparison.refundsWithoutPayment} com estorno e ${comparison.disputesWithoutPayment} com contestação.|">
     </p>
-    <p th:if="${comparison.chart == null}" role="status">Nenhum valor comprovado no período para exibir.</p>
+    <p th:if="${comparison.chart == null and comparison.undatedCount == 0}" role="status">Nenhum pagamento recebido para exibir no período.</p>
+    <p th:if="${comparison.chart == null and comparison.undatedCount > 0}">Ainda não há pagamentos com data para o comparativo diário.</p>
     <figure th:if="${comparison.chart != null}" class="finance-comparison-chart">
       <figcaption th:text="|Bruto observado (${comparison.currency}) por dia do mês|"></figcaption>
       <ul class="finance-comparison-legend">
@@ -61,6 +62,14 @@
           <text x="622" y="204">31</text>
         </g>
       </svg>
+    </figure>
+    <figure th:if="${comparison.undatedCount > 0}" class="finance-comparison-chart">
+      <figcaption>Pagamentos recebidos sem data informada</figcaption>
+      <p th:text="|${comparison.undatedGross.stripTrailingZeros().toPlainString()} ${comparison.currency} · ${comparison.undatedCount} cobrança(s)|"></p>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 644 38" aria-hidden="true" focusable="false">
+        <path d="M22 16 H622" class="finance-comparison-current" stroke="currentColor" stroke-width="14"/>
+      </svg>
+      <small>Esses pagamentos não entram nos totais por dia ou mês.</small>
     </figure>
 
     <h3>Mesmo corte de dias fechados</h3>
@@ -109,11 +118,12 @@
       <div class="finance-table" tabindex="0" role="region" aria-label="Cobranças do livro financeiro">
         <table>
           <caption th:text="|Pagamentos confirmados do livro financeiro (${comparison.currency})|"></caption>
-          <thead><tr><th scope="col">Data de confirmação</th><th scope="col">Bruto</th><th scope="col">Reversão</th><th scope="col">Origem</th></tr></thead>
+          <thead><tr><th scope="col">Data usada</th><th scope="col">Bruto</th><th scope="col">Reversão</th><th scope="col">Origem</th></tr></thead>
           <tbody><tr th:each="payment : ${comparison.payments}">
             <th scope="row">
-              <span th:text="${#temporals.format(payment.day, 'dd/MM/yyyy')}"></span>
+              <span th:text="${payment.day == null ? 'Sem data informada' : #temporals.format(payment.day, 'dd/MM/yyyy')}"></span>
               <small th:if="${payment.dateOnly}">Data documentada sem horário</small>
+              <small th:if="${payment.referenceDate}">Data de referência do gateway</small>
             </th>
             <td th:text="${payment.gross.stripTrailingZeros().toPlainString()}"></td>
             <td th:text="${payment.reversalLabel()}"></td>
@@ -132,6 +142,7 @@
     <span th:if="${point.gross != null}" th:text="|${point.gross.stripTrailingZeros().toPlainString()} · ${point.count} cobrança(s)|"></span>
     <small th:if="${point.date == today}">Hoje · parcial</small>
     <small th:if="${point.dateOnly > 0}" th:text="|${point.dateOnly} sem horário documentado|"></small>
+    <small th:if="${point.referenceDates > 0}" th:text="|${point.referenceDates} com data de referência do gateway|"></small>
     <small th:if="${point.refunds > 0}" th:text="|${point.refunds} com estorno|"></small>
     <small th:if="${point.disputes > 0}" th:text="|${point.disputes} com contestação|"></small>
   </th:block>
