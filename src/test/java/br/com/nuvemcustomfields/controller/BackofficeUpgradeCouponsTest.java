@@ -57,7 +57,7 @@ class BackofficeUpgradeCouponsTest {
         var session=admin();
         var html=mvc.perform(get("/backoffice/payments/coupons").session(session)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("Primeira mensalidade", "Finalidade");
+        assertThat(html).contains("Primeiro pagamento da loja", "Contratação ou retorno", "Finalidade");
         String token=(String)session.getAttribute(BackofficeUpgradeCouponsController.TOKEN_KEY);
         mvc.perform(post("/backoffice/payments/coupons").session(session).param("actionToken",token)
                 .param("code","PRIMEIRO30").param("discountPercent","30").param("environment","SANDBOX")

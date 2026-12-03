@@ -36,21 +36,21 @@ public class UpgradeCouponService {
                 || uses.countByCouponIdAndStoreIdAndStatusNot(c.getId(),storeId,UpgradeCouponUse.Status.RELEASED)>=c.getMaxUsesPerStore())
             throw unavailable();
     }
-    public UpgradeCoupon firstPaymentEligible(String code, Long storeId, PaymentEnvironment environment, PlanType plan) {
+    public UpgradeCoupon firstPaymentEligible(String code, Long storeId, PaymentEnvironment environment, PlanType plan, boolean hasPaidHistory) {
         var coupon = coupons.findByCode(normalize(code)).orElseThrow(UpgradeCouponService::firstPaymentUnavailable);
-        if (coupon.getProvider() != PaymentProviderType.EFI || coupon.getPurpose() != UpgradeCoupon.Purpose.FIRST_PAYMENT) throw firstPaymentUnavailable();
-        validateFirstPayment(coupon, storeId, environment, plan);
+        if (coupon.getProvider() != PaymentProviderType.EFI || !coupon.getPurpose().appliesToSubscription()) throw firstPaymentUnavailable();
+        validateSubscriptionCoupon(coupon, storeId, environment, plan, hasPaidHistory);
         return coupon;
     }
 
     @Transactional
     public UpgradeCouponUse reserveFirstPayment(String code, Long storeId, PaymentEnvironment environment,
-            PlanType plan, String reference, BigDecimal regular) {
+            PlanType plan, String reference, BigDecimal regular, boolean hasPaidHistory) {
         var coupon = coupons.findByCode(normalize(code)).orElseThrow(UpgradeCouponService::firstPaymentUnavailable);
         // Refresh after obtaining the lock: this entity may already be cached by the checkout preview.
         entityManager.refresh(coupon, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
-        if (coupon.getProvider() != PaymentProviderType.EFI || coupon.getPurpose() != UpgradeCoupon.Purpose.FIRST_PAYMENT) throw firstPaymentUnavailable();
-        validateFirstPayment(coupon, storeId, environment, plan);
+        if (coupon.getProvider() != PaymentProviderType.EFI || !coupon.getPurpose().appliesToSubscription()) throw firstPaymentUnavailable();
+        validateSubscriptionCoupon(coupon, storeId, environment, plan, hasPaidHistory);
         BigDecimal first = firstAmount(regular, coupon.getDiscountPercent());
         coupon.setUsedCount(coupon.getUsedCount() + 1);
         var use = new UpgradeCouponUse(); use.setCouponId(coupon.getId()); use.setStoreId(storeId);
@@ -58,24 +58,25 @@ public class UpgradeCouponService {
         return uses.saveAndFlush(use);
     }
 
-    public UpgradeCoupon dodoEligible(String code, Long storeId, PaymentEnvironment environment, PlanType plan) {
+    public UpgradeCoupon dodoEligible(String code, Long storeId, PaymentEnvironment environment, PlanType plan, boolean hasPaidHistory) {
         var coupon = coupons.findByCode(normalize(code)).orElseThrow(UpgradeCouponService::firstPaymentUnavailable);
-        if (coupon.getProvider() != PaymentProviderType.DODO || coupon.getPurpose() != UpgradeCoupon.Purpose.FIRST_PAYMENT
+        if (coupon.getProvider() != PaymentProviderType.DODO || !coupon.getPurpose().appliesToSubscription()
                 || coupon.getNativeDiscountId() == null) throw firstPaymentUnavailable();
-        validateFirstPayment(coupon, storeId, environment, plan);
+        validateSubscriptionCoupon(coupon, storeId, environment, plan, hasPaidHistory);
         return coupon;
     }
 
     @Transactional
     public UpgradeCouponUse reserveDodo(Long couponId, UpgradeCoupon quoted, Long storeId, String reference, BigDecimal regular,
-            BigDecimal first, String nativeId, PaymentEnvironment environment) {
+            BigDecimal first, String nativeId, PaymentEnvironment environment, boolean hasPaidHistory) {
         var coupon = coupons.findLocked(couponId).orElseThrow(UpgradeCouponService::firstPaymentUnavailable);
         entityManager.refresh(coupon, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
-        if (coupon.getProvider() != PaymentProviderType.DODO || coupon.getPurpose() != UpgradeCoupon.Purpose.FIRST_PAYMENT
+        if (coupon.getProvider() != PaymentProviderType.DODO || !coupon.getPurpose().appliesToSubscription()
+                || coupon.getPurpose() != quoted.getPurpose()
                 || !Objects.equals(coupon.getNativeDiscountId(), nativeId)
                 || !coupon.getCode().equals(quoted.getCode()) || coupon.getDiscountPercent().compareTo(quoted.getDiscountPercent()) != 0)
             throw firstPaymentUnavailable();
-        validateFirstPayment(coupon, storeId, environment, quoted.getTargetPlan());
+        validateSubscriptionCoupon(coupon, storeId, environment, quoted.getTargetPlan(), hasPaidHistory);
         coupon.setUsedCount(coupon.getUsedCount() + 1);
         var use = new UpgradeCouponUse(); use.setCouponId(coupon.getId()); use.setStoreId(storeId);
         use.payment(reference, coupon.getCode(), regular, first); use.setNativeDiscountId(nativeId);
@@ -105,7 +106,10 @@ public class UpgradeCouponService {
         return first;
     }
 
-    private void validateFirstPayment(UpgradeCoupon coupon, Long storeId, PaymentEnvironment environment, PlanType plan) {
+    private void validateSubscriptionCoupon(UpgradeCoupon coupon, Long storeId, PaymentEnvironment environment,
+            PlanType plan, boolean hasPaidHistory) {
+        if (coupon.getPurpose() == UpgradeCoupon.Purpose.FIRST_PAYMENT && hasPaidHistory)
+            throw new IllegalArgumentException("Este cupom está disponível somente no primeiro pagamento da loja.");
         try { validate(coupon, storeId, environment, plan); }
         catch (IllegalArgumentException ex) { throw firstPaymentUnavailable(); }
     }
@@ -163,13 +167,13 @@ public class UpgradeCouponService {
                 || (starts!=null && ends!=null && !starts.isBefore(ends))
                 || (maxUses!=null && maxUses<1) || perStore<1)
             throw new IllegalArgumentException("Confira percentual (0,01 a 100), período e limites de utilização.");
-        if (purpose == null || (purpose == UpgradeCoupon.Purpose.FIRST_PAYMENT
+        if (purpose == null || (purpose.appliesToSubscription()
                 && (percent.compareTo(new BigDecimal("100")) >= 0 || normalized.startsWith("VOLTE50-"))))
-            throw new IllegalArgumentException("Para a primeira mensalidade, use desconto menor que 100% e um código sem o prefixo VOLTE50-.");
+            throw new IllegalArgumentException("Para cupons de assinatura, use desconto menor que 100% e um código sem o prefixo VOLTE50-.");
         if (provider != PaymentProviderType.EFI && provider != PaymentProviderType.DODO)
             throw new IllegalArgumentException("Escolha Efí ou Dodo para o cupom.");
-        if (provider == PaymentProviderType.DODO && (purpose != UpgradeCoupon.Purpose.FIRST_PAYMENT || normalized.length() < 3))
-            throw new IllegalArgumentException("No Dodo, use cupons de primeira mensalidade com pelo menos 3 caracteres.");
+        if (provider == PaymentProviderType.DODO && (!purpose.appliesToSubscription() || normalized.length() < 3))
+            throw new IllegalArgumentException("No Dodo, use cupons de assinatura com pelo menos 3 caracteres.");
         var c=id==null?new UpgradeCoupon():coupons.findLocked(id).orElseThrow(()->new IllegalArgumentException("Cupom não encontrado."));
         if(c.getId()!=null && (!normalized.equals(c.getCode()) || c.getPurpose() != purpose || c.getProvider() != provider || c.getEnvironment() != environment)
                 && (c.getProvider() == PaymentProviderType.DODO || uses.existsByCouponId(id) || adjustments.existsByCouponId(id)))

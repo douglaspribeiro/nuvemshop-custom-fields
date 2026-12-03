@@ -4,9 +4,15 @@
 <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}"><link rel="stylesheet" th:href="@{/styles/backoffice.css(v=${assetVersion})}">    <th:block th:replace="~{fragments/local-time :: script}"></th:block>
 </head>
 <body class="backoffice-page"><main class="backoffice-shell">
-<header class="backoffice-header"><div><p class="eyebrow">Backoffice · Pagamentos</p><h1>Cupons Efí e Dodo</h1><p>Crie cupons para a primeira mensalidade ou para o ajuste de upgrade. As próximas mensalidades mantêm o valor integral.</p></div><nav class="backoffice-nav"><a th:href="@{/backoffice/payments}">Voltar aos pagamentos</a></nav></header>
+<header class="backoffice-header"><div><p class="eyebrow">Backoffice · Pagamentos</p><h1>Cupons Efí e Dodo</h1><p>Crie cupons para uma nova assinatura ou para um ajuste de upgrade na Efí.</p></div><nav class="backoffice-nav"><a th:href="@{/backoffice/payments}">Voltar aos pagamentos</a></nav></header>
 <div class="flash" th:if="${message}" th:text="${message}" role="status"></div><div class="flash error" th:if="${error}" th:text="${error}" role="alert"></div>
-<section class="backoffice-directory"><h2>Novo cupom</h2><p>Validade em horário de São Paulo. Limite total vazio = ilimitado. Nenhum código é ativado automaticamente. No Dodo, escolha Primeira mensalidade: salvar um cupom ativo cria ou atualiza o desconto no ambiente selecionado. Se a sincronização falhar, ele fica desativado. Para primeira mensalidade: apenas lojas sem pagamento anterior, uma utilização por loja e desconto menor que 100%, com valor final maior que zero.</p>
+<section class="backoffice-directory"><h2>Novo cupom</h2><ul>
+<li><strong>Primeiro pagamento da loja</strong> · Para lojas sem histórico de pagamento. Uma utilização por loja.</li>
+<li><strong>Contratação ou retorno</strong> · Para lojas novas e para quem já assinou. Configure quantas vezes cada loja pode usar o código.</li>
+<li><strong>Upgrade de plano</strong> · Desconto no ajuste de upgrade pela Efí.</li>
+</ul>
+<p>Cupons de assinatura dão desconto na primeira cobrança da nova assinatura. As próximas cobranças têm o valor integral. Use desconto inferior a 100%.</p>
+<p>As datas seguem o horário de São Paulo. Deixe o limite total em branco para permitir utilizações ilimitadas. No Dodo, o cupom é ativado após a confirmação do desconto no ambiente escolhido.</p>
 <form th:replace="~{backoffice/upgrade-coupons :: couponForm(c=${null})}"></form></section>
 <section class="backoffice-directory"><h2>Cupons cadastrados</h2><p>As vagas são reservadas ao iniciar o pagamento; uma recusa confirmada libera a vaga. Pagamentos em confirmação continuam reservados. Cupons Dodo e cupons com histórico são desativados ao excluir, preservando os vínculos.</p>
 <p th:if="${#lists.isEmpty(coupons)}">Nenhum cupom cadastrado.</p>

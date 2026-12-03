@@ -73,9 +73,10 @@ public class DodoCouponService {
         BigDecimal regular=gateway.amount(store,plan);
         if ((code==null || code.isBlank()) && winback!=null) code=winback.automaticCode(store,gateway);
         if (code==null || code.isBlank()) return new Quote(null,null,null,plan,gateway.environment(),gateway.currency(store),regular,regular);
-        requireFirstPayment(store);
+        requireCouponCheckout(store);
         if (winback!=null && winback.isCode(code)) return winback.quote(store,plan,code,gateway);
-        var coupon=catalog.dodoEligible(code,store.getStoreId(),gateway.environment(),plan);
+        var coupon=catalog.dodoEligible(code,store.getStoreId(),gateway.environment(),plan,
+                history.hasPaidHistory(store.getStoreId()));
         var remote=gateway.discountByCode(coupon.getCode()).orElseThrow(()->new IllegalArgumentException("Cupom não encontrado no Dodo."));
         validateRemote(remote,coupon,gateway.priceId(store,plan),true);
         if (!coupon.getNativeDiscountId().equals(DodoGateway.required(remote,"discount_id")))
@@ -84,20 +85,22 @@ public class DodoCouponService {
         // Detach the definition snapshot from the entity later refreshed under a reservation lock.
         var snapshot=new UpgradeCoupon(); snapshot.setCode(coupon.getCode()); snapshot.setDiscountPercent(coupon.getDiscountPercent());
         snapshot.setTargetPlan(coupon.getTargetPlan()); snapshot.setEnvironment(coupon.getEnvironment());
+        snapshot.setPurpose(coupon.getPurpose());
         return new Quote(coupon.getId(),snapshot,coupon.getNativeDiscountId(),plan,gateway.environment(),gateway.currency(store),first,regular);
     }
 
-    public void requireFirstPayment(Store store) {
-        if (!store.isActive() || store.isErasurePending() || store.getAccessBlockedAt()!=null || history.hasPaidHistory(store.getStoreId()))
-            throw new IllegalArgumentException("O cupom Dodo está disponível somente no primeiro pagamento da loja.");
+    private void requireCouponCheckout(Store store) {
+        if (!store.isActive() || store.isErasurePending() || store.getAccessBlockedAt()!=null)
+            throw new IllegalArgumentException("Cupom Dodo indisponível para esta loja.");
     }
 
     public void reserve(Quote quote, Store store, String reference) {
         if (!quote.discounted()) return;
-        requireFirstPayment(store);
+        requireCouponCheckout(store);
         if (quote.winbackCode()!=null && winback!=null) {winback.reserve(quote,store,reference,gateway(store));return;}
         // The locked definition must match the immutable preview snapshot, not a refreshed entity alias.
-        catalog.reserveDodo(quote.couponId(), quote.definition(),store.getStoreId(),reference,quote.regular(),quote.first(),quote.nativeId(),quote.environment());
+        catalog.reserveDodo(quote.couponId(), quote.definition(),store.getStoreId(),reference,quote.regular(),quote.first(),quote.nativeId(),quote.environment(),
+                history.hasPaidHistory(store.getStoreId()));
     }
 
     public String reservedCode(String reference) {

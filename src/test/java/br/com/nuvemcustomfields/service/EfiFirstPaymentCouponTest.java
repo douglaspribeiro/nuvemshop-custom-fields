@@ -184,6 +184,28 @@ class EfiFirstPaymentCouponTest {
         verify(efi, never()).pay(anyString(), any(), anyString());
     }
 
+    @Test void returningStorePaysTheDiscountedFirstChargeOfItsNewSubscription() {
+        var event = new PlanEvent();
+        event.setStoreId(ID);
+        event.setFromPlan(PlanType.FREE);
+        event.setToPlan(PlanType.PREMIUM);
+        event.setSource("EFI_CHECKOUT");
+        planEvents.saveAndFlush(event);
+        coupon = catalog.save(null, "VOLTE30", new BigDecimal("30"), PaymentEnvironment.SANDBOX,
+                PlanType.PREMIUM, true, null, null, 3, 2, UpgradeCoupon.Purpose.ANY_SUBSCRIPTION);
+        gateway("waiting");
+
+        var quote = payments.efiQuote(store, PlanType.PREMIUM, coupon.getCode());
+        assertThat(quote.firstAmount()).isEqualByComparingTo(FIRST);
+        assertThat(quote.regularAmount()).isEqualByComparingTo(REGULAR);
+        assertThat(coupon.getMaxUsesPerStore()).isEqualTo(2);
+        pay();
+
+        var use = uses.findByCouponId(coupon.getId()).getFirst();
+        assertThat(use.getFirstAmount()).isEqualByComparingTo(FIRST);
+        assertThat(use.getRegularAmount()).isEqualByComparingTo(REGULAR);
+    }
+
     @Test void freeFirstMonthAndReservedWinbackNamespaceCannotBeCreated() {
         assertThatThrownBy(() -> catalog.save(null, "GRATIS", new BigDecimal("100"), PaymentEnvironment.SANDBOX,
                 PlanType.PREMIUM, true, null, null, null, 1, UpgradeCoupon.Purpose.FIRST_PAYMENT))

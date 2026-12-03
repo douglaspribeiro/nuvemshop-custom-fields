@@ -72,7 +72,7 @@ class DodoCouponServiceTest {
 
     @Test void nativeSynchronizationEnablesOnlyAfterConfirmationAndKeepsEfiIsolated() {
         assertThat(coupon.isEnabled()).isTrue();assertThat(coupon.getNativeDiscountId()).isEqualTo("dsc_first");
-        assertThatThrownBy(()->catalog.firstPaymentEligible("FIRST30",ID,PaymentEnvironment.SANDBOX,PlanType.PREMIUM))
+        assertThatThrownBy(()->catalog.firstPaymentEligible("FIRST30",ID,PaymentEnvironment.SANDBOX,PlanType.PREMIUM,false))
                 .isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(live);
         assertThat(catalog.delete(coupon.getId())).isFalse();assertThat(coupons.findById(coupon.getId())).isPresent();
@@ -136,6 +136,29 @@ class DodoCouponServiceTest {
         assertThatThrownBy(()->service.quote(store,PlanType.PREMIUM,"FIRST30"))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("primeiro pagamento");
     }
+    @Test void returningStoreCanReserveAGeneralSubscriptionCoupon() {
+        var event = new PlanEvent();
+        event.setStoreId(ID);
+        event.setFromPlan(PlanType.FREE);
+        event.setToPlan(PlanType.PREMIUM);
+        event.setSource("PAYMENT_WEBHOOK");
+        events.saveAndFlush(event);
+        var returning = catalog.save(null, "RETURN30", new BigDecimal("30"), PaymentEnvironment.SANDBOX,
+                PlanType.PREMIUM, false, null, null, 3, 1, UpgradeCoupon.Purpose.ANY_SUBSCRIPTION, PaymentProviderType.DODO);
+        service.synchronize(returning, true);
+        when(gateway.discountByCode("RETURN30")).thenReturn(Optional.of(nativeDiscount(returning)));
+        when(gateway.previewFirstAmount(any(), eq(PlanType.PREMIUM), eq("RETURN30"))).thenReturn(new BigDecimal("7.00"));
+
+        var quote = service.quote(store, PlanType.PREMIUM, "RETURN30");
+        assertThat(quote.first()).isEqualByComparingTo("7.00");
+        assertThat(quote.regular()).isEqualByComparingTo("10.00");
+        service.reserve(quote, store, "return-reference");
+
+        assertThat(uses.findByPaymentReference("return-reference")).isPresent();
+        assertThatThrownBy(() -> service.reserve(quote, store, "second-reference"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test void backofficeCreatesNativeCouponBeforeActivatingIt() throws Exception {
         var s=new MockHttpSession();s.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
         mvc.perform(get("/backoffice/payments/coupons").session(s)).andExpect(status().isOk());

@@ -8,10 +8,13 @@ import java.time.Instant;
 @Table(name="upgrade_coupons")
 public class UpgradeCoupon {
     public enum Purpose {
-        UPGRADE("Upgrade de plano"), FIRST_PAYMENT("Primeira mensalidade");
+        UPGRADE("Upgrade de plano"),
+        FIRST_PAYMENT("Primeiro pagamento da loja"),
+        ANY_SUBSCRIPTION("Contratação ou retorno");
         private final String label;
         Purpose(String label) { this.label = label; }
         public String getLabel() { return label; }
+        public boolean appliesToSubscription() { return this != UPGRADE; }
     }
     @Enumerated(EnumType.STRING) @Column(nullable=false, length=30)
     private Purpose purpose = Purpose.UPGRADE;
