@@ -68,5 +68,18 @@ class BackofficeUpgradeCouponsTest {
         assertThat(coupon.getDiscountPercent()).isEqualByComparingTo("30");
     }
 
+    @Test void createsAnAllPaidPlansCouponFromTheBackoffice() throws Exception {
+        var session = admin();
+        var html = mvc.perform(get("/backoffice/payments/coupons").session(session))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("Qualquer plano pago");
+        String token = (String) session.getAttribute(BackofficeUpgradeCouponsController.TOKEN_KEY);
+        mvc.perform(post("/backoffice/payments/coupons").session(session).param("actionToken", token)
+                .param("code", "TODOS30").param("discountPercent", "30").param("environment", "SANDBOX")
+                .param("targetPlan", "ALL_PAID").param("purpose", "ANY_SUBSCRIPTION").param("enabled", "true"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        assertThat(coupons.findByCode("TODOS30").orElseThrow().getTargetPlan()).isNull();
+    }
+
     private MockHttpSession admin(){var s=new MockHttpSession();s.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);return s;}
 }

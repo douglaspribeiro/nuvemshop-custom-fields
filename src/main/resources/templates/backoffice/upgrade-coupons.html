@@ -8,7 +8,7 @@
 <div class="flash" th:if="${message}" th:text="${message}" role="status"></div><div class="flash error" th:if="${error}" th:text="${error}" role="alert"></div>
 <section class="backoffice-directory"><h2>Novo cupom</h2><ul>
 <li><strong>Primeiro pagamento da loja</strong> · Para lojas sem histórico de pagamento. Uma utilização por loja.</li>
-<li><strong>Contratação ou retorno</strong> · Para lojas novas e para quem já assinou. Configure quantas vezes cada loja pode usar o código.</li>
+<li><strong>Contratação ou retorno</strong> · Para lojas novas e para quem já assinou. Escolha um plano específico ou qualquer plano pago e configure o limite de usos por loja.</li>
 <li><strong>Upgrade de plano</strong> · Desconto no ajuste de upgrade pela Efí.</li>
 </ul>
 <p>Cupons de assinatura dão desconto na primeira cobrança da nova assinatura. As próximas cobranças têm o valor integral. Use desconto inferior a 100%.</p>
@@ -28,7 +28,7 @@
 <label>Finalidade<select name="purpose"><option th:each="p:${couponPurposes}" th:value="${p}" th:text="${p.label}" th:selected="${c==null?p.name()=='FIRST_PAYMENT':c.purpose==p}"></option></select></label>
 <label>Desconto (%)<input name="discountPercent" type="number" min="0.01" max="100" step="0.01" required th:value="${c==null?'':c.discountPercent}"></label>
 <label>Ambiente<select name="environment"><option th:each="e:${environments}" th:value="${e}" th:text="${e}" th:selected="${c!=null and c.environment==e}"></option></select></label>
-<label>Plano de destino<select name="targetPlan"><option th:each="p:${couponPlans}" th:value="${p}" th:text="${p.displayName}" th:selected="${c==null?p.name()=='PREMIUM_ULTRA':c.targetPlan==p}"></option></select></label>
+<label>Plano de destino<select name="targetPlan"><option th:each="p:${couponPlans}" th:value="${p}" th:text="${p.displayName}" th:selected="${c==null?p.name()=='PREMIUM_ULTRA':c.targetPlan==p}"></option><option value="ALL_PAID" th:selected="${c!=null and c.targetPlan==null}">Qualquer plano pago (contratação ou retorno)</option></select></label>
 <p class="muted">As datas de validade deste formulário usam o horário de Brasília (UTC−3).</p>
 <label>Válido a partir de<input name="startsAt" type="datetime-local" th:value="${c==null or c.startsAt==null?'':#temporals.format(c.startsAt,'yyyy-MM-dd','America/Sao_Paulo')+'T'+#temporals.format(c.startsAt,'HH:mm','America/Sao_Paulo')}"></label>
 <label>Válido até<input name="endsAt" type="datetime-local" th:value="${c==null or c.endsAt==null?'':#temporals.format(c.endsAt,'yyyy-MM-dd','America/Sao_Paulo')+'T'+#temporals.format(c.endsAt,'HH:mm','America/Sao_Paulo')}"></label>

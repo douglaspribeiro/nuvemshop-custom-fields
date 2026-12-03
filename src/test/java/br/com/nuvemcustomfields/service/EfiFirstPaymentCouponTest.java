@@ -192,12 +192,18 @@ class EfiFirstPaymentCouponTest {
         event.setSource("EFI_CHECKOUT");
         planEvents.saveAndFlush(event);
         coupon = catalog.save(null, "VOLTE30", new BigDecimal("30"), PaymentEnvironment.SANDBOX,
-                PlanType.PREMIUM, true, null, null, 3, 2, UpgradeCoupon.Purpose.ANY_SUBSCRIPTION);
+                null, true, null, null, 3, 2, UpgradeCoupon.Purpose.ANY_SUBSCRIPTION);
         gateway("waiting");
+        when(efi.amount(PlanType.PREMIUM_PLUS)).thenReturn(new BigDecimal("29.99"));
+        when(efi.amount(PlanType.PREMIUM_ULTRA)).thenReturn(new BigDecimal("59.90"));
 
         var quote = payments.efiQuote(store, PlanType.PREMIUM, coupon.getCode());
         assertThat(quote.firstAmount()).isEqualByComparingTo(FIRST);
         assertThat(quote.regularAmount()).isEqualByComparingTo(REGULAR);
+        assertThat(payments.efiQuote(store, PlanType.PREMIUM_PLUS, coupon.getCode()).firstAmount()).isEqualByComparingTo("20.99");
+        assertThat(payments.efiQuote(store, PlanType.PREMIUM_ULTRA, coupon.getCode()).firstAmount()).isEqualByComparingTo("41.93");
+        assertThatThrownBy(() -> payments.efiQuote(store, PlanType.FREE, coupon.getCode()))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThat(coupon.getMaxUsesPerStore()).isEqualTo(2);
         pay();
 

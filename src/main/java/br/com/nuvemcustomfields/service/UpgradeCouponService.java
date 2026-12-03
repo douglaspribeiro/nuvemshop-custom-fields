@@ -29,7 +29,7 @@ public class UpgradeCouponService {
     }
     private void validate(UpgradeCoupon c,Long storeId,PaymentEnvironment environment,PlanType target){
         Instant now=Instant.now();
-        if(!c.isEnabled() || c.getEnvironment()!=environment || c.getTargetPlan()!=target
+        if(!c.isEnabled() || c.getEnvironment()!=environment || !c.appliesToPlan(target)
                 || (c.getStartsAt()!=null && now.isBefore(c.getStartsAt()))
                 || (c.getEndsAt()!=null && !now.isBefore(c.getEndsAt()))
                 || (c.getMaxUses()!=null && c.getUsedCount()>=c.getMaxUses())
@@ -163,10 +163,12 @@ public class UpgradeCouponService {
             boolean enabled,Instant starts,Instant ends,Integer maxUses,int perStore,UpgradeCoupon.Purpose purpose,PaymentProviderType provider){
         String normalized=normalize(code);
         if(percent==null || percent.scale()>2 || percent.signum()<=0 || percent.compareTo(new BigDecimal("100"))>0
-                || environment==null || target==null || !target.isBillable()
+                || environment==null || (target!=null && !target.isBillable())
                 || (starts!=null && ends!=null && !starts.isBefore(ends))
                 || (maxUses!=null && maxUses<1) || perStore<1)
             throw new IllegalArgumentException("Confira percentual (0,01 a 100), período e limites de utilização.");
+        if (target == null && purpose != UpgradeCoupon.Purpose.ANY_SUBSCRIPTION)
+            throw new IllegalArgumentException("A opção Qualquer plano pago é exclusiva para cupons de contratação ou retorno.");
         if (purpose == null || (purpose.appliesToSubscription()
                 && (percent.compareTo(new BigDecimal("100")) >= 0 || normalized.startsWith("VOLTE50-"))))
             throw new IllegalArgumentException("Para cupons de assinatura, use desconto menor que 100% e um código sem o prefixo VOLTE50-.");
