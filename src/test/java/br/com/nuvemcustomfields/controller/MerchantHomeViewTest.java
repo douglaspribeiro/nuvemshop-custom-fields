@@ -4,10 +4,14 @@ import br.com.nuvemcustomfields.dto.PlanUsage;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -78,7 +82,108 @@ class MerchantHomeViewTest {
     void classicHomeKeepsItsOriginalNavigationWithoutThePreviewScript() {
         String html = render("admin/classic/index", "pt-BR", Map.of("newMerchantUi", false));
         assertThat(html).contains("merchant-classic.css", "merchant-nav");
-        assertThat(html).doesNotContain("merchant-home-nav.js", "aria-controls=\"merchant-home-menu\"");
+        assertThat(html).doesNotContain("merchant-home-nav.js", "aria-controls=\"merchant-home-menu\"", "merchant-app-theme.css");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"pt-BR,Complementos de Produto,Atual", "es-AR,Complementos de Producto,Actual"})
+    void directRoutesIdentifyTheCurrentAppWithoutDependingOnThePreviousPage(String locale, String complements, String current) {
+        var switches = Map.<String, Object>of("appsMenuVisible", true, "productComplementsVisible", true,
+                "restockVisible", true, "offerGroups", Map.of());
+        String nc = render("admin/apps", locale, switches);
+        String ncHome = render("admin/index", locale, switches);
+        String offers = render("admin/complements", locale, switches);
+        String reloadedOffers = render("admin/complements", locale, switches);
+        assertThat(nc).contains("merchant-app-theme.css", "<header class=\"merchant-topbar\" data-app-theme=\"nc\">",
+                "href=\"/admin\" class=\"apps-row\" data-app-theme=\"nc\" aria-current=\"true\"",
+                "href=\"/admin/apps\" aria-current=\"page\"");
+        assertThat(offers).isEqualTo(reloadedOffers).contains(
+                "<header class=\"merchant-topbar\" data-app-theme=\"complements\">",
+                "href=\"/admin/apps/complements\" class=\"apps-row\" data-app-theme=\"complements\" aria-current=\"true\"",
+                "href=\"/admin/apps/complements\" aria-current=\"page\"",
+                "class=\"merchant-brand\" href=\"/admin/apps/complements\"",
+                "aria-hidden=\"true\">◇</span>", complements, current,
+                "class=\"button primary\" data-home-primary href=\"/admin/apps/complements/new\"");
+        assertThat(ncHome).contains("<header class=\"merchant-topbar\" data-app-theme=\"nc\">", "aria-hidden=\"true\">▤</span>");
+    }
+
+    @Test
+    void directStandaloneSettingsKeepTheComplementThemeAndOriginalAccess() {
+        String html = render("admin/complement-settings", "es-AR", Map.of("standaloneComplements", true));
+        assertThat(html).contains("<header class=\"merchant-topbar\" data-app-theme=\"complements\">",
+                "Complementos de Producto").containsPattern("href=\"/admin/apps/complements/settings\"\\s+aria-current=\"page\"")
+                .doesNotContain("class=\"apps-switcher\"", "href=\"/admin\"");
+    }
+
+    @Test
+    void unavailableAppsKeepDiscoveryDestinationsAndOnlyAuthorizedAppsCanOpen() {
+        String html = render("admin/index", "pt-BR", Map.of("restockVisible", true));
+        assertThat(html).contains("class=\"apps-discover\" data-app-theme=\"favorites\"",
+                "href=\"/avise-me/painel\" class=\"apps-row\" data-app-theme=\"restock\"")
+                .doesNotContain("href=\"/admin/apps/complements\"");
+        String discovery = render("admin/index", "pt-BR", Map.of("productComplementsVisible", true, "appsMenuVisible", true));
+        assertThat(discovery).contains("class=\"apps-discover\" data-app-theme=\"restock\"", "href=\"/avise-me\"")
+                .doesNotContain("href=\"/avise-me/painel\"");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "pt-BR,Avise-me,Quando alguém pedir um aviso",
+        "es-AR,Avísame,Cuando alguien pida un aviso"
+    })
+    void restockPanelUsesTheSameIdentityAsTheSwitcher(String locale, String name, String empty) {
+        String panel = render("restock/panel", locale, Map.of("rows", List.of(), "reports", List.of()));
+        assertThat(panel).contains("class=\"restock-panel\" data-app-theme=\"restock\"", "merchant-app-theme.css",
+                "role=\"status\"", "aria-hidden=\"true\">♧</span>", name, empty,
+                "href=\"/support/?app=restock\"").doesNotContain("href=\"/admin\"");
+        String sharedPanel = render("restock/panel", locale, Map.of("rows", List.of(), "reports", List.of(), "shared", true));
+        assertThat(sharedPanel).contains("href=\"/admin\"");
+    }
+
+    @Test
+    void restockSupportKeepsItsThemeAndRespectsThePanelLinkGate() {
+        var support = Map.<String, Object>of("supportInRestock", true, "supportAppParam", "restock",
+                "supportInComplements", false, "tickets", List.of(), "error", "Mensaje de error");
+        String unavailable = render("public/support", "es-AR", support);
+        assertThat(unavailable).contains("<header class=\"merchant-topbar\" data-app-theme=\"restock\">",
+                "class=\"notice error\">Mensaje de error</p>", "class=\"button primary\"")
+                .doesNotContain("href=\"/avise-me/painel\"");
+        var available = new HashMap<>(support);
+        available.put("restockVisible", true);
+        assertThat(render("public/support", "es-AR", available)).contains(
+                "href=\"/avise-me/painel\" class=\"apps-row\" data-app-theme=\"restock\"",
+                "aria-current=\"true\"", "Avísame");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"nc", "complements", "favorites", "restock"})
+    void appTokensMaintainContrastForTextActionsAndFocus(String app) throws IOException {
+        try (var resource = getClass().getResourceAsStream("/static/styles/merchant-app-theme.css")) {
+            String css = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+            var palette = Pattern.compile("\\[data-app-theme=\"" + app + "\"\\][^{]*\\{\\s*"
+                    + "--app-accent: (#\\w{6});\\s*--app-accent-hover: (#\\w{6});\\s*"
+                    + "--app-accent-tint: (#\\w{6});").matcher(css);
+            assertThat(palette.find()).isTrue();
+            assertThat(contrast(palette.group(1), "#ffffff")).isGreaterThanOrEqualTo(4.5);
+            assertThat(contrast(palette.group(2), "#ffffff")).isGreaterThanOrEqualTo(4.5);
+            assertThat(contrast(palette.group(2), palette.group(3))).isGreaterThanOrEqualTo(4.5);
+            assertThat(contrast(palette.group(1), palette.group(3))).isGreaterThanOrEqualTo(3.0);
+        }
+    }
+
+    private static double contrast(String first, String second) {
+        double a = luminance(first);
+        double b = luminance(second);
+        return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    }
+
+    private static double luminance(String hex) {
+        return .2126 * linearChannel(hex, 1) + .7152 * linearChannel(hex, 3) + .0722 * linearChannel(hex, 5);
+    }
+
+    private static double linearChannel(String hex, int start) {
+        double channel = Integer.parseInt(hex.substring(start, start + 2), 16) / 255.0;
+        return channel <= .04045 ? channel / 12.92 : Math.pow((channel + .055) / 1.055, 2.4);
     }
 
     private static String render(String view, String locale, Map<String, Object> model) {
