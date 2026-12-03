@@ -1,13 +1,25 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
+import br.com.nuvemcustomfields.config.MerchantUiModelInterceptor;
 import br.com.nuvemcustomfields.dto.PlanUsage;
+import br.com.nuvemcustomfields.entity.MerchantInterfacePreference.Choice;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
+import br.com.nuvemcustomfields.repository.StoreRepository;
+import br.com.nuvemcustomfields.restock.RestockAccess;
+import br.com.nuvemcustomfields.service.MerchantInterfaceService;
+import br.com.nuvemcustomfields.service.SupportService;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -15,12 +27,16 @@ import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
+import org.springframework.ui.ExtendedModelMap;
+import org.springframework.web.servlet.ModelAndView;
 import org.thymeleaf.context.WebContext;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import org.thymeleaf.web.servlet.JakartaServletWebApplication;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class MerchantHomeViewTest {
     @ParameterizedTest
@@ -78,7 +94,145 @@ class MerchantHomeViewTest {
     void classicHomeKeepsItsOriginalNavigationWithoutThePreviewScript() {
         String html = render("admin/classic/index", "pt-BR", Map.of("newMerchantUi", false));
         assertThat(html).contains("merchant-classic.css", "merchant-nav");
-        assertThat(html).doesNotContain("merchant-home-nav.js", "aria-controls=\"merchant-home-menu\"");
+        assertThat(html).doesNotContain("merchant-home-nav.js", "aria-controls=\"merchant-home-menu\"", "merchant-app-theme.css");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"pt-BR,Complementos de Produto,Atual", "es-AR,Complementos de Producto,Actual"})
+    void directRoutesIdentifyTheCurrentAppWithoutDependingOnThePreviousPage(String locale, String complements, String current) {
+        var switches = Map.<String, Object>of("appsMenuVisible", true, "productComplementsVisible", true,
+                "restockVisible", true, "offerGroups", Map.of());
+        String nc = render("admin/apps", locale, switches);
+        String ncHome = render("admin/index", locale, switches);
+        String offers = render("admin/complements", locale, switches);
+        String reloadedOffers = render("admin/complements", locale, switches);
+        assertThat(nc).contains("merchant-app-theme.css", "<header class=\"merchant-topbar\" data-app-theme=\"nc\">",
+                "href=\"/admin\" class=\"apps-row\" data-app-theme=\"nc\" aria-current=\"true\"",
+                "href=\"/admin/apps\" aria-current=\"page\"");
+        assertThat(offers).isEqualTo(reloadedOffers).contains(
+                "<header class=\"merchant-topbar\" data-app-theme=\"complements\">",
+                "href=\"/admin/apps/complements\" class=\"apps-row\" data-app-theme=\"complements\" aria-current=\"true\"",
+                "href=\"/admin/apps/complements\" aria-current=\"page\"",
+                "class=\"merchant-brand\" href=\"/admin/apps/complements\"",
+                "aria-hidden=\"true\">◇</span>", complements, current,
+                "class=\"button primary\" data-home-primary href=\"/admin/apps/complements/new\"");
+        assertThat(ncHome).contains("<header class=\"merchant-topbar\" data-app-theme=\"nc\">", "aria-hidden=\"true\">▤</span>");
+    }
+
+    @Test
+    void directStandaloneSettingsKeepTheComplementThemeAndOriginalAccess() {
+        String html = render("admin/complement-settings", "es-AR", Map.of("standaloneComplements", true));
+        assertThat(html).contains("<header class=\"merchant-topbar\" data-app-theme=\"complements\">",
+                "Complementos de Producto").containsPattern("href=\"/admin/apps/complements/settings\"\\s+aria-current=\"page\"")
+                .doesNotContain("class=\"apps-switcher\"", "href=\"/admin\"");
+    }
+
+    @Test
+    void unavailableAppsKeepDiscoveryDestinationsAndOnlyAuthorizedAppsCanOpen() {
+        String html = render("admin/index", "pt-BR", Map.of("restockVisible", true));
+        assertThat(html).contains("class=\"apps-discover\" data-app-theme=\"favorites\"",
+                "href=\"/avise-me/painel\" class=\"apps-row\" data-app-theme=\"restock\"")
+                .doesNotContain("href=\"/admin/apps/complements\"");
+        String discovery = render("admin/index", "pt-BR", Map.of("productComplementsVisible", true, "appsMenuVisible", true));
+        assertThat(discovery).contains("class=\"apps-discover\" data-app-theme=\"restock\"", "href=\"/avise-me\"")
+                .doesNotContain("href=\"/avise-me/painel\"");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "pt-BR,Avise-me,Quando alguém pedir um aviso",
+        "es-AR,Avísame,Cuando alguien pida un aviso"
+    })
+    void restockPanelUsesTheSameIdentityAsTheSwitcher(String locale, String name, String empty) {
+        String panel = render("restock/panel", locale, Map.of("rows", List.of(), "reports", List.of()));
+        assertThat(panel).contains("class=\"restock-panel\" data-app-theme=\"restock\"", "merchant-app-theme.css",
+                "role=\"status\"", "aria-hidden=\"true\">♧</span>", name, empty,
+                "href=\"/support/?app=restock\"").doesNotContain("href=\"/admin\"");
+        String sharedPanel = render("restock/panel", locale, Map.of("rows", List.of(), "reports", List.of(), "shared", true));
+        assertThat(sharedPanel).contains("href=\"/admin\"");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,true", "false,false", "true,true", "true,false"})
+    void restockSupportOffersPanelOnlyWithAuthorizedAccess(boolean standalone, boolean authorized) {
+        var request = new MockHttpServletRequest("GET", "/support/");
+        var session = request.getSession();
+        var store = new Store();
+        store.setStoreId(42L);
+        store.setStoreName("Loja de exemplo");
+        var stores = mock(StoreRepository.class);
+        var restock = mock(RestockAccess.class);
+        var features = mock(FeatureAccessProperties.class);
+        var preferences = mock(MerchantInterfaceService.class);
+        var support = mock(SupportService.class);
+        if (standalone) {
+            session.setAttribute(RestockAccess.SESSION, 42L);
+            when(restock.standalone(42L)).thenReturn(authorized ? Optional.of(store) : Optional.empty());
+        } else {
+            session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, 42L);
+            when(stores.findActiveByStoreId(42L)).thenReturn(Optional.of(store));
+            when(restock.store(42L)).thenReturn(authorized ? Optional.of(store) : Optional.empty());
+        }
+        when(preferences.isEligible(42L)).thenReturn(true);
+        when(preferences.getChoice(42L)).thenReturn(Optional.of(Choice.PREVIEW));
+
+        var controller = new PublicPagesController(stores, support, null, null, preferences, null, features, restock);
+        var advice = new FeatureAppsMenuModelAdvice(features, restock);
+        var model = new ExtendedModelMap();
+        model.addAttribute("restockVisible", advice.restockVisible(request));
+        model.addAttribute("appsMenuVisible", advice.appsMenuVisible(request));
+        model.addAttribute("productComplementsVisible", advice.productComplementsVisible(request));
+        model.addAttribute("standaloneComplements", advice.standaloneComplements(request));
+        String template = controller.support("restock", session, model);
+        var view = new ModelAndView(template, model);
+        new MerchantUiModelInterceptor(preferences).postHandle(request, new MockHttpServletResponse(), controller, view);
+
+        assertThat(view.getModel()).containsEntry("restockVisible", false)
+                .containsEntry("restockSupportPanelVisible", authorized);
+        String html = render(template, "es-AR", view.getModel());
+        if (authorized) {
+            assertThat(html).contains("<header class=\"merchant-topbar\" data-app-theme=\"restock\">",
+                    "class=\"merchant-brand\" href=\"/avise-me/painel\"", "Avísame");
+            if (standalone) {
+                assertThat(html).doesNotContain("class=\"apps-switcher\"");
+            } else {
+                assertThat(html).contains("href=\"/avise-me/painel\" class=\"apps-row\" data-app-theme=\"restock\"")
+                        .containsPattern("data-app-theme=\"restock\"\\s+aria-current=\"true\"");
+            }
+        } else {
+            assertThat(html).doesNotContain("data-app-theme=\"restock\"", "href=\"/avise-me/painel\"");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"nc", "complements", "favorites", "restock"})
+    void appTokensMaintainContrastForTextActionsAndFocus(String app) throws IOException {
+        try (var resource = getClass().getResourceAsStream("/static/styles/merchant-app-theme.css")) {
+            String css = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+            var palette = Pattern.compile("\\[data-app-theme=\"" + app + "\"\\][^{]*\\{\\s*"
+                    + "--app-accent: (#\\w{6});\\s*--app-accent-hover: (#\\w{6});\\s*"
+                    + "--app-accent-tint: (#\\w{6});").matcher(css);
+            assertThat(palette.find()).isTrue();
+            assertThat(contrast(palette.group(1), "#ffffff")).isGreaterThanOrEqualTo(4.5);
+            assertThat(contrast(palette.group(2), "#ffffff")).isGreaterThanOrEqualTo(4.5);
+            assertThat(contrast(palette.group(2), palette.group(3))).isGreaterThanOrEqualTo(4.5);
+            assertThat(contrast(palette.group(1), palette.group(3))).isGreaterThanOrEqualTo(3.0);
+        }
+    }
+
+    private static double contrast(String first, String second) {
+        double a = luminance(first);
+        double b = luminance(second);
+        return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    }
+
+    private static double luminance(String hex) {
+        return .2126 * linearChannel(hex, 1) + .7152 * linearChannel(hex, 3) + .0722 * linearChannel(hex, 5);
+    }
+
+    private static double linearChannel(String hex, int start) {
+        double channel = Integer.parseInt(hex.substring(start, start + 2), 16) / 255.0;
+        return channel <= .04045 ? channel / 12.92 : Math.pow((channel + .055) / 1.055, 2.4);
     }
 
     private static String render(String view, String locale, Map<String, Object> model) {
