@@ -134,6 +134,7 @@ public class AdminController {
         model.addAttribute("merchantNews", merchantNews.forStore(store));
         model.addAttribute("configuredFields", personalizationAdminService.countFields(store.getStoreId()));
         model.addAttribute("setupRule", rules.isEmpty() ? null : rules.get(0));
+        model.addAttribute("homeProducts", rules.stream().limit(3).toList());
         model.addAttribute("usage", planLimitService.usage(store, 0));
         model.addAttribute("backofficeStoreMode", Boolean.TRUE.equals(session.getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY)));
         LOGGER.debug("admin.index.loaded store_id={} rules_count={}", store.getStoreId(), rules.size());
