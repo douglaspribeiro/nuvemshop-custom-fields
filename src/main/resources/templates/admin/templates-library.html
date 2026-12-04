@@ -1,11 +1,13 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title th:text="#{template.library}"></title>
-<link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}"><th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block></head>
+<link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}"><th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
+    <th:block th:replace="~{fragments/merchant-shell :: workspaceStylesheet}"></th:block>
+</head>
 <body class="merchant-page"><th:block th:replace="~{fragments/merchant-shell :: navigation('templates')}"></th:block>
 <main class="shell"><section class="page-header"><div><h1 th:text="#{template.library}"></h1><p th:text="#{template.independent}"></p></div><a class="button primary" href="/admin/templates/new" th:text="#{template.new}"></a></section>
 <p id="template-status" role="status" aria-live="polite"></p>
-<section><h2 th:text="#{template.mine}"></h2><p th:if="${#lists.isEmpty(ownTemplates)}" th:text="#{template.empty}"></p>
+<section><h2 th:text="#{template.mine}"></h2><p class="empty" th:if="${#lists.isEmpty(ownTemplates)}" th:text="#{template.empty}"></p>
 <div class="template-grid"><article class="panel template-card" th:each="template : ${ownTemplates}">
 <h3 th:text="${template.name}"></h3><p th:text="${template.description}"></p><ul><li th:each="field : ${template.fields}" th:text="${field.label}"></li></ul>
 <div class="row-actions"><a class="button" th:href="@{/admin/templates/batch(key=${template.key})}" th:text="#{batch.title}"></a><a class="button" th:href="@{/admin/templates/choose(key=${template.key})}" th:text="#{template.apply}"></a>

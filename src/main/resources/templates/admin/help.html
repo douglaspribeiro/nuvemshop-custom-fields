@@ -8,6 +8,7 @@
     <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
     <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
     <th:block th:replace="~{fragments/local-time :: script}"></th:block>
+    <th:block th:replace="~{fragments/merchant-shell :: workspaceStylesheet}"></th:block>
 </head>
 <body class="merchant-page">
 <th:block th:replace="~{fragments/merchant-shell :: navigation('help')}"></th:block>
@@ -40,7 +41,8 @@
                 <span class="muted" th:text="#{admin.help.events.count(${#lists.size(logs)})}">0 eventos</span>
             </div>
             <div class="empty" th:if="${#lists.isEmpty(logs)}" th:text="#{admin.help.events.empty}">Nenhum evento registrado para esta loja.</div>
-            <table class="table" th:if="${!#lists.isEmpty(logs)}">
+            <div class="event-table-scroll" th:if="${!#lists.isEmpty(logs)}" role="region" tabindex="0" th:attr="aria-label=#{admin.help.events.title}">
+            <table class="table">
                 <thead>
                 <tr>
                     <th th:text="#{common.date}">Data</th>
@@ -58,6 +60,7 @@
                 </tr>
                 </tbody>
             </table>
+            </div>
         </div>
     </section>
 </main>

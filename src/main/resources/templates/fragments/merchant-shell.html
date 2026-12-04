@@ -8,6 +8,9 @@
         </th:block>
         <link rel="stylesheet" th:unless="${newMerchantUi == true}" th:href="@{/styles/merchant-classic.css(v=${assetVersion})}">
     </th:block>
+    <th:block th:fragment="workspaceStylesheet">
+        <link rel="stylesheet" th:if="${newMerchantUi == true}" th:href="@{/styles/merchant-workspace.css(v=${assetVersion})}">
+    </th:block>
     <th:block th:fragment="complementsStylesheet">
         <link rel="stylesheet" th:if="${newMerchantUi == true}" th:href="@{/styles/complements.css(v=${assetVersion})}">
         <link rel="stylesheet" th:unless="${newMerchantUi == true}" th:href="@{/styles/complements-classic.css(v=${assetVersion})}">

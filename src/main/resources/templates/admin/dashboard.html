@@ -8,6 +8,7 @@
     <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
     <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
     <th:block th:replace="~{fragments/local-time :: script}"></th:block>
+    <th:block th:replace="~{fragments/merchant-shell :: workspaceStylesheet}"></th:block>
 </head>
 <body class="merchant-page">
 <th:block th:replace="~{fragments/merchant-shell :: navigation('orders')}"></th:block>
@@ -21,7 +22,7 @@
         <a class="button" th:href="@{/admin/products}" th:text="#{merchant.nav.products}">Produtos e campos</a>
     </section>
 
-    <section class="details metrics">
+    <dl class="details metrics">
         <div>
             <dt th:text="#{admin.dashboard.metric.products}">Produtos configurados</dt>
             <dd th:text="${summary.configuredProducts}">0</dd>
@@ -34,7 +35,7 @@
             <dt th:text="#{admin.dashboard.metric.orders}">Pedidos recentes com personalizacao</dt>
             <dd th:text="${summary.ordersAvailable ? #lists.size(summary.personalizedOrders) : '-'}">0</dd>
         </div>
-    </section>
+    </dl>
 
     <section class="panel">
         <div class="panel-title">

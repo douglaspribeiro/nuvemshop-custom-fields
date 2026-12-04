@@ -1,0 +1,85 @@
+/* Loaded by the secondary merchant views only when preview is selected.
+   Embedded pages inherit the active app palette; standalone payment views use NC. */
+main.shell {
+    --workspace-accent: var(--app-accent, #4338b8);
+    --workspace-tint: var(--app-accent-tint, #eeedfc);
+    --workspace-line: var(--merchant-line, #dedee8);
+    overflow-wrap: anywhere;
+}
+.shell .page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 12px 24px;
+    padding-block: 12px 20px;
+    border-bottom: 1px solid var(--workspace-line);
+}
+.shell .page-header p { max-width: 72ch; }
+.shell .page-header h1 { margin-block: 0 6px; }
+.shell .panel { min-width: 0; }
+.shell :is(.template-card, .apps-home-card) {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 12px;
+}
+.shell :is(.template-card, .apps-home-card) > :is(h3, p, ul) { margin-block: 0; }
+.shell :is(.template-card, .apps-home-card) > :is(.row-actions, .button) { margin-top: auto; }
+.shell :is(.row-actions, .pager, .buyer-selection-actions) { flex-wrap: wrap; }
+.shell :is(.batch-filters, .buyer-filter-bar, .merchant-preview, .merchant-suggestion-privacy) {
+    padding: clamp(12px, 2vw, 20px);
+    background: var(--workspace-tint);
+    border-radius: 12px;
+}
+.shell .buyer-storage > div {
+    padding-inline-start: 12px;
+    border-inline-start: 3px solid var(--workspace-accent);
+}
+.shell .merchant-order-item-header { flex-wrap: wrap; gap: 8px 16px; }
+.shell :is(.empty, #buyer-empty) {
+    padding: 16px;
+    background: #faf9fd;
+    border: 1px dashed var(--workspace-line);
+    border-radius: 10px;
+}
+.shell .event-table-scroll { overflow-x: auto; max-width: 100%; }
+.shell .event-table-scroll table { min-width: 32rem; }
+.shell :focus-visible { outline: 3px solid var(--workspace-accent); outline-offset: 3px; }
+.shell :is(.payment-panel, .merchant-payment-status, .merchant-billing-cancel .panel) {
+    border: 1px solid var(--workspace-line);
+    border-radius: 15px;
+}
+.shell .billing-example, .shell .billing-plan-pro, .shell .payment-summary {
+    border-color: var(--workspace-accent);
+    background: linear-gradient(145deg, white, var(--workspace-tint));
+}
+.shell :is(.billing-example-icon, .billing-assurance-icon, .billing-current-icon) {
+    background: var(--workspace-tint);
+    color: var(--workspace-accent);
+}
+.shell .payment-back, .shell .payment-brand { color: var(--workspace-accent); }
+body.merchant-page > main:first-child > .panel:first-child {
+    max-width: 52rem;
+    margin-inline: auto;
+    border-block-start: 3px solid var(--workspace-accent);
+}
+@media (max-width: 600px) {
+    .shell .page-header { align-items: start; flex-direction: column; }
+    .shell :is(.template-grid, .apps-home-grid, .buyer-storage, .merchant-suggestions-grid) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .shell :is(.batch-filters, .buyer-filter-bar) :is(input, select) {
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .shell .merchant-payment-spinner { animation: none; }
+}
+.shell .details.metrics > div {
+    border-inline-start: 3px solid var(--workspace-accent);
+    padding-inline-start: 14px;
+}
+.shell .details.metrics dd { font-variant-numeric: tabular-nums; }
