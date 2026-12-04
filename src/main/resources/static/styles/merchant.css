@@ -798,3 +798,31 @@ body.merchant-page:has(.merchant-topbar[data-app-theme="nc"]) {
     .merchant-catalog .inline-form { display:flex; flex-wrap:wrap; gap:8px; }
     .merchant-catalog .inline-form input[type="search"] { flex-basis:100%; }
 }
+
+.merchant-finder-trigger { display:flex; align-items:center; gap:9px; padding:9px 12px; background:var(--app-accent-tint); color:var(--app-accent-hover); border:1px solid var(--merchant-line); border-radius:9px; cursor:pointer; }
+.merchant-finder-trigger[hidden], [data-model-filter][hidden], .template-card[hidden], [data-copy-order][hidden] { display:none!important; }
+.merchant-finder { width:min(440px,calc(100% - 32px)); max-height:78vh; box-sizing:border-box; border:1px solid #dcd7e6; border-radius:16px; padding:20px; color:#29263e; }
+.merchant-finder::backdrop { background:#1f1b3866; }
+.merchant-finder form { display:flex; align-items:center; justify-content:space-between; margin:0 0 14px; gap:12px; }
+.merchant-finder h2 { margin:0; }
+.merchant-finder input, [data-model-filter] input { width:100%; box-sizing:border-box; padding:11px; border:1px solid #c8c3d7; border-radius:8px; }
+.merchant-finder nav { display:grid; margin-top:10px; }
+.merchant-finder nav a { padding:10px; border-radius:7px; color:#44336d; text-decoration:none; }
+.merchant-finder nav a:is(:hover,:focus-visible) { background:#f1edf9; }
+[data-model-filter] { display:grid; gap:6px; max-width:480px; font-weight:650; }
+@media(max-width:1020px) {
+    .merchant-page .merchant-sidebar:has([data-merchant-home-toggle]) { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:10px; }
+    .merchant-page .merchant-sidebar .merchant-home-menu-toggle { grid-column:2; }
+    .merchant-page .merchant-sidebar .merchant-finder-trigger,.merchant-page .merchant-sidebar .merchant-interface-return { grid-column:1/-1; }
+    .merchant-page .merchant-sidebar .merchant-sidebar-nav { grid-column:1/-1; display:grid; overflow:visible; }
+    .merchant-page .merchant-sidebar .merchant-sidebar-nav a { white-space:normal; }
+}
+
+.merchant-finder nav strong { margin:10px 0 2px; padding:12px 10px 2px; border-top:1px solid #e1ddea; font-size:.8rem; color:#665c76; }
+
+.merchant-faq details + details { border-top:1px solid var(--merchant-line); }
+.merchant-faq summary { padding:15px 0; font-weight:650; cursor:pointer; }
+.merchant-faq details p { max-width:68ch; margin:0 0 16px; line-height:1.55; }
+.support-diagnostics { margin-top:18px; }
+.support-diagnostics > summary { width:fit-content; padding:8px 0; font-size:.88rem; color:var(--merchant-muted); cursor:pointer; }
+.support-diagnostics[open] > section { margin-top:10px; }

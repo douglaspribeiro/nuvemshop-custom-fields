@@ -116,7 +116,7 @@ class MerchantHomeViewTest {
                 "class=\"merchant-brand\" href=\"/admin/apps/complements\"",
                 "aria-hidden=\"true\">◇</span>", complements, current,
                 "class=\"button primary\" data-home-primary href=\"/admin/apps/complements/new\"");
-        assertThat(ncHome).contains("<header class=\"merchant-topbar\" data-app-theme=\"nc\">", "aria-hidden=\"true\">▤</span>");
+        assertThat(ncHome).contains("<header class=\"merchant-topbar\" data-app-theme=\"nc\">", "src=\"/images/logo.gif\"");
     }
 
     @Test
@@ -176,7 +176,7 @@ class MerchantHomeViewTest {
         when(preferences.isEligible(42L)).thenReturn(true);
         when(preferences.getChoice(42L)).thenReturn(Optional.of(Choice.PREVIEW));
 
-        var controller = new PublicPagesController(stores, support, null, null, preferences, null, features, restock);
+        var controller = new PublicPagesController(stores, support, null, null, preferences, null, features, restock, mock(br.com.nuvemcustomfields.service.IntegrationLogService.class));
         var advice = new FeatureAppsMenuModelAdvice(features, restock);
         var model = new ExtendedModelMap();
         model.addAttribute("restockVisible", advice.restockVisible(request));

@@ -28,6 +28,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import br.com.nuvemcustomfields.service.IntegrationLogService;
 import java.io.IOException;
 import java.util.List;
 
@@ -45,10 +46,12 @@ public class PublicPagesController {
     private final FeatureAccessProperties features;
 
     private final RestockAccess restock;
+    private final IntegrationLogService integrationLogs;
 
     public PublicPagesController(StoreRepository storeRepository, SupportService supportService, Messages messages,
                                  PlanLimitService planLimits, MerchantInterfaceService merchantInterface,
-                                 ComplementInstallations installations, FeatureAccessProperties features, RestockAccess restock) {
+                                 ComplementInstallations installations, FeatureAccessProperties features, RestockAccess restock, IntegrationLogService integrationLogs) {
+        this.integrationLogs = integrationLogs;
         this.restock = restock;
         this.storeRepository = storeRepository;
         this.supportService = supportService;
@@ -107,6 +110,9 @@ public class PublicPagesController {
         Store store = currentStore(session);
         SupportApp supportApp = supportApp(session, store, app);
         populateSupportModel(model, store, supportApp, session);
+        if (store != null && supportApp == SupportApp.CUSTOM_FIELDS) {
+            model.addAttribute("logs", integrationLogs.recentImportant(store.getStoreId()));
+        }
         model.addAttribute("tickets", store == null ? List.of() : supportService.ticketsForStore(store.getStoreId(), supportApp));
         return "public/support";
     }

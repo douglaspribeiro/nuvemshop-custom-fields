@@ -34,10 +34,11 @@
                         appName=${currentApp == 'complements'} ? #{complements.title} : (${restockApp} ? #{complements.restock} : #{common.app.name})"
         th:attr="data-app-theme=${currentApp}">
     <a th:if="${home}" class="merchant-home-skip" href="#merchant-home-main" th:text="#{merchant.home.skip}"></a>
-    <script th:if="${home}" defer th:src="@{/assets/merchant-home-nav.js(v=${assetVersion})}"></script>
+    <script defer th:src="@{/assets/merchant-home-nav.js(v=${assetVersion})}"></script>
     <div class="merchant-topbar-inner">
         <a class="merchant-brand" th:href="${appHref}">
-            <span class="merchant-brand-mark" aria-hidden="true" th:text="${appMark}">▤</span>
+            <img th:if="${currentApp == 'nc'}" th:src="@{/images/logo.gif}" width="36" height="36" alt="">
+            <span th:unless="${currentApp == 'nc'}" class="merchant-brand-mark" aria-hidden="true" th:text="${appMark}"></span>
             <span class="merchant-brand-copy"><strong th:text="${appName}">Campos Personalizados</strong><small th:text="#{merchant.brand.subtitle}">Painel da loja</small></span>
         </a>
         <div class="merchant-store" th:if="${store != null}">
@@ -46,7 +47,8 @@
     </div>
     <aside class="merchant-sidebar">
         <a class="merchant-sidebar-brand" th:href="${appHref}">
-            <span class="merchant-brand-mark" aria-hidden="true" th:text="${appMark}">▤</span>
+            <img th:if="${currentApp == 'nc'}" th:src="@{/images/logo.gif}" width="36" height="36" alt="">
+            <span th:unless="${currentApp == 'nc'}" class="merchant-brand-mark" aria-hidden="true" th:text="${appMark}"></span>
             <span><strong th:text="${appName}">Campos Personalizados</strong><small th:text="#{merchant.brand.subtitle}">Painel da loja</small></span>
         </a>
         <div class="merchant-sidebar-store" th:if="${store != null}">
@@ -56,9 +58,10 @@
         <th:block th:if="${standaloneComplements != true and ((restockPanelVisible and restockSupportStandalone != true) or (productComplementsVisible and (appsMenuVisible or complementsApp or active == 'apps-directory')))}">
             <th:block th:replace="~{fragments/app-switcher :: switcher(${currentApp},${restockPanelVisible})}"></th:block>
         </th:block>
-        <button th:if="${home}" class="button merchant-home-menu-toggle" type="button" data-merchant-home-toggle hidden
+        <button class="button merchant-home-menu-toggle" type="button" data-merchant-home-toggle hidden
                 aria-controls="merchant-home-menu" aria-expanded="false" th:text="#{merchant.home.menu}"></button>
-        <div class="merchant-sidebar-links" th:id="${home} ? 'merchant-home-menu'">
+        <div class="merchant-sidebar-links" id="merchant-home-menu">
+            <button class="merchant-finder-trigger" type="button" data-open-finder hidden><span aria-hidden="true">⌕</span> <span th:text="#{workspace.find}"></span></button>
             <nav class="merchant-sidebar-nav" th:if="${complementsApp}" th:aria-label="#{merchant.shell.appnav}">
                 <a th:href="@{/admin/apps/complements}" th:aria-current="${active == 'apps'} ? 'page'" th:text="#{complements.offers}">Ofertas</a>
                 <a th:href="@{/admin/apps/complements/new}" th:aria-current="${active == 'new-offer'} ? 'page'" th:text="#{complements.new}">Nova oferta</a>
@@ -85,6 +88,13 @@
             </th:block>
         </div>
     </aside>
+    <dialog class="merchant-finder" th:attr="data-sections=#{workspace.sections}" aria-labelledby="merchant-finder-title">
+        <form method="dialog"><h2 id="merchant-finder-title" th:text="#{workspace.find}"></h2><button class="button small" th:text="#{workspace.close}">Fechar</button></form>
+        <input type="search" data-find-query th:aria-label="#{workspace.find}" th:placeholder="#{workspace.find.hint}">
+        <nav data-find-results></nav>
+        <p data-find-empty hidden th:text="#{workspace.noResults}"></p>
+    </dialog>
+    <script defer th:src="@{/assets/merchant-workspace.js(v=${assetVersion})}"></script>
     <div class="shell notice warning" role="status" th:if="${active != 'overview' and planPausedProductIds != null and !#sets.isEmpty(planPausedProductIds)}">
         <strong th:text="#{plan.pause.status}">Pausado pelo plano</strong>
         <span th:text="#{plan.pause.detail}">Suas configurações continuam salvas.</span>

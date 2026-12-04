@@ -59,7 +59,10 @@
         </div>
         <div class="merchant-order-list" th:if="${summary.ordersAvailable and !#lists.isEmpty(summary.personalizedOrders)}">
             <article class="merchant-order" th:each="order : ${summary.personalizedOrders}">
-                <div><strong th:text="#{merchant.orders.order(${order.number})}">Pedido #123</strong><small th:attr="data-local-time=${order.createdAt}" th:text="${order.createdAt}">2026-06-02</small></div>
+                <div><strong th:text="#{merchant.orders.order(${order.number})}">Pedido #123</strong><small th:attr="data-local-time=${order.createdAt}" th:text="${order.createdAt}">2026-06-02</small>
+                    <button th:if="${newMerchantUi == true}" hidden type="button" class="button small" data-copy-order th:text="#{workspace.order.copy}"></button>
+                    <small role="status" th:attr="data-copy-ok=#{workspace.copy.ok},data-copy-error=#{workspace.copy.error}"></small>
+                </div>
                 <ul class="merchant-order-items">
                     <li th:each="item : ${order.items}" class="merchant-order-item">
                         <div th:replace="~{fragments/merchant-shell :: productThumbnail(${item.imageUrl})}"></div>
