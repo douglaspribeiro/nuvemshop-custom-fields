@@ -88,7 +88,7 @@
                 formatter = new Intl.NumberFormat(locale, currency || {});
                 if (data.price) {
                     unitPrice = Number(data.price);
-                    price.textContent = formatter.format(unitPrice) + " " + preview.dataset.unit;
+                    price.textContent = "+ " + formatter.format(unitPrice) + " " + preview.dataset.unit;
                 }
                 if (data.image) image.src = data.image;
                 status.hidden = true;

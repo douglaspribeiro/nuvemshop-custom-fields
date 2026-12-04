@@ -1,0 +1,14 @@
+.buyer-file-manager .buyer-capacity,
+.buyer-file-manager .buyer-library { margin-block: 1.25rem; }
+.buyer-file-manager h2 { margin: 0 0 1rem; }
+.buyer-capacity progress { width: 100%; height: .65rem; accent-color: #16755c; }
+.buyer-capacity dd { margin-inline-start: 0; font-variant-numeric: tabular-nums; }
+.buyer-policy, .buyer-filter-options { padding-block: 1rem; }
+.buyer-file-manager summary { cursor: pointer; font-weight: 650; }
+.buyer-filter-options { border-block: 1px solid var(--merchant-line, #d6deda); }
+.buyer-filter-options form { margin-top: 1rem; }
+.buyer-library .buyer-file-selection { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem; margin-block: 1rem; }
+.buyer-file-selection > p { width: 100%; margin: 0; }
+.buyer-library .buyer-selection-actions { margin: 0; }
+.buyer-library #buyer-empty { padding: 2rem 1rem; text-align: center; border: 1px dashed var(--merchant-line, #d6deda); }
+.buyer-library #buyer-status:empty { display: none; }

@@ -5,6 +5,7 @@
     <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>    <th:block th:replace="~{fragments/local-time :: script}"></th:block>
     <th:block th:replace="~{fragments/analytics :: googleAnalytics}"></th:block>
     <th:block th:replace="~{fragments/analytics :: billingEvents('upgrade_review')}"></th:block>
+    <th:block th:replace="~{fragments/merchant-shell :: workspaceStylesheet}"></th:block>
 </head>
 <body class="merchant-page"><main class="shell"><section class="panel"><p class="eyebrow">Upgrade de plano</p>
     <h1 th:text="#{admin.billing.upgrade.heading(${targetPlan.displayName})}">Trocar para Ultra</h1>

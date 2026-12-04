@@ -329,6 +329,34 @@
     }
     window.ncfInitFieldEditor=initialize;
     document.querySelectorAll('.field-editor-form').forEach(initialize);
+    const examples = document.querySelector('[data-field-examples]');
+    if (examples) {
+        const form = examples.parentElement.querySelector('.field-editor-form');
+        const type = form.elements.fieldType;
+        const buttons = [...examples.querySelectorAll('[data-example-type]')];
+        for (const button of buttons) {
+            const option = [...type.options].find(item => item.value === button.dataset.exampleType);
+            button.hidden = !option || option.disabled;
+        }
+        examples.hidden = !buttons.some(button => !button.hidden) || Boolean(form.elements.label.value);
+        function dismiss(event) {
+            if (!event.target.closest('.field-live-preview')) examples.hidden = true;
+        }
+        form.addEventListener('input', dismiss);
+        form.addEventListener('change', dismiss);
+        examples.addEventListener('click', event => {
+            const button = event.target.closest('[data-example-type]');
+            if (!button || button.hidden || examples.hidden) return;
+            const values = button.dataset;
+            type.value = values.exampleType;
+            form.elements.label.value = values.exampleLabel;
+            form.elements.placeholder.value = values.examplePlaceholder || '';
+            form.elements.optionsText.value = values.exampleOptions || '';
+            type.dispatchEvent(new Event('change', {bubbles: true}));
+            form.elements.label.focus();
+            form.elements.label.select();
+        });
+    }
     document.querySelectorAll('[data-field-jump]').forEach(link => link.addEventListener('click', () => {
         const target = document.getElementById(link.hash.slice(1));
         if (!target) return;

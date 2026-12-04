@@ -53,6 +53,7 @@ public class LocalNuvemshopApiClient extends NuvemshopApiClient {
     private JsonNode empty(Store s){check(s);return JsonNodeFactory.instance.arrayNode();}
     @Override public JsonNode listWebhooks(Store s){return empty(s);}
     @Override public JsonNode listScripts(Store s){return empty(s);}
+    @Override public JsonNode ordersByNumber(Store store, String number) { return empty(store); }
     @Override public JsonNode listRecentOrders(Store s){return empty(s);}
     @Override public JsonNode listOrdersForSales(Store s,int p,int size,Instant c1,Instant c2,Instant u1,Instant u2){return empty(s);}
     @Override public void createWebhook(Store s,String event,String url){check(s);}

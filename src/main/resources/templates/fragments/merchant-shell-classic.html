@@ -3,8 +3,8 @@
 <body>
 <header class="merchant-topbar" th:fragment="navigation(active)">
     <div class="merchant-topbar-inner">
-        <a class="merchant-brand" th:href="@{/admin}" aria-label="Campos Personalizados">
-            <span class="merchant-brand-mark" aria-hidden="true">C</span>
+        <a class="merchant-brand" th:href="@{/admin}" th:aria-label="#{common.app.name}">
+            <img th:src="@{/images/logo.gif}" width="36" height="36" alt="">
             <span class="merchant-brand-copy"><strong th:text="#{common.app.name}">Campos Personalizados</strong><small th:text="#{merchant.brand.subtitle}">Painel da loja</small></span>
         </a>
         <div class="merchant-store" th:if="${store != null}">

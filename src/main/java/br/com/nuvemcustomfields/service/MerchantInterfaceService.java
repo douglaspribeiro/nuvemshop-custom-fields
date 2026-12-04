@@ -28,7 +28,6 @@ public class MerchantInterfaceService {
     @Transactional
     public boolean choose(long storeId, Choice choice) {
         if (!isEligible(storeId)) return false;
-        preferences.setChoice(storeId, choice.name());
-        return true;
+        return preferences.setChoice(storeId, choice) > 0;
     }
 }

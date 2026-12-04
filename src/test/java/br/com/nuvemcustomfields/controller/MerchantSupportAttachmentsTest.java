@@ -133,7 +133,7 @@ class MerchantSupportAttachmentsTest {
     void rejectsUploadsWithoutBothGrantAndPreviewChoice(long storeId, Choice choice) throws Exception {
         MockHttpSession owner = merchantSession(storeId);
         if (choice != null) {
-            preferenceRepository.setChoice(storeId, choice.name());
+            preferenceRepository.setChoice(storeId, choice);
         }
         MockMultipartFile upload = new MockMultipartFile("attachment", "diagnostico.txt", "text/plain", new byte[]{1});
         String error = "O envio de anexos está disponível na prévia da interface para lojas participantes.";

@@ -265,6 +265,24 @@ public class NuvemshopApiClient {
         }
     }
 
+    public JsonNode ordersByNumber(Store store, String number) {
+        var matches = JsonNodeFactory.instance.arrayNode();
+        for (int page = 1; page <= MAX_PAGES_SWEEP; page++) {
+            URI uri = UriComponentsBuilder.fromUriString(properties.apiBaseUrl())
+                    .path("/v1/{storeId}/orders")
+                    .queryParam("q", number).queryParam("page", page).queryParam("per_page", DEFAULT_PER_PAGE)
+                    .buildAndExpand(store.getStoreId()).toUri();
+            JsonNode orders = readOrdersPage(store, uri, page - 1);
+            if (orders == null || !orders.isArray()) return null;
+            // q also matches customer names and emails. Only expose an exact order number.
+            for (JsonNode order : orders) {
+                if (number.equals(order.path("number").asText())) return matches.add(order);
+            }
+            if (orders.size() < DEFAULT_PER_PAGE) return matches;
+        }
+        return null; // An incomplete search cannot establish absence.
+    }
+
     public JsonNode getOrder(Store store,long orderId) {
         return restClient.get().uri(properties.apiBaseUrl()+"/v1/{storeId}/orders/{id}",store.getStoreId(),orderId)
                 .header("Authentication","bearer "+store.getAccessToken()).retrieve().body(JsonNode.class);
@@ -319,6 +337,10 @@ public class NuvemshopApiClient {
                 .encode()
                 .buildAndExpand(store.getStoreId())
                 .toUri();
+        return readOrdersPage(store, uri, page == 1 ? 0 : -1);
+    }
+
+    private JsonNode readOrdersPage(Store store, URI uri, int expectedLastPage) {
         try {
             return restClient.get()
                     .uri(uri)
@@ -328,10 +350,10 @@ public class NuvemshopApiClient {
         } catch (HttpClientErrorException.NotFound ex) {
             // A API responde 404 quando a primeira pagina de um intervalo nao tem pedidos.
             // Outros 404 continuam sendo erros reais e precisam ser propagados.
-            if (page == 1) {
+            if (expectedLastPage >= 0) {
                 try {
                     JsonNode error = ex.getResponseBodyAs(JsonNode.class);
-                    if (error != null && "Last page is 0".equals(error.path("description").asText())) {
+                    if (error != null && ("Last page is " + expectedLastPage).equals(error.path("description").asText())) {
                         return JsonNodeFactory.instance.arrayNode();
                     }
                 } catch (RuntimeException ignored) {

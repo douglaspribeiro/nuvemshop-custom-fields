@@ -36,6 +36,10 @@ public class ReportService {
     }
 
     public DashboardSummary dashboard(Store store) {
+        return dashboard(store, "");
+    }
+
+    public DashboardSummary dashboard(Store store, String number) {
         long fields = ruleRepository.findByStoreIdOrderByProductNameAsc(store.getStoreId()).stream()
                 .mapToLong(rule -> fieldRepository.countByRuleId(rule.getId()))
                 .sum();
@@ -50,7 +54,11 @@ public class ReportService {
             );
         }
         try {
-            JsonNode orders = apiClient.listRecentOrders(store);
+            if (!number.isEmpty() && !number.matches("[0-9]{1,20}")) {
+                return new DashboardSummary(ruleRepository.countByStoreId(store.getStoreId()), fields,
+                        false, "invalid_number", List.of());
+            }
+            JsonNode orders = number.isEmpty() ? apiClient.listRecentOrders(store) : apiClient.ordersByNumber(store, number);
             if (orders == null || !orders.isArray()) {
                 return unavailable(store, fields);
             }

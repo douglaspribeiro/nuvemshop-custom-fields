@@ -82,6 +82,10 @@
             </div>
         </section>
     </div>
+    <details class="support-diagnostics" th:if="${store != null and newMerchantUi == true and supportInComplements != true and supportInRestock != true}">
+        <summary th:text="#{merchant.faq.diagnostics}"></summary>
+        <th:block th:replace="~{fragments/merchant-diagnostics :: diagnostics}"></th:block>
+    </details>
 </main>
 <th:block th:if="${store != null and newMerchantUi == true}">
     <th:block th:replace="~{fragments/merchant-shell :: footer}"></th:block>
