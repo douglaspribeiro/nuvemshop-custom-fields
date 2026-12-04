@@ -203,7 +203,7 @@
 
         <details id="new-field" class="panel field-create-panel" th:if="${canAddField or initialDraft == true}" th:open="${initialDraft == true or #lists.isEmpty(rule.fields) or (error != null and editedFieldId == null)}">
             <summary class="field-create-summary"><span th:text="#{editor.add}">Adicionar novo campo</span><small th:text="#{editor.add.help}"></small></summary>
-            <section class="field-examples" data-field-examples hidden th:if="${canAddField and initialDraft != true and error == null}">
+            <section class="field-examples" data-field-examples hidden th:if="${newMerchantUi == true and canAddField and initialDraft != true and error == null}">
                 <h3 th:text="#{editor.examples.title}"></h3>
                 <p class="field-help" th:text="#{editor.examples.detail}"></p>
                 <div class="field-example-list">

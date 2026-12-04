@@ -70,13 +70,14 @@
                         <small th:text="#{merchant.products.id(${product.id})}">ID do produto</small>
                     </div>
                 </div>
-                <div class="row-actions">
-                    <a class="button small primary" th:if="${configuredProductIds.contains(product.id) or usage.unlimitedProducts() or usage.productsUsed < usage.productLimit}"
+                <div class="row-actions" th:with="atLimit=${!configuredProductIds.contains(product.id) and !usage.unlimitedProducts() and usage.productsUsed >= usage.productLimit}">
+                    <a class="button small" th:if="${newMerchantUi != true or !atLimit}"
+                       th:classappend="${newMerchantUi == true} ? 'primary' : (${atLimit} ? 'disabled' : '')"
                        th:href="@{/admin/products/{productId}/fields(productId=${product.id},productName=${product.name})}"
                        th:text="${configuredFieldProductIds.contains(product.id)} ? #{admin.products.edit} : (${configuredProductIds.contains(product.id)} ? #{merchant.ftue.create.cta} : #{merchant.ftue.select.cta})">
                         Editar campos
                     </a>
-                    <a class="button small" th:if="${!configuredProductIds.contains(product.id) and !usage.unlimitedProducts() and usage.productsUsed >= usage.productLimit}"
+                    <a class="button small" th:if="${newMerchantUi == true and atLimit}"
                        th:href="@{/admin/billing}" th:text="#{merchant.upgrade.view}"></a>
                     <form th:if="${configuredProductIds.contains(product.id)}"
                           th:action="@{/admin/products/{productId}/delete(productId=${product.id})}"

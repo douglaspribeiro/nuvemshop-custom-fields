@@ -235,7 +235,37 @@ class MerchantHomeViewTest {
         return channel <= .04045 ? channel / 12.92 : Math.pow((channel + .055) / 1.055, 2.4);
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void previewGatesCatalogActionsExamplesAndStyles(boolean preview) {
+        var product = new br.com.nuvemcustomfields.dto.ProductSummary(87L, "Caneca");
+        var catalog = render("admin/products", "pt-BR", Map.of(
+                "newMerchantUi", preview, "products", List.of(product),
+                "productPage", new br.com.nuvemcustomfields.dto.ProductPage(List.of(product), 1, 50, 1, false, null),
+                "configuredProductIds", Set.of(), "configuredFieldProductIds", Set.of(),
+                "usage", new PlanUsage(PlanType.FREE, 1, 1, 0, 5)), Set.of(".merchant-product-list"));
+        var examples = render("admin/fields", "pt-BR", Map.of("newMerchantUi", preview, "canAddField", true),
+                Set.of(".field-examples"));
+        var styles = render("fragments/merchant-shell", "pt-BR", Map.of("newMerchantUi", preview),
+                Set.of("stylesheet", "workspaceStylesheet"));
+        if (preview) {
+            assertThat(catalog).contains("/admin/billing").doesNotContain("/87/fields");
+            assertThat(examples).contains("data-field-examples");
+            assertThat(styles).contains("/merchant.css", "/merchant-app-theme.css", "/merchant-workspace.css")
+                    .doesNotContain("/merchant-classic.css");
+        } else {
+            assertThat(catalog).contains("/87/fields", "disabled").doesNotContain("/admin/billing");
+            assertThat(examples).doesNotContain("data-field-examples");
+            assertThat(styles).contains("/merchant-classic.css")
+                    .doesNotContain("/merchant.css", "/merchant-app-theme.css", "/merchant-workspace.css");
+        }
+    }
+
     private static String render(String view, String locale, Map<String, Object> model) {
+        return render(view, locale, model, null);
+    }
+
+    private static String render(String view, String locale, Map<String, Object> model, Set<String> selectors) {
         var resolver = new ClassLoaderTemplateResolver();
         resolver.setPrefix("templates/");
         resolver.setSuffix(".html");
@@ -258,6 +288,6 @@ class MerchantHomeViewTest {
                 "configuredFields", 0, "merchantNews", List.of(), "newMerchantUi", true,
                 "backofficeStoreMode", false, "appsMenuVisible", false, "productComplementsVisible", false));
         context.setVariables(model);
-        return engine.process(view, context);
+        return engine.process(view, selectors, context);
     }
 }
