@@ -59,6 +59,13 @@ public class PublicPagesController {
         this.features = features;
     }
 
+    @GetMapping("/")
+    public String root(Model model) {
+        LOGGER.debug("public.landing.open");
+        model.addAttribute("planDefinitions", planLimits.planDefinitions());
+        return "public/landing";
+    }
+
     @GetMapping("/privacy")
     public String privacyAlias() {
         return "redirect:/privacy/";

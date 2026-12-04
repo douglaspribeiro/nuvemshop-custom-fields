@@ -35,8 +35,8 @@ class NuvemshopCustomFieldsApplicationTest {
         mockMvc.perform(get("/")
                         .header("Host", "campos-personalizados.wzhub.pro"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Personalizações que vendem junto com o produto")))
-                .andExpect(content().string(containsString("Instalar na Nuvemshop")));
+                .andExpect(content().string(containsString("Cada pedido com os detalhes")))
+                .andExpect(content().string(containsString("Instalar grátis na Nuvemshop")));
     }
 
     @Test
