@@ -189,11 +189,13 @@ public class AdminController {
     }
 
     @GetMapping("/admin/dashboard")
-    public String dashboard(HttpSession session, Model model) {
+    public String dashboard(HttpSession session, Model model, @RequestParam(defaultValue = "") String orderNumber) {
         Store store = adminStoreService.requireCurrentStore(session);
         LOGGER.debug("admin.dashboard.open store_id={}", store.getStoreId());
         model.addAttribute("store", store);
-        model.addAttribute("summary", reportService.dashboard(store));
+        String number = orderNumber.strip().replaceFirst("^#(?=[0-9])", "");
+        model.addAttribute("orderNumber", number);
+        model.addAttribute("summary", number.isEmpty() ? reportService.dashboard(store) : reportService.dashboard(store, number));
         return "admin/dashboard";
     }
 
