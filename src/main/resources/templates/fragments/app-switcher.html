@@ -5,14 +5,15 @@
     <p class="apps-sidebar-title" th:text="#{merchant.shell.apps}">Aplicativos da loja</p>
     <details class="apps-switcher">
         <summary class="apps-switcher-trigger">
-            <span class="apps-icon" aria-hidden="true" th:text="${current == 'complements' ? '◇' : (current == 'restock' ? '♧' : '▤')}">▤</span>
+            <img th:if="${current == 'nc'}" th:src="@{/images/logo.gif}" width="24" height="24" alt="">
+            <span th:unless="${current == 'nc'}" class="apps-icon" aria-hidden="true" th:text="${current == 'complements' ? '◇' : (current == 'restock' ? '♧' : '▤')}">▤</span>
             <span class="apps-switcher-current" th:text="${current == 'complements'} ? #{complements.title} : (${current == 'restock'} ? #{complements.restock} : #{complements.nc})">Campos Personalizados</span>
             <span class="apps-chevron" aria-hidden="true">⌄</span>
         </summary>
         <nav class="apps-switcher-menu" th:aria-label="#{merchant.shell.apps}">
             <span class="apps-menu-label" th:text="#{merchant.shell.apps}">Aplicativos</span>
             <a th:href="@{/admin}" class="apps-row" data-app-theme="nc" th:aria-current="${current == 'nc'} ? 'true'">
-                <span class="apps-icon" aria-hidden="true">▤</span>
+                <img th:src="@{/images/logo.gif}" width="24" height="24" alt="">
                 <span class="apps-row-name" th:text="#{complements.nc}">Campos Personalizados</span>
                 <small th:text="${current == 'nc'} ? #{complements.current} : #{complements.open}">Abrir</small>
             </a>

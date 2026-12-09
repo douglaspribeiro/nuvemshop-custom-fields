@@ -313,3 +313,20 @@ it('previews the whole product in storefront order with every field type and liv
     edit(draft, '');
     expect(preview.children).toHaveLength(9);
 });
+
+it('fills a blank draft from a preview example and focuses the editable label', () => {
+    boot('', document => {
+        input('label').value = '';
+        document.querySelector('form')!.insertAdjacentHTML('beforebegin',
+            '<section hidden data-field-examples><button type="button" data-example-type="SELECT" ' +
+            'data-example-label="Acabamento" data-example-options="Fosco&#10;Brilhante">Acabamento</button></section>');
+    });
+    const examples = dom.window.document.querySelector<HTMLElement>('[data-field-examples]')!;
+    expect(examples.hidden).toBe(false);
+    examples.querySelector('button')!.click();
+    expect(input('fieldType').value).toBe('SELECT');
+    expect(input('label').value).toBe('Acabamento');
+    expect(input('optionsText').value).toBe('Fosco\nBrilhante');
+    expect(dom.window.document.activeElement).toBe(input('label'));
+    expect(examples.hidden).toBe(true);
+});

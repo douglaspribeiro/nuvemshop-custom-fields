@@ -18,6 +18,17 @@
         </div>
         <a th:if="${configuredFields > 0}" class="button primary" data-home-primary th:href="@{/admin/products}"
            th:text="#{admin.index.action.products}">Configurar produtos</a>
+        <svg class="field-cover-art" aria-hidden="true" viewBox="0 0 224 150" fill="none">
+            <ellipse cx="109" cy="83" rx="107" ry="45" transform="rotate(-18 109 83)" stroke="#d4c1ff" opacity=".32"/>
+            <g transform="rotate(9 142 76)"><rect x="79" y="25" width="116" height="93" rx="12" fill="#a390ca"/><rect x="85" y="31" width="104" height="81" rx="9" stroke="#cfbde9"/></g>
+            <g transform="rotate(-8 110 81)"><rect x="43" y="37" width="132" height="94" rx="13" fill="#f5efff"/>
+                <rect x="57" y="51" width="44" height="5" rx="2.5" fill="#76638f"/>
+                <rect x="57" y="64" width="103" height="18" rx="5" fill="#fff" stroke="#c4b4d8"/>
+                <path d="M65 69v8" stroke="#76638f"/>
+                <circle cx="65" cy="103" r="8" fill="#7763a5"/><path d="m61 103 3 3 5-6" stroke="#fff" stroke-width="1.8"/>
+                <circle cx="89" cy="103" r="8" fill="#c5dcbe"/><circle cx="113" cy="103" r="8" fill="#e9c9af"/>
+            </g>
+        </svg>
     </section>
     <p class="notice" role="status" th:if="${message}" th:text="${message}">Mensagem</p>
     <p class="notice error" role="alert" th:if="${error}" th:text="${error}">Erro</p>
@@ -78,9 +89,32 @@
         </div>
     </section>
     <section class="merchant-stat-grid" th:if="${configuredFields > 0}" th:aria-label="#{merchant.home.summary}">
-        <div class="panel merchant-stat"><span class="stat-label" th:text="#{merchant.overview.products}">Produtos personalizados</span><strong th:text="${usage.productsUsed}">0</strong><span class="stat-note" th:text="${usage.unlimitedProducts()} ? #{usage.products.unlimited(${usage.productsUsed})} : #{usage.products.limited(${usage.productsUsed}, ${usage.productLimit})}">0 de 1</span></div>
-        <div class="panel merchant-stat"><span class="stat-label" th:text="#{merchant.overview.fields}">Campos configurados</span><strong th:text="${configuredFields}">0</strong><span class="stat-note" th:text="#{merchant.nav.products}">Produtos e campos</span></div>
-        <div class="panel merchant-stat"><span class="stat-label" th:text="#{merchant.overview.plan}">Plano em uso</span><strong th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="${planName}">FREE</strong><a class="stat-note" th:href="@{/admin/billing}" th:text="#{merchant.nav.billing}">Planos e cobrança</a></div>
+        <a class="panel merchant-stat merchant-stat-link" th:href="@{/admin/products}">
+            <span class="stat-label" th:text="#{merchant.overview.products}">Produtos personalizados</span>
+            <strong th:text="${usage.productsUsed}">0</strong>
+            <span class="stat-note" th:text="${usage.unlimitedProducts()} ? #{usage.products.unlimited(${usage.productsUsed})} : #{usage.products.limited(${usage.productsUsed}, ${usage.productLimit})}">1 de 50 produtos personalizados</span>
+            <span class="stat-action" th:text="#{merchant.home.products.all}">Ver produtos ↗</span>
+        </a>
+        <article class="panel merchant-stat">
+            <span class="stat-label" th:text="#{merchant.overview.fields}">Campos configurados</span>
+            <strong th:text="${configuredFields}">0</strong>
+            <a class="stat-note" th:href="@{/admin/products}" th:text="#{admin.products.edit}">Editar campos</a>
+        </article>
+        <article class="panel merchant-stat">
+            <span class="stat-label" th:text="#{merchant.overview.plan}">Plano em uso</span>
+            <strong th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="${planName}">FREE</strong>
+            <a class="stat-note" th:href="@{/admin/billing}" th:text="#{merchant.nav.billing}">Planos e cobrança</a>
+        </article>
+    </section>
+    <section class="panel home-products" th:if="${configuredFields > 0 and !#lists.isEmpty(homeProducts)}">
+        <div class="panel-title"><h2 th:text="#{merchant.home.products.title}"></h2><a th:href="@{/admin/products}" th:text="#{merchant.home.products.all}"></a></div>
+        <div class="home-product-list">
+            <a th:each="product : ${homeProducts}" th:href="@{/admin/products/{productId}/fields(productId=${product.productId})}">
+                <span class="home-product-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m3 7 9-4 9 4-9 4z M3 7v10l9 4 9-4V7 M12 11v10"/></svg></span>
+                <strong th:text="${#strings.isEmpty(product.productName)} ? #{admin.fields.product.fallback(${product.productId})} : ${product.productName}"></strong>
+                <span class="home-product-action" th:text="#{merchant.home.products.edit}"></span>
+            </a>
+        </div>
     </section>
     <section class="panel merchant-news" th:if="${!#lists.isEmpty(merchantNews)}" data-merchant-news
              th:attr="data-store-id=${store.storeId}" aria-labelledby="merchant-news-title">
@@ -98,7 +132,7 @@
         </ul>
     </section>
     <script th:if="${!#lists.isEmpty(merchantNews)}" th:src="@{/assets/merchant-news.js(v=${assetVersion})}" defer></script>
-    <section class="panel merchant-upgrade">
+    <section class="panel merchant-upgrade" th:if="${configuredFields > 0 and !usage.unlimitedProducts() and usage.productsUsed >= usage.productLimit}">
         <div><span class="eyebrow" th:text="#{merchant.upgrade.eyebrow}">Seu plano</span>
             <h2 th:text="${configuredFields > 0 and usage.productsUsed >= usage.productLimit and !usage.unlimitedProducts()} ? #{merchant.upgrade.full} : #{merchant.upgrade.available}">Veja o que seu plano permite</h2>
             <p th:text="${configuredFields > 0 and usage.productsUsed >= usage.productLimit and !usage.unlimitedProducts()} ? #{merchant.upgrade.full.detail} : #{merchant.upgrade.available.detail}">Consulte os limites e compare planos.</p>

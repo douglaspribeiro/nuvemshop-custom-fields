@@ -24,6 +24,22 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class NuvemshopApiClientTest {
 
     @Test
+    void orderSearchUsesStoreCredentialsAndReturnsOnlyExactNumber() {
+        var builder = RestClient.builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new NuvemshopApiClient(properties(), builder);
+        server.expect(requestTo("https://api.example.com/v1/123/orders?q=887&page=1&per_page=50"))
+                .andExpect(header("Authentication", "bearer store-token"))
+                .andRespond(withSuccess("""
+                        [{"number":1887},{"number":887}]
+                        """, MediaType.APPLICATION_JSON));
+        var result = client.ordersByNumber(store(), "887");
+        assertThat(result.size()).isOne();
+        assertThat(result.get(0).path("number").asText()).isEqualTo("887");
+        server.verify();
+    }
+
+    @Test
     void emptyOrdersRangeIsReturnedAsEmptyArray() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();

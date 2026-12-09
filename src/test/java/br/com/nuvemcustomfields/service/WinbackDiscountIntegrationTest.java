@@ -86,7 +86,7 @@ class WinbackDiscountIntegrationTest {
     }
     private void gatewayAccepts(String status) {
         when(efi.createSubscription(eq(PlanType.PREMIUM), anyString(), anyString(), eq(FIRST))).thenReturn("promo-sub");
-        when(efi.pay(eq("promo-sub"), any(), anyString())).thenReturn(json.valueToTree(Map.of("charge_id", "charge-1", "status", status)));
+        when(efi.pay(eq("promo-sub"), any(), anyString(), nullable(String.class))).thenReturn(json.valueToTree(Map.of("charge_id", "charge-1", "status", status)));
         when(efi.getSubscription("promo-sub")).thenReturn(new GatewaySubscription("promo-sub", "plan-1", null,
                 "active", "BRL", "paid".equals(status) ? REGULAR : FIRST, Instant.now().plusSeconds(2592000)));
         when(efi.getLatestInvoice("promo-sub")).thenReturn(Optional.of(new GatewayInvoice("charge-1", "promo-sub", "charge-1", status)));
@@ -151,7 +151,7 @@ class WinbackDiscountIntegrationTest {
         doNothing().when(efi).updateRecurringAmount("promo-sub", PlanType.PREMIUM, REGULAR);
         discounts.retryRestore(ID);
         assertThat(local.isWinbackRestorePending()).isFalse();
-        verify(efi, times(1)).pay(eq("promo-sub"), any(), anyString());
+        verify(efi, times(1)).pay(eq("promo-sub"), any(), anyString(), nullable(String.class));
     }
 
     @Test
@@ -246,14 +246,14 @@ class WinbackDiscountIntegrationTest {
     @Test
     void discoversFirstChargeAfterLostPaymentResponseAndRestoresWithoutRecharging() {
         var coupon = issue(); reinstall(); gatewayAccepts("waiting");
-        when(efi.pay(eq("promo-sub"), any(), anyString())).thenThrow(new PaymentGatewayException("lost response"));
+        when(efi.pay(eq("promo-sub"), any(), anyString(), nullable(String.class))).thenThrow(new PaymentGatewayException("lost response"));
         assertThatThrownBy(() -> pay(coupon.getCode())).isInstanceOf(PaymentGatewayException.class);
         var local = subscriptions.findByStoreId(ID).orElseThrow();
         assertThat(local.getWinbackFirstPaymentId()).isNull(); assertThat(local.isWinbackRestorePending()).isTrue();
         when(efi.getFirstInvoice("promo-sub")).thenReturn(Optional.of(new GatewayInvoice("charge-1", "promo-sub", "charge-1", "paid")));
         discounts.retryRestore(ID);
         assertThat(local.isWinbackRestorePending()).isFalse(); assertThat(coupon.getUsedAt()).isNotNull();
-        verify(efi, times(1)).pay(eq("promo-sub"), any(), anyString());
+        verify(efi, times(1)).pay(eq("promo-sub"), any(), anyString(), nullable(String.class));
     }
 
     @Test
@@ -301,7 +301,7 @@ class WinbackDiscountIntegrationTest {
         var otherCoupon = coupons.findByStoreId(ID + 1).orElseThrow();
         other.setUninstalledAt(null); stores.saveAndFlush(other); tracking.reinstalled(ID + 1);
         when(efi.createSubscription(eq(PlanType.PREMIUM), anyString(), anyString(), eq(FIRST))).thenReturn("promo-sub-2");
-        when(efi.pay(eq("promo-sub-2"), any(), anyString())).thenReturn(json.valueToTree(Map.of("charge_id", "charge-2", "status", "paid")));
+        when(efi.pay(eq("promo-sub-2"), any(), anyString(), nullable(String.class))).thenReturn(json.valueToTree(Map.of("charge_id", "charge-2", "status", "paid")));
         when(efi.getSubscription("promo-sub-2")).thenReturn(new GatewaySubscription("promo-sub-2", "plan-1", null, "active", "BRL", REGULAR, null));
         when(efi.getLatestInvoice("promo-sub-2")).thenReturn(Optional.of(new GatewayInvoice("charge-2", "promo-sub-2", "charge-2", "paid")));
         payments.payWithEfi(ID + 1, PlanType.PREMIUM,
@@ -318,7 +318,7 @@ class WinbackDiscountIntegrationTest {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void newlyConfirmedPaymentCommitsEvenIfPriceRestorationFails() {
         var coupon = issue(); reinstall(); gatewayAccepts("waiting");
-        when(efi.pay(eq("promo-sub"), any(), anyString())).thenThrow(new PaymentGatewayException("lost response"));
+        when(efi.pay(eq("promo-sub"), any(), anyString(), nullable(String.class))).thenThrow(new PaymentGatewayException("lost response"));
         try {
             assertThatThrownBy(() -> pay(coupon.getCode())).isInstanceOf(PaymentGatewayException.class);
             when(efi.getFirstInvoice("promo-sub")).thenReturn(Optional.of(new GatewayInvoice("charge-1", "promo-sub", "charge-1", "paid")));

@@ -6,6 +6,7 @@
 export type Lang = "pt" | "es";
 
 type Dictionary = {
+    personalizeProduct: string;
     personalizationPaused: string;
     quantityInvalid: string;
     quantityMin: (min: number) => string;
@@ -24,6 +25,7 @@ type Dictionary = {
 };
 
 const PT: Dictionary = {
+    personalizeProduct: "Personalize seu produto",
     quantityRange: (min,max) => max != null ? (min === max ? `Escolha ${max} unidades.` : min > 0 ? `Escolha de ${min} a ${max} unidades.` : `Escolha até ${max} unidades.`) : min > 0 ? `Escolha pelo menos ${min} unidades.` : "",
     quantityInvalid: "Informe quantidades inteiras a partir de zero nas opções disponíveis.",
     quantityMin: min => `Escolha pelo menos ${min} unidades no total.`,
@@ -42,6 +44,7 @@ const PT: Dictionary = {
 };
 
 const ES: Dictionary = {
+    personalizeProduct: "Personaliza tu producto",
     quantityRange: (min,max) => max != null ? (min === max ? `Elegí ${max} unidades.` : min > 0 ? `Elegí de ${min} a ${max} unidades.` : `Elegí hasta ${max} unidades.`) : min > 0 ? `Elegí al menos ${min} unidades.` : "",
     quantityInvalid: "Ingresá cantidades enteras desde cero en las opciones disponibles.",
     quantityMin: min => `Elegí al menos ${min} unidades en total.`,

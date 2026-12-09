@@ -287,6 +287,7 @@ public class PaymentSubscriptionService {
         local.captureAnalytics();
         local.setAnalyticsFirstPaymentId(null);
         local.setPayerEmail(payer.email());
+        local.setPayerName(payer.name());
         local.capturePayerPhone("+55" + payer.phone());
         local.setPlan(plan);
         local.setCurrency("BRL");
@@ -308,7 +309,7 @@ public class PaymentSubscriptionService {
             local.setProviderPriceId(efi.planId(plan));
             if (winbackDiscounts != null) winbackDiscounts.bindSubscription(local);
             subscriptions.saveAndFlush(local);
-            var paid = efi.pay(id, payer, paymentToken);
+            var paid = efi.pay(id, payer, paymentToken, store.getStoreName());
             var charge = paid == null ? null : paid.path("charge");
             String chargeId = paid == null ? null : paid.path("charge_id").asText(null);
             if (!hasText(chargeId) && charge != null) chargeId = charge.path("id").asText(null);
@@ -569,6 +570,7 @@ public class PaymentSubscriptionService {
         subscription.applyWinbackCoupon(null, null, null);
         subscription.setProvider(gateway.provider());
         subscription.setPayerEmail(null);
+        subscription.setPayerName(null);
         subscription.setProviderSubscriptionId(null);
         subscription.setProviderCheckoutId(null);
         subscription.setExternalReference(reference);

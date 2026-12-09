@@ -48,6 +48,7 @@ class MerchantInterfaceTest {
         overview(session, true, false, true).andExpect(model().attributeExists(CSRF));
         assertThat(preferences.getChoice(storeId)).isEmpty();
         String csrf = (String) session.getAttribute(CSRF);
+        assertThat(stores.findByStoreId(storeId).orElseThrow().getLayoutVersion()).isEqualTo(1);
 
         mvc.perform(choose(session, "decline").param("csrf", csrf)).andExpect(redirectedUrl("/admin"));
         assertThat(preferences.getChoice(storeId)).contains(Choice.DECLINE);
@@ -55,6 +56,7 @@ class MerchantInterfaceTest {
 
         mvc.perform(choose(session, "preview").param("csrf", csrf)).andExpect(redirectedUrl("/admin"));
         var nextSession = session(storeId);
+        assertThat(stores.findByStoreId(storeId).orElseThrow().getLayoutVersion()).isEqualTo(2);
         overview(nextSession, true, true, false);
         mvc.perform(get("/admin/help").session(nextSession)).andExpect(status().isOk())
                 .andExpect(model().attribute("newMerchantUi", true));
@@ -66,6 +68,7 @@ class MerchantInterfaceTest {
 
         mvc.perform(choose(session, "classic").param("csrf", csrf)).andExpect(redirectedUrl("/admin"));
         assertThat(preferences.getChoice(storeId)).contains(Choice.CLASSIC);
+        assertThat(stores.findByStoreId(storeId).orElseThrow().getLayoutVersion()).isEqualTo(1);
         overview(nextSession, true, false, false);
     }
 

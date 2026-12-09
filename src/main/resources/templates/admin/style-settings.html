@@ -7,6 +7,7 @@
     <title th:text="#{admin.style.title} + ' - ' + #{common.app.title}">Cores dos campos</title>
     <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
     <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
+    <th:block th:replace="~{fragments/merchant-shell :: workspaceStylesheet}"></th:block>
 </head>
 <body class="merchant-page">
 <th:block th:replace="~{fragments/merchant-shell :: navigation('appearance')}"></th:block>
@@ -26,7 +27,7 @@
     <section class="grid two">
     <div class="panel">
         <h2 th:text="#{admin.style.heading}">Cores dos campos personalizados</h2>
-        <form class="form color-settings-form" method="post" th:action="@{/admin/settings/style}">
+        <form class="form color-settings-form" th:attr="data-automatic=#{common.automatic}" method="post" th:action="@{/admin/settings/style}">
             <label class="color-field">
                 <span th:text="#{admin.style.product}">Texto no produto</span>
                 <span class="color-input-row">
@@ -76,6 +77,10 @@
                     <span th:text="#{merchant.appearance.preview.label}">Nome para personalização</span>
                     <input type="text" disabled th:placeholder="#{merchant.appearance.preview.placeholder}">
                 </label>
+            </div>
+            <div class="merchant-preview-card" th:if="${newMerchantUi == true}" th:each="area : ${ {'cart','checkout'} }">
+                <strong th:text="${area == 'cart'} ? #{admin.style.cart} : #{admin.style.checkout}"></strong>
+                <p th:attr="data-color-preview=${area + 'TextColor'}" th:text="#{workspace.color.sample}"></p>
             </div>
         </div>
     </div>

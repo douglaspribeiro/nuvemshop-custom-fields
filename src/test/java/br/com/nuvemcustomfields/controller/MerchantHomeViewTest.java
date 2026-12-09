@@ -116,7 +116,7 @@ class MerchantHomeViewTest {
                 "class=\"merchant-brand\" href=\"/admin/apps/complements\"",
                 "aria-hidden=\"true\">◇</span>", complements, current,
                 "class=\"button primary\" data-home-primary href=\"/admin/apps/complements/new\"");
-        assertThat(ncHome).contains("<header class=\"merchant-topbar\" data-app-theme=\"nc\">", "aria-hidden=\"true\">▤</span>");
+        assertThat(ncHome).contains("<header class=\"merchant-topbar\" data-app-theme=\"nc\">", "src=\"/images/logo.gif\"");
     }
 
     @Test
@@ -176,7 +176,7 @@ class MerchantHomeViewTest {
         when(preferences.isEligible(42L)).thenReturn(true);
         when(preferences.getChoice(42L)).thenReturn(Optional.of(Choice.PREVIEW));
 
-        var controller = new PublicPagesController(stores, support, null, null, preferences, null, features, restock);
+        var controller = new PublicPagesController(stores, support, null, null, preferences, null, features, restock, mock(br.com.nuvemcustomfields.service.IntegrationLogService.class));
         var advice = new FeatureAppsMenuModelAdvice(features, restock);
         var model = new ExtendedModelMap();
         model.addAttribute("restockVisible", advice.restockVisible(request));
@@ -235,7 +235,65 @@ class MerchantHomeViewTest {
         return channel <= .04045 ? channel / 12.92 : Math.pow((channel + .055) / 1.055, 2.4);
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void previewGatesCatalogActionsExamplesAndStyles(boolean preview) {
+        var product = new br.com.nuvemcustomfields.dto.ProductSummary(87L, "Caneca");
+        var catalog = render("admin/products", "pt-BR", Map.of(
+                "newMerchantUi", preview, "products", List.of(product),
+                "productPage", new br.com.nuvemcustomfields.dto.ProductPage(List.of(product), 1, 50, 1, false, null),
+                "configuredProductIds", Set.of(), "configuredFieldProductIds", Set.of(),
+                "usage", new PlanUsage(PlanType.FREE, 1, 1, 0, 5)), Set.of(".merchant-product-list"));
+        var examples = render("admin/fields", "pt-BR", Map.of("newMerchantUi", preview, "canAddField", true),
+                Set.of(".field-examples"));
+        var styles = render("fragments/merchant-shell", "pt-BR", Map.of("newMerchantUi", preview),
+                Set.of("stylesheet", "workspaceStylesheet"));
+        if (preview) {
+            assertThat(catalog).contains("/admin/billing").doesNotContain("/87/fields");
+            assertThat(examples).contains("data-field-examples");
+            assertThat(styles).contains("/merchant.css", "/merchant-app-theme.css", "/merchant-workspace.css")
+                    .doesNotContain("/merchant-classic.css");
+        } else {
+            assertThat(catalog).contains("/87/fields", "disabled").doesNotContain("/admin/billing");
+            assertThat(examples).doesNotContain("data-field-examples");
+            assertThat(styles).contains("/merchant-classic.css")
+                    .doesNotContain("/merchant.css", "/merchant-app-theme.css", "/merchant-workspace.css");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"pt-BR,Operação", "es-AR,Operación"})
+    void groupsTasksOnlyForTheNcPreview(String locale, String operations) {
+        String html = render("admin/index", locale, Map.of());
+        assertThat(html).contains("id=\"nc-nav-operations\"", operations, "class=\"nc-context\"");
+        assertThat(render("admin/classic/index", locale, Map.of("newMerchantUi", false)))
+                .doesNotContain("nc-nav-operations", "nc-context");
+        assertThat(render("admin/complements", locale, Map.of("offerGroups", Map.of())))
+                .doesNotContain("nc-nav-operations", "nc-context");
+    }
+
+    @Test
+    void orderLinePreviewBelongsToEachIntegratedOffer() {
+        var appearance = new br.com.nuvemcustomfields.complements.ComplementOffers.Appearance(
+                true, "#ffffff", "#222222", "#8a560b", true, true);
+        var offers = List.of("Papel", "Laço").stream().map(name ->
+                new br.com.nuvemcustomfields.complements.ComplementOffers.Offer(
+                        java.util.UUID.randomUUID().toString(), 1L, "Presente", 2L, 3L, name, name, "",
+                        true, appearance, "READY")).toList();
+        var groups = Map.of(1L, offers);
+        String integrated = render("admin/complements", "pt-BR", Map.of("offerGroups", groups, "csrf", "test"));
+        assertThat(integrated).contains("integrated-complements", "Papel", "Laço");
+        assertThat(integrated.split("data-order-calculation", -1)).hasSize(3);
+        assertThat(render("admin/complements", "es-AR", Map.of(
+                "standaloneComplements", true, "offerGroups", groups, "csrf", "test")))
+                .doesNotContain("integrated-complements", "data-order-line");
+    }
+
     private static String render(String view, String locale, Map<String, Object> model) {
+        return render(view, locale, model, null);
+    }
+
+    private static String render(String view, String locale, Map<String, Object> model, Set<String> selectors) {
         var resolver = new ClassLoaderTemplateResolver();
         resolver.setPrefix("templates/");
         resolver.setSuffix(".html");
@@ -258,6 +316,6 @@ class MerchantHomeViewTest {
                 "configuredFields", 0, "merchantNews", List.of(), "newMerchantUi", true,
                 "backofficeStoreMode", false, "appsMenuVisible", false, "productComplementsVisible", false));
         context.setVariables(model);
-        return engine.process(view, context);
+        return engine.process(view, selectors, context);
     }
 }

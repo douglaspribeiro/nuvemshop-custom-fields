@@ -183,6 +183,15 @@
                         <button class="button primary" type="submit">Enviar aviso de renovação falhou</button>
                     </form>
                     <small class="muted">O envio confere novamente o pagamento e o plano atual. Esta ação envia apenas o aviso.</small>
+                    <form id="renewal-whatsapp-manual" class="form"
+                          th:attr="data-message=${renewalWhatsAppMessage},data-country=${store.storeCountryCode}">
+                        <label for="renewal-whatsapp-phone">Telefone do WhatsApp
+                            <input type="tel" id="renewal-whatsapp-phone" required maxlength="32" autocomplete="off"
+                                   placeholder="+55 (11) 99999-9999" aria-describedby="renewal-whatsapp-help">
+                        </label>
+                        <small id="renewal-whatsapp-help" class="muted">Confira o telefone do pagador na assinatura vigente no gateway e cole o número com o código do país.</small>
+                        <button class="button" type="submit">Abrir WhatsApp</button>
+                    </form>
                 </div>
                 <p class="notice" th:if="${!renewalEmail.eligible and (paymentSubscription.status.name() == 'ERROR' or paymentSubscription.status.name() == 'PAST_DUE')}"
                    th:text="${renewalEmail.unavailableReason}"></p>
@@ -282,5 +291,6 @@
         </form>
     </section>
 </main>
+<script th:if="${renewalWhatsAppMessage != null}" th:src="@{/js/renewal-whatsapp.js(v=${assetVersion})}"></script>
 </body>
 </html>

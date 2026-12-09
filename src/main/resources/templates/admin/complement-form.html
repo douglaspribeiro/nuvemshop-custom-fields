@@ -8,7 +8,7 @@
     <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
     <th:block th:replace="~{fragments/merchant-shell :: complementsStylesheet}"></th:block>
 </head>
-<body class="merchant-page">
+<body th:classappend="${newMerchantUi == true and standaloneComplements != true} ? 'integrated-complements'" class="merchant-page">
 <th:block th:replace="~{fragments/merchant-shell :: navigation('new-offer')}"></th:block>
 <main class="shell apps-layout">
     <div class="apps-content">

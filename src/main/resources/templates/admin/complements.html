@@ -9,7 +9,7 @@
     <th:block th:replace="~{fragments/merchant-shell :: complementsStylesheet}"></th:block>
     <script defer th:src="@{/assets/complements-admin.js(v=${assetVersion})}"></script>
 </head>
-<body class="merchant-page merchant-home">
+<body th:classappend="${newMerchantUi == true and standaloneComplements != true} ? 'integrated-complements'" class="merchant-page merchant-home">
 <th:block th:replace="~{fragments/merchant-shell :: homeNavigation('apps')}"></th:block>
 <main id="merchant-home-main" tabindex="-1" class="shell apps-layout">
     <div class="apps-content">
@@ -93,18 +93,24 @@
                                         <label><input type="checkbox" checked><span data-preview-label></span></label>
                                         <span data-preview-subtitle hidden></span>
                                         <strong data-preview-price></strong>
-                                        <div class="complement-preview-quantity">
-                                            <strong th:text="#{complements.previewQuantity}"></strong>
-                                            <div class="complement-preview-stepper">
-                                                <button type="button" data-preview-step="-1" th:aria-label="#{complements.previewDecrease}">−</button>
-                                                <span data-preview-units>1</span>
-                                                <button type="button" data-preview-step="1" th:aria-label="#{complements.previewIncrease}">+</button>
-                                            </div>
-                                            <strong data-preview-subtotal aria-live="polite"></strong>
-                                            <span th:text="#{complements.previewQuantityHint}"></span>
+                                    </div>
+                                    <div class="complement-preview-quantity">
+                                        <strong th:text="#{complements.previewQuantity}"></strong>
+                                        <div class="complement-preview-stepper">
+                                            <button type="button" data-preview-step="-1" th:aria-label="#{complements.previewDecrease}">−</button>
+                                            <span data-preview-units>1</span>
+                                            <button type="button" data-preview-step="1" th:aria-label="#{complements.previewIncrease}">+</button>
                                         </div>
+                                        <strong data-preview-subtotal aria-live="polite"></strong>
+                                        <span th:text="#{complements.previewQuantityHint}"></span>
                                     </div>
                                 </div>
+                                <section class="extra-order-preview" th:attr="data-loading=#{complements.preview.loading}" th:if="${newMerchantUi == true and standaloneComplements != true}">
+                                    <h5 th:text="#{complements.preview.order}"></h5>
+                                    <p data-order-line hidden><strong th:text="${offer.productName}"></strong>
+                                        <span data-order-calculation></span></p>
+                                    <p data-order-empty th:text="#{complements.preview.unselected}" hidden></p>
+                                </section>
                                 <p data-preview-status role="status" hidden></p>
                             </section>
                         </div>
