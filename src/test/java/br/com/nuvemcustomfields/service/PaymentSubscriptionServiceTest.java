@@ -638,6 +638,7 @@ class PaymentSubscriptionServiceTest {
     @Test
     void activatesEfiPlanFromDocumentedPaymentResponse() throws Exception {
         Store store = store();
+        store.setStoreName("Loja São José");
         store.setStoreCountryCode("BR");
         store.setStoreCurrency("BRL");
         store.setStoreEmail("loja@example.com");
@@ -657,7 +658,7 @@ class PaymentSubscriptionServiceTest {
         when(efi.amount(PlanType.PREMIUM)).thenReturn(new BigDecimal("19.99"));
         when(efi.planId(PlanType.PREMIUM)).thenReturn("72050");
         when(efi.createSubscription(eq(PlanType.PREMIUM), anyString(), anyString())).thenReturn("sub-1");
-        when(efi.pay(eq("sub-1"), any(), eq("12345678901234567890"))).thenReturn(
+        when(efi.pay(eq("sub-1"), any(), eq("12345678901234567890"), eq("Loja São José"))).thenReturn(
                 new ObjectMapper().readTree("{\"charge_id\":12345,\"status\":\"waiting\",\"payment\":\"credit_card\"}"));
         when(efi.getSubscription("sub-1")).thenAnswer(invocation ->
                 new GatewaySubscription("sub-1", "72050", saved.get().getExternalReference(),
@@ -699,7 +700,7 @@ class PaymentSubscriptionServiceTest {
         when(efi.amount(PlanType.PREMIUM)).thenReturn(new BigDecimal("19.99"));
         when(efi.planId(PlanType.PREMIUM)).thenReturn("72050");
         when(efi.createSubscription(eq(PlanType.PREMIUM), anyString(), anyString())).thenReturn("sub-1");
-        when(efi.pay(eq("sub-1"), any(), eq("12345678901234567890"))).thenReturn(
+        when(efi.pay(eq("sub-1"), any(), eq("12345678901234567890"), nullable(String.class))).thenReturn(
                 new ObjectMapper().readTree("{\"subscription_id\":\"sub-1\",\"status\":\"active\"}"));
         when(efi.getSubscription("sub-1")).thenAnswer(invocation ->
                 new GatewaySubscription("sub-1", "72050", saved.get().getExternalReference(),
@@ -713,7 +714,7 @@ class PaymentSubscriptionServiceTest {
         assertThat(saved.get().getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
         assertThat(saved.get().getLastError()).isNull();
         assertThat(saved.get().getProviderSubscriptionId()).isEqualTo("sub-1");
-        verify(efi, times(1)).pay(eq("sub-1"), any(), anyString());
+        verify(efi, times(1)).pay(eq("sub-1"), any(), anyString(), nullable(String.class));
         verifyNoInteractions(events);
     }
 
@@ -735,7 +736,7 @@ class PaymentSubscriptionServiceTest {
         when(efi.amount(PlanType.PREMIUM)).thenReturn(new BigDecimal("19.99"));
         when(efi.planId(PlanType.PREMIUM)).thenReturn("72050");
         when(efi.createSubscription(eq(PlanType.PREMIUM), anyString(), anyString())).thenReturn("sub-1");
-        when(efi.pay(eq("sub-1"), any(), eq("12345678901234567890"))).thenReturn(
+        when(efi.pay(eq("sub-1"), any(), eq("12345678901234567890"), nullable(String.class))).thenReturn(
                 new ObjectMapper().readTree("{\"subscription_id\":\"sub-1\",\"status\":\"active\",\"charge\":{\"id\":12345,\"status\":\"waiting\"}}"));
         when(efi.getSubscription("sub-1")).thenThrow(new PaymentGatewayException("Consulta temporariamente indisponível"));
 
@@ -746,7 +747,7 @@ class PaymentSubscriptionServiceTest {
         assertThat(saved.get().getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
         assertThat(saved.get().getProviderSubscriptionId()).isEqualTo("sub-1");
         assertThat(saved.get().getLastError()).isNull();
-        verify(efi, times(1)).pay(eq("sub-1"), any(), anyString());
+        verify(efi, times(1)).pay(eq("sub-1"), any(), anyString(), nullable(String.class));
     }
 
     @Test

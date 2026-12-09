@@ -309,7 +309,7 @@ public class PaymentSubscriptionService {
             local.setProviderPriceId(efi.planId(plan));
             if (winbackDiscounts != null) winbackDiscounts.bindSubscription(local);
             subscriptions.saveAndFlush(local);
-            var paid = efi.pay(id, payer, paymentToken);
+            var paid = efi.pay(id, payer, paymentToken, store.getStoreName());
             var charge = paid == null ? null : paid.path("charge");
             String chargeId = paid == null ? null : paid.path("charge_id").asText(null);
             if (!hasText(chargeId) && charge != null) chargeId = charge.path("id").asText(null);

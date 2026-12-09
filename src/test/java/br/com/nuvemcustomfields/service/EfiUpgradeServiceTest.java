@@ -57,7 +57,7 @@ class EfiUpgradeServiceTest {
         stores.findByStoreId(storeId).ifPresent(stores::delete);
         start=LocalDate.now(ZoneId.of("America/Sao_Paulo")).minusDays(15).atStartOfDay(ZoneId.of("America/Sao_Paulo")).toInstant();
         end=start.plus(Duration.ofDays(30)); changed=new AtomicBoolean(false);paymentStatus=new AtomicReference<>("paid");
-        Store store=new Store();store.setStoreId(storeId);store.setAccessToken("test");store.setStoreCountryCode("BR");store.setStoreCurrency("BRL");store.setPlan(PlanType.PREMIUM_PLUS);stores.save(store);
+        Store store=new Store();store.setStoreId(storeId);store.setStoreName("Loja de upgrade");store.setAccessToken("test");store.setStoreCountryCode("BR");store.setStoreCurrency("BRL");store.setPlan(PlanType.PREMIUM_PLUS);stores.save(store);
         PaymentSubscription sub=new PaymentSubscription();sub.setStoreId(storeId);sub.setProvider(PaymentProviderType.EFI);sub.setProviderEnvironment(PaymentEnvironment.PRODUCTION);
         sub.setProviderSubscriptionId("991122");sub.setProviderPriceId("2");sub.setPlan(PlanType.PREMIUM_PLUS);sub.setCurrency("BRL");sub.setAmountValue(new BigDecimal("29.99"));
         sub.setStatus(PaymentSubscriptionStatus.ACTIVE);sub.setAccessActive(true);sub.setExternalReference("test-upgrade-991122");sub.setNextPaymentAt(end);sub.setLastPaymentId("prior-paid");sub.setLastPaymentStatus("paid");subscriptions.save(sub);
@@ -72,7 +72,7 @@ class EfiUpgradeServiceTest {
                 new BigDecimal(changed.get()?"59.90":"29.99"),end)).when(efi).getSubscription("991122");
         doReturn(Optional.of(new GatewayInvoice("prior-paid","991122","prior-paid","paid"))).when(efi).getLatestInvoice("991122");
         doReturn("778899").when(efi).createUpgradeCharge(any(),any(),any(),any());
-        doNothing().when(efi).payUpgradeCharge(any(),any(),any());
+        doNothing().when(efi).payUpgradeCharge(any(),any(),any(),nullable(String.class));
         doAnswer(i->{changed.set(true);return null;}).when(efi).changeSubscriptionPlan(eq("991122"),eq("3"),eq("Ultra"),any());
         doReturn(json.createArrayNode()).when(efi).findUpgradeCharges(any());
     }
@@ -98,7 +98,7 @@ class EfiUpgradeServiceTest {
         assertThat(sub.getNextPaymentAt()).isEqualTo(end);assertThat(sub.isUpgradePaymentPending()).isFalse();
         assertThat(adjustments.findById(quote.getId()).orElseThrow().getState()).isEqualTo(UpgradeAdjustment.State.COMPLETED);
         verify(efi,times(1)).createUpgradeCharge(eq(quote.getDueAmount()),eq(quote.reference()),any(),contains("Ajuste proporcional"));
-        verify(efi,times(1)).payUpgradeCharge(eq("778899"),eq(payer),eq(token));
+        verify(efi,times(1)).payUpgradeCharge(eq("778899"),eq(payer),eq(token),eq("Loja de upgrade"));
         verify(efi,never()).cancel(any());verify(efi,never()).createSubscription(any(),any(),any());
         var events=notificationOutbox.findAll().stream().filter(n->quote.reference().equals(n.getPaymentId())).toList();
         assertThat(events).hasSize(1);
@@ -124,12 +124,12 @@ class EfiUpgradeServiceTest {
         verify(efi,never()).changeSubscriptionPlan(any(),anyString(),anyString(),any());
     }
     @Test void paymentTimeoutIsRecoveredWithoutPayingAgain(){
-        createQuote("BRINDE");doThrow(new PaymentGatewayException("timeout")).when(efi).payUpgradeCharge(any(),any(),any());
+        createQuote("BRINDE");doThrow(new PaymentGatewayException("timeout")).when(efi).payUpgradeCharge(any(),any(),any(),nullable(String.class));
         assertThatThrownBy(()->service.pay(storeId,quote.getId(),payer,token)).isInstanceOf(PaymentGatewayException.class);
         assertThat(adjustments.findById(quote.getId()).orElseThrow().getState()).isEqualTo(UpgradeAdjustment.State.PAYMENT_PENDING);
         service.pay(storeId,quote.getId(),payer,token);
         assertThat(adjustments.findById(quote.getId()).orElseThrow().getState()).isEqualTo(UpgradeAdjustment.State.COMPLETED);
-        verify(efi,times(1)).createUpgradeCharge(any(),any(),any(),any());verify(efi,times(1)).payUpgradeCharge(any(),any(),any());
+        verify(efi,times(1)).createUpgradeCharge(any(),any(),any(),any());verify(efi,times(1)).payUpgradeCharge(any(),any(),any(),nullable(String.class));
     }
     @Test void paidButChangeTimeoutRecoversWithoutAnotherPayment(){
         createQuote(null);doAnswer(i->{changed.set(true);throw new PaymentGatewayException("timeout");}).when(efi).changeSubscriptionPlan(any(),anyString(),anyString(),any());
@@ -137,14 +137,14 @@ class EfiUpgradeServiceTest {
         assertThat(adjustments.findById(quote.getId()).orElseThrow().getState()).isEqualTo(UpgradeAdjustment.State.CHANGE_PENDING);
         service.reconcile(quote.getId());
         assertThat(adjustments.findById(quote.getId()).orElseThrow().getState()).isEqualTo(UpgradeAdjustment.State.COMPLETED);
-        verify(efi,times(1)).payUpgradeCharge(any(),any(),any());verify(efi,times(1)).changeSubscriptionPlan(any(),anyString(),anyString(),any());
+        verify(efi,times(1)).payUpgradeCharge(any(),any(),any(),nullable(String.class));verify(efi,times(1)).changeSubscriptionPlan(any(),anyString(),anyString(),any());
     }
     @Test void uncertainCreationNeverCreatesSecondCharge(){
         createQuote(null);doThrow(new PaymentGatewayException("timeout")).when(efi).createUpgradeCharge(any(),any(),any(),any());
         assertThatThrownBy(()->service.pay(storeId,quote.getId(),payer,token)).isInstanceOf(PaymentGatewayException.class);
         service.pay(storeId,quote.getId(),payer,token);
         assertThat(adjustments.findById(quote.getId()).orElseThrow().getState()).isEqualTo(UpgradeAdjustment.State.CREATING);
-        verify(efi,times(1)).createUpgradeCharge(any(),any(),any(),any());verify(efi,never()).payUpgradeCharge(any(),any(),any());
+        verify(efi,times(1)).createUpgradeCharge(any(),any(),any(),any());verify(efi,never()).payUpgradeCharge(any(),any(),any(),nullable(String.class));
     }
     @Test void uncertainCreationCanBeFoundByReferenceWithoutCreatingOrPayingAgain(){
         createQuote(null);doThrow(new PaymentGatewayException("timeout")).when(efi).createUpgradeCharge(any(),any(),any(),any());
@@ -152,7 +152,7 @@ class EfiUpgradeServiceTest {
         doReturn(json.valueToTree(List.of(Map.of("id",778899)))).when(efi).findUpgradeCharges(quote.reference());
         service.reconcile(quote.getId());
         assertThat(adjustments.findById(quote.getId()).orElseThrow().getState()).isEqualTo(UpgradeAdjustment.State.COMPLETED);
-        verify(efi,times(1)).createUpgradeCharge(any(),any(),any(),any());verify(efi,never()).payUpgradeCharge(any(),any(),any());
+        verify(efi,times(1)).createUpgradeCharge(any(),any(),any(),any());verify(efi,never()).payUpgradeCharge(any(),any(),any(),nullable(String.class));
     }
     @Test void verifiedWebhookCompletesPaymentAndDuplicatesAreHarmless(){
         createQuote("BRINDE");paymentStatus.set("waiting");service.pay(storeId,quote.getId(),payer,token);
@@ -161,7 +161,7 @@ class EfiUpgradeServiceTest {
                 .when(efi).notification(notification);
         service.receiveNotification(notification);service.receiveNotification(notification);
         assertThat(adjustments.findById(quote.getId()).orElseThrow().getState()).isEqualTo(UpgradeAdjustment.State.COMPLETED);
-        verify(efi,times(1)).createUpgradeCharge(any(),any(),any(),any());verify(efi,times(1)).payUpgradeCharge(any(),any(),any());
+        verify(efi,times(1)).createUpgradeCharge(any(),any(),any(),any());verify(efi,times(1)).payUpgradeCharge(any(),any(),any(),nullable(String.class));
     }
     @Test void invalidCouponOrUnpaidCycleCannotCreateCharge(){
         assertThatThrownBy(()->service.quote(storeId,PlanType.PREMIUM_ULTRA,"INVALIDO")).isInstanceOf(IllegalArgumentException.class);
@@ -249,6 +249,6 @@ class EfiUpgradeServiceTest {
         assertThat(couponUses.findByAdjustmentId(quote.getId()).orElseThrow().getStatus()).isEqualTo(UpgradeCouponUse.Status.USED);
         assertThat(notificationOutbox.existsByProviderAndPaymentId(PaymentProviderType.EFI,quote.reference())).isTrue();
         verify(efi,never()).createUpgradeCharge(any(),any(),any(),any());
-        verify(efi,never()).payUpgradeCharge(any(),any(),any());
+        verify(efi,never()).payUpgradeCharge(any(),any(),any(),nullable(String.class));
     }
 }

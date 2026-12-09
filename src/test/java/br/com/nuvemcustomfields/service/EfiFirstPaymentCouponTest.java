@@ -59,7 +59,7 @@ class EfiFirstPaymentCouponTest {
 
     private void gateway(String status) {
         when(efi.createSubscription(eq(PlanType.PREMIUM), anyString(), anyString(), eq(FIRST))).thenReturn("first-sub");
-        when(efi.pay(eq("first-sub"), any(), anyString())).thenReturn(json.valueToTree(Map.of("charge_id", "charge-1", "status", status)));
+        when(efi.pay(eq("first-sub"), any(), anyString(), nullable(String.class))).thenReturn(json.valueToTree(Map.of("charge_id", "charge-1", "status", status)));
         when(efi.getSubscription("first-sub")).thenReturn(new GatewaySubscription("first-sub", "plan-1", null,
                 "active", "BRL", status.equals("paid") ? REGULAR : FIRST, Instant.now().plusSeconds(2592000)));
         when(efi.getLatestInvoice("first-sub")).thenReturn(Optional.of(new GatewayInvoice("charge-1", "first-sub", "charge-1", status)));
@@ -121,7 +121,7 @@ class EfiFirstPaymentCouponTest {
         var use = uses.findByCouponId(coupon.getId()).getFirst();
         assertThat(use.getStatus()).isEqualTo(UpgradeCouponUse.Status.RESERVED); assertThat(use.getUsedAt()).isNull();
         assertThatThrownBy(this::pay).isInstanceOf(IllegalStateException.class);
-        verify(efi, times(1)).pay(anyString(), any(), anyString());
+        verify(efi, times(1)).pay(anyString(), any(), anyString(), nullable(String.class));
         verify(efi, never()).updateRecurringAmount(anyString(), any(), any());
         assertThat(coupon.getUsedCount()).isEqualTo(1);
     }
@@ -140,14 +140,14 @@ class EfiFirstPaymentCouponTest {
 
     @Test void lostPaymentResponseKeepsReservationAndReconcilesWithoutChargingAgain() {
         gateway("waiting");
-        when(efi.pay(eq("first-sub"), any(), anyString())).thenThrow(new PaymentGatewayException("response lost"));
+        when(efi.pay(eq("first-sub"), any(), anyString(), nullable(String.class))).thenThrow(new PaymentGatewayException("response lost"));
         assertThatThrownBy(this::pay).isInstanceOf(PaymentGatewayException.class);
         assertThat(coupon.getUsedCount()).isEqualTo(1);
         when(efi.getFirstInvoice("first-sub")).thenReturn(Optional.of(new GatewayInvoice("charge-1", "first-sub", "charge-1", "paid")));
         discounts.retryRestore(ID);
         assertThat(uses.findByCouponId(coupon.getId()).getFirst().getStatus()).isEqualTo(UpgradeCouponUse.Status.USED);
         assertThat(subscriptions.findByStoreId(ID).orElseThrow().isWinbackRestorePending()).isFalse();
-        verify(efi, times(1)).pay(anyString(), any(), anyString());
+        verify(efi, times(1)).pay(anyString(), any(), anyString(), nullable(String.class));
     }
 
     @Test void failureToRestoreRegularPriceLeavesDurableTaskAndRetryDoesNotChargeAgain() {
@@ -159,7 +159,7 @@ class EfiFirstPaymentCouponTest {
         discounts.retryRestore(ID);
         assertThat(subscriptions.findByStoreId(ID).orElseThrow().isWinbackRestorePending()).isFalse();
         assertThat(uses.findByCouponId(coupon.getId()).getFirst().getPriceRestoredAt()).isNotNull();
-        verify(efi, times(1)).pay(anyString(), any(), anyString());
+        verify(efi, times(1)).pay(anyString(), any(), anyString(), nullable(String.class));
     }
 
     @Test void couponsCannotCrossPurposePlanEnvironmentOrValidity() {
@@ -181,7 +181,7 @@ class EfiFirstPaymentCouponTest {
         assertThatThrownBy(() -> payments.efiQuote(store, PlanType.PREMIUM, coupon.getCode()))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("primeiro pagamento");
         assertThatThrownBy(this::pay).isInstanceOf(IllegalArgumentException.class);
-        verify(efi, never()).pay(anyString(), any(), anyString());
+        verify(efi, never()).pay(anyString(), any(), anyString(), nullable(String.class));
     }
 
     @Test void returningStorePaysTheDiscountedFirstChargeOfItsNewSubscription() {
