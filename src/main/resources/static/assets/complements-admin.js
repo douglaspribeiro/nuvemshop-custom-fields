@@ -99,7 +99,13 @@
                 const data = await response.json();
                 const currency = data.currency && {style: "currency", currency: data.currency};
                 formatter = new Intl.NumberFormat(locale, currency || {});
-                if (data.price) {
+                if (orderLine) {
+                    const raw = String(data.price ?? "").trim();
+                    if (!/^\d+(?:\.\d+)?$/.test(raw) || !Number.isFinite(Number(raw))) {
+                        throw new Error("catalog_price_unavailable");
+                    }
+                }
+                if (data.price || (orderLine && data.price === 0)) {
                     unitPrice = Number(data.price);
                     price.textContent = "+ " + formatter.format(unitPrice) + " " + preview.dataset.unit;
                 }
