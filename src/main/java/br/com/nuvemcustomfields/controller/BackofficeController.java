@@ -199,32 +199,50 @@ public class BackofficeController {
         if (renewalEmail.eligible()) {
             model.addAttribute("renewalEmailToken",
                     BackofficeRenewalFailureEmailController.token(session, storeId, renewalEmail.fingerprint()));
-            model.addAttribute("renewalWhatsAppUrl", renewalWhatsAppUrl(store, paymentSubscription));
+            String message = renewalWhatsAppMessage(store.getStoreCountryCode());
+            model.addAttribute("renewalWhatsAppMessage", message);
+            model.addAttribute("renewalWhatsAppUrl", renewalWhatsAppUrl(store, paymentSubscription, message));
         }
         LOGGER.debug("backoffice.store.loaded store_id={}", storeId);
         return "backoffice/store";
     }
 
-    private static String renewalWhatsAppUrl(Store store, PaymentSubscription subscription) {
-        if (subscription == null || subscription.getPayerPhone() == null) return null;
-        String phone = subscription.getPayerPhone();
+    private String renewalWhatsAppUrl(Store store, PaymentSubscription subscription, String message) {
         String country = store.getStoreCountryCode();
-        if (phone.startsWith("+")) {
-            phone = phone.substring(1);
-        } else if ("BR".equalsIgnoreCase(country) && phone.matches("[1-9][0-9]{9,10}")) {
-            phone = "55" + phone;
-        } else if (!"BR".equalsIgnoreCase(country) || !phone.matches("55[1-9][0-9]{9,10}")) {
-            return null;
+        String phone = whatsappNumber(subscription == null ? null : subscription.getPayerPhone(), country);
+        if (phone == null) {
+            try {
+                phone = apiClient.getStoreContactPhones(store).stream()
+                        .map(contact -> whatsappNumber(contact, country))
+                        .filter(java.util.Objects::nonNull)
+                        .findFirst().orElse(null);
+            } catch (RuntimeException error) {
+                LOGGER.warn("backoffice.store.phone_unavailable store_id={} error_type={}", store.getStoreId(), error.getClass().getSimpleName());
+            }
         }
-        if (!phone.matches("[1-9][0-9]{7,14}") || (phone.startsWith("55") && !phone.matches("55[1-9][0-9]{9,10}"))) {
-            return null;
-        }
-        boolean spanish = "es".equals(StoreLocale.forCountry(country).getLanguage());
-        String message = spanish
-                ? "¡Hola! Somos del equipo de Campos Personalizados. No pudimos confirmar el pago de la renovación de tu suscripción. Podés revisar el pago en Planes, dentro de la app. Si ya lo resolviste o necesitás ayuda, respondé por acá."
-                : "Olá! Aqui é a equipe do Campos Personalizados. Não conseguimos confirmar o pagamento da renovação da sua assinatura. Você pode conferir a cobrança na seção Planos do app. Se já regularizou ou precisar de ajuda, responda por aqui.";
+        if (phone == null) return null;
         return UriComponentsBuilder.fromUriString("https://wa.me/{phone}")
                 .queryParam("text", "{message}").encode().buildAndExpand(phone, message).toUriString();
+    }
+
+    private static String renewalWhatsAppMessage(String country) {
+        boolean spanish = "es".equals(StoreLocale.forCountry(country).getLanguage());
+        return spanish
+                ? "¡Hola! Somos del equipo de Campos Personalizados. No pudimos confirmar el pago de la renovación de tu suscripción. Podés revisar el pago en Planes, dentro de la app. Si ya lo resolviste o necesitás ayuda, respondé por acá."
+                : "Olá! Aqui é a equipe do Campos Personalizados. Não conseguimos confirmar o pagamento da renovação da sua assinatura. Você pode conferir a cobrança na seção Planos do app. Se já regularizou ou precisar de ajuda, responda por aqui.";
+    }
+
+    private static String whatsappNumber(String value, String country) {
+        if (value == null || !value.strip().matches("\\+?[0-9(). -]+")) return null;
+        String phone = value.replaceAll("[^0-9]", "");
+        boolean brazil = "BR".equalsIgnoreCase(country);
+        if (!value.strip().startsWith("+")) {
+            if (!brazil) return null;
+            if (phone.matches("[1-9][0-9]{9,10}")) phone = "55" + phone;
+            if (!phone.startsWith("55")) return null;
+        }
+        if (phone.startsWith("55")) return phone.matches("55[1-9][0-9]{9,10}") ? phone : null;
+        return phone.matches("[1-9][0-9]{7,14}") ? phone : null;
     }
 
     @PostMapping("/backoffice/stores/{storeId}/payment/reconcile")

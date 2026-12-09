@@ -3,7 +3,9 @@ package br.com.nuvemcustomfields.controller;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.StoreRepository;
+import br.com.nuvemcustomfields.service.NuvemshopApiClient;
 import br.com.nuvemcustomfields.service.StoreAdminEmailService;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -28,6 +30,7 @@ class BackofficeStoreEmailPageTest {
     @Autowired br.com.nuvemcustomfields.repository.PlanEventRepository planEvents;
     @Autowired br.com.nuvemcustomfields.service.RenewalFailureEmailService renewalEmails;
     @MockitoBean StoreAdminEmailService emails;
+    @MockitoBean NuvemshopApiClient apiClient;
 
     private void assertNoEmailSent() {
         verify(emails,never()).send(any(),any(),any());
@@ -58,7 +61,14 @@ class BackofficeStoreEmailPageTest {
         mvc.perform(get(path).session(session)).andExpect(status().isOk())
             .andExpect(content().string(containsString("Enviar aviso de renovação falhou")))
             .andExpect(content().string(containsString("Reativar meu plano Ultra")))
+            .andExpect(content().string(containsString("Nenhum telefone válido foi encontrado")))
+            .andExpect(content().string(containsString("id=\"renewal-whatsapp-phone\"")))
+            .andExpect(content().string(containsString("/js/renewal-whatsapp.js")))
             .andExpect(content().string(not(containsString("Abrir WhatsApp com mensagem pronta"))));
+        when(apiClient.getStoreContactPhones(any(Store.class))).thenReturn(List.of("(11) 98888-8888", "+55 11 3333-3333"));
+        mvc.perform(get(path).session(session)).andExpect(status().isOk())
+            .andExpect(content().string(containsString("https://wa.me/5511988888888?text=Ol%C3%A1%21")))
+            .andExpect(content().string(not(containsString("id=\"renewal-whatsapp-phone\""))));
         sub.capturePayerPhone("+55 (11) 99999-9999");
         subscriptions.saveAndFlush(sub);
         mvc.perform(get(path).session(session)).andExpect(status().isOk())

@@ -164,6 +164,16 @@ public class NuvemshopApiClient {
         return null;
     }
 
+    public List<String> getStoreContactPhones(Store store) {
+        if (!store.isActive() || store.getAccessToken() == null || store.getAccessToken().isBlank()) return List.of();
+        JsonNode response = restClient.get()
+                .uri(properties.apiBaseUrl() + "/v1/{storeId}/store?fields=whatsapp_phone_number,phone", store.getStoreId())
+                .header("Authentication", "bearer " + store.getAccessToken())
+                .retrieve().body(JsonNode.class);
+        if (response == null) return List.of();
+        return List.of(response.path("whatsapp_phone_number").asText(""), response.path("phone").asText(""));
+    }
+
     public StoreProfile getStoreProfile(Store store) {
         LOGGER.info("nuvemshop.api.get_store.start store_id={}", store.getStoreId());
         try {
