@@ -3,6 +3,25 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [1.79.0] - 2026-12-09
+
+### Features
+
+- message ro whatzap (`6894cbd`)
+- integra os campos ao tema da loja e redesenha os complementos (`1d7dd50`)
+- aprimora o painel do lojista e salva a versão por loja (`1d10cfd`)
+- melhora painel beta do lojista e configuração de campos (`1e69fd9`)
+- renova landing com demonstração do pedido e planos por país (`b42acb3`)
+
+### Outros
+
+- Indica preço indisponível na prévia integrada do complemento (`010043f`)
+- Adapta ofertas integradas ao tema âmbar e mostra a linha do extra (`9125298`)
+- Agrupa a navegação e contextualiza as telas do beta NC (`134a4a7`)
+- Restringe ações do catálogo e exemplos do editor à prévia (`9111138`)
+- Busca pedidos personalizados pelo número da loja (`4e37314`)
+- Estende o padrão visual beta às telas operacionais do lojista (`6011362`)
+
 ## [1.78.0.2] - 2026-12-03
 
 ### Outros
