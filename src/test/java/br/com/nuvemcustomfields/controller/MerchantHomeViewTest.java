@@ -261,6 +261,17 @@ class MerchantHomeViewTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"pt-BR,Operação", "es-AR,Operación"})
+    void groupsTasksOnlyForTheNcPreview(String locale, String operations) {
+        String html = render("admin/index", locale, Map.of());
+        assertThat(html).contains("id=\"nc-nav-operations\"", operations, "class=\"nc-context\"");
+        assertThat(render("admin/classic/index", locale, Map.of("newMerchantUi", false)))
+                .doesNotContain("nc-nav-operations", "nc-context");
+        assertThat(render("admin/complements", locale, Map.of("offerGroups", Map.of())))
+                .doesNotContain("nc-nav-operations", "nc-context");
+    }
+
     private static String render(String view, String locale, Map<String, Object> model) {
         return render(view, locale, model, null);
     }
