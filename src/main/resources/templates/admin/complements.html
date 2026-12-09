@@ -9,7 +9,7 @@
     <th:block th:replace="~{fragments/merchant-shell :: complementsStylesheet}"></th:block>
     <script defer th:src="@{/assets/complements-admin.js(v=${assetVersion})}"></script>
 </head>
-<body class="merchant-page merchant-home">
+<body th:classappend="${newMerchantUi == true and standaloneComplements != true} ? 'integrated-complements'" class="merchant-page merchant-home">
 <th:block th:replace="~{fragments/merchant-shell :: homeNavigation('apps')}"></th:block>
 <main id="merchant-home-main" tabindex="-1" class="shell apps-layout">
     <div class="apps-content">
@@ -105,6 +105,12 @@
                                         <span th:text="#{complements.previewQuantityHint}"></span>
                                     </div>
                                 </div>
+                                <section class="extra-order-preview" th:attr="data-loading=#{complements.preview.loading}" th:if="${newMerchantUi == true and standaloneComplements != true}">
+                                    <h5 th:text="#{complements.preview.order}"></h5>
+                                    <p data-order-line hidden><strong th:text="${offer.productName}"></strong>
+                                        <span data-order-calculation></span></p>
+                                    <p data-order-empty th:text="#{complements.preview.unselected}" hidden></p>
+                                </section>
                                 <p data-preview-status role="status" hidden></p>
                             </section>
                         </div>

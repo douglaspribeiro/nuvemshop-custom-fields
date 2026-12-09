@@ -33,6 +33,9 @@
         const units = quantity.querySelector("[data-preview-units]");
         const subtotal = quantity.querySelector("[data-preview-subtotal]");
         const decrease = quantity.querySelector('[data-preview-step="-1"]');
+        const orderLine = preview.querySelector("[data-order-line]");
+        const orderCalculation = preview.querySelector("[data-order-calculation]");
+        const orderEmpty = preview.querySelector("[data-order-empty]");
         let loaded = false;
         let count = 1;
         let unitPrice;
@@ -58,6 +61,12 @@
             subtotal.textContent = formatter && unitPrice != null
                 ? preview.dataset.total + ": " + formatter.format(unitPrice * count) : "";
             subtotal.hidden = !subtotal.textContent;
+            if (orderLine) {
+                orderLine.hidden = !checkbox.checked || !Number.isFinite(unitPrice);
+                orderEmpty.hidden = checkbox.checked;
+                orderCalculation.textContent = orderLine.hidden ? "" :
+                    count + " × " + formatter.format(unitPrice) + " = " + formatter.format(unitPrice * count);
+            }
         }
 
         for (const row of details.querySelectorAll(".complement-color-input")) {
@@ -80,6 +89,10 @@
         details.addEventListener("toggle", async () => {
             if (!details.open || loaded) return;
             loaded = true;
+            if (orderLine) {
+                status.textContent = orderLine.parentElement.dataset.loading;
+                status.hidden = false;
+            }
             try {
                 const response = await fetch(preview.dataset.url, {headers: {Accept: "application/json"}});
                 if (!response.ok) throw new Error("catalog_preview_unavailable");

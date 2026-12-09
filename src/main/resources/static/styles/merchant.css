@@ -885,3 +885,42 @@ body.merchant-page:has(.merchant-topbar[data-app-theme="nc"]) {
         padding-top: 4px;
     }
 }
+
+/* The amber identity belongs only to the integrated preview of Product Complements. */
+.integrated-complements .merchant-topbar[data-app-theme="complements"],
+.integrated-complements .merchant-topbar[data-app-theme="complements"] ~ main {
+    --app-accent: #8a560b;
+    --app-accent-hover: #684006;
+    --app-accent-tint: #fff2db;
+    --merchant-green: var(--app-accent);
+    --merchant-green-dark: var(--app-accent-hover);
+    --workspace-accent: var(--app-accent);
+}
+.integrated-complements .merchant-sidebar { background: #462b0c; color: white; }
+.integrated-complements .merchant-sidebar :is(.merchant-sidebar-brand strong, .merchant-sidebar-nav a) { color: white; }
+.integrated-complements .merchant-sidebar :is(.merchant-sidebar-brand small, .merchant-sidebar-store small, .apps-sidebar-title) { color: #ffe0a5; }
+.integrated-complements .merchant-sidebar-nav a:is(:hover, :focus-visible, [aria-current="page"]) { background: #ffe0a5; color: #462b0c; }
+.integrated-complements .merchant-sidebar :focus-visible { outline-color: #ffe0a5; }
+.integrated-complements main .page-header {
+    padding: clamp(18px, 3vw, 32px);
+    background: #fff2db;
+    border-inline-start: 4px solid var(--app-accent);
+    border-radius: 12px;
+}
+.integrated-complements main .button.primary { color: white; background: var(--app-accent); border-color: var(--app-accent); }
+.integrated-complements .complement-products a:hover { background: var(--app-accent-tint); }
+.integrated-complements .complement-group-header, .integrated-complements .complement-form-actions { flex-wrap: wrap; }
+.integrated-complements .extra-order-preview {
+    margin-top: 16px;
+    border-top: 1px solid var(--merchant-line);
+    padding-top: 12px;
+}
+.integrated-complements .extra-order-preview h5 { margin: 0; font-size: .95rem; }
+.integrated-complements [data-order-line]:not([hidden]) {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px 16px;
+    flex-wrap: wrap;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
