@@ -3,6 +3,12 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [1.81.0] - 2026-12-09
+
+### Features
+
+- melhora painel beta do lojista e configuração de campos (#31) (`f339e55`)
+
 ## [1.80.0] - 2026-12-09
 
 ### Features
