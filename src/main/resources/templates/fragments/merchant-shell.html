@@ -41,6 +41,22 @@
             <span th:unless="${currentApp == 'nc'}" class="merchant-brand-mark" aria-hidden="true" th:text="${appMark}"></span>
             <span class="merchant-brand-copy"><strong th:text="${appName}">Campos Personalizados</strong><small th:text="#{merchant.brand.subtitle}">Painel da loja</small></span>
         </a>
+        <div class="nc-context" th:if="${currentApp == 'nc'}">
+            <span th:text="${appName}"></span><span aria-hidden="true">/</span>
+            <strong th:switch="${active}">
+                <span th:case="'overview'" th:text="#{merchant.nav.overview}"></span>
+                <span th:case="'products'" th:text="#{merchant.nav.products}"></span>
+                <span th:case="'templates'" th:text="#{template.library}"></span>
+                <span th:case="'orders'" th:text="#{merchant.nav.orders}"></span>
+                <span th:case="'buyer-uploads'" th:text="#{buyer.files.title}"></span>
+                <span th:case="'appearance'" th:text="#{merchant.nav.appearance}"></span>
+                <span th:case="'billing'" th:text="#{merchant.nav.billing}"></span>
+                <span th:case="'apps-directory'" th:text="#{complements.apps}"></span>
+                <span th:case="'suggestions'" th:text="#{suggestions.title}"></span>
+                <span th:case="'support'" th:text="#{common.support}"></span>
+                <span th:case="*" th:text="#{merchant.nav.help}"></span>
+            </strong>
+        </div>
         <div class="merchant-store" th:if="${store != null}">
             <span class="merchant-store-copy"><strong th:text="${#strings.isEmpty(store.storeName) ? #messages.msg('merchant.store.fallback') : store.storeName}">Minha loja</strong><small th:unless="${standaloneComplements == true}" th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="#{plan.title(${planName})}">Plano FREE</small></span>
         </div>
@@ -72,16 +88,28 @@
             </nav>
             <nav class="merchant-sidebar-nav" th:unless="${complementsApp}" th:aria-label="#{merchant.nav.label}">
                 <a th:href="@{/admin}" th:classappend="${active == 'overview'} ? ' is-active'" th:aria-current="${active == 'overview'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span th:text="#{merchant.nav.overview}">Visão geral</span></a>
-                <a th:href="@{/admin/products}" th:classappend="${active == 'products'} ? ' is-active'" th:aria-current="${active == 'products'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4z M3 7v10l9 4 9-4V7 M12 11v10"/></svg><span th:text="#{merchant.nav.products}">Produtos e campos</span></a>
-                <a th:href="@{/admin/templates}" th:classappend="${active == 'templates'} ? ' is-active'" th:aria-current="${active == 'templates'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h12v14H8z M4 7v14h12"/></svg><span th:text="#{template.library}"></span></a>
-                <a th:href="@{/admin/dashboard}" th:classappend="${active == 'orders'} ? ' is-active'" th:aria-current="${active == 'orders'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v17l-3-2-4 2-4-2-3 2z M8 9h8 M8 13h6"/></svg><span th:text="#{merchant.nav.orders}">Pedidos personalizados</span></a>
-                <a th:if="${store != null and (store.effectivePlan.name() == 'PREMIUM_PLUS' or store.effectivePlan.name() == 'PREMIUM_ULTRA')}" th:href="@{/admin/buyer-uploads}" th:classappend="${active == 'buyer-uploads'} ? ' is-active'" th:aria-current="${active == 'buyer-uploads'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h6l2 2h8v12H4z"/></svg><span th:text="#{buyer.files.title}">Arquivos dos compradores</span></a>
-                <a th:href="@{/admin/settings/style}" th:classappend="${active == 'appearance'} ? ' is-active'" th:aria-current="${active == 'appearance'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7m5 0h6M3 17h10m5 0h3 M10 4h5v6h-5z M13 14h5v6h-5z"/></svg><span th:text="#{merchant.nav.appearance}">Aparência</span></a>
-                <a th:href="@{/admin/billing}" th:classappend="${active == 'billing'} ? ' is-active'" th:aria-current="${active == 'billing'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M3 10h18 M6 15h4"/></svg><span th:text="#{merchant.nav.billing}">Planos e cobrança</span></a>
-                <a th:if="${appsMenuVisible and productComplementsVisible}" th:href="@{/admin/apps}" th:classappend="${active == 'apps' or active == 'apps-directory'} ? ' is-active'" th:aria-current="${active == 'apps' or active == 'apps-directory'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span th:text="#{complements.apps}">Aplicativos</span></a>
-                <a th:href="@{/admin/help}" th:classappend="${active == 'help'} ? ' is-active'" th:aria-current="${active == 'help'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M9 9a3 3 0 1 1 5 2c-2 1-2 2-2 3m0 3h.01"/></svg><span th:text="#{merchant.nav.help}">Ajuda</span></a>
-                <a th:href="${restockApp} ? @{/support/(app='restock')} : @{/support/}" th:aria-current="${active == 'support'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 18 0v6h-4v-6h4 M3 11h4v6H3z M19 17q0 4-6 4"/></svg><span th:text="#{common.support}">Suporte</span></a>
-                <a th:href="@{/admin/suggestions}" th:aria-current="${active == 'suggestions'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4z M7 9h10 M7 13h7"/></svg><span th:text="#{suggestions.title}">Sugerir uma melhoria</span></a>
+                <div class="nc-nav-group" role="group" aria-labelledby="nc-nav-catalog" th:remove="${currentApp != 'nc'} ? tag">
+                    <span class="nc-nav-heading" id="nc-nav-catalog" th:if="${currentApp == 'nc'}" th:text="#{merchant.group.catalog}"></span>
+                    <a th:href="@{/admin/products}" th:classappend="${active == 'products'} ? ' is-active'" th:aria-current="${active == 'products'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4z M3 7v10l9 4 9-4V7 M12 11v10"/></svg><span th:text="#{merchant.nav.products}">Produtos e campos</span></a>
+                    <a th:href="@{/admin/templates}" th:classappend="${active == 'templates'} ? ' is-active'" th:aria-current="${active == 'templates'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h12v14H8z M4 7v14h12"/></svg><span th:text="#{template.library}"></span></a>
+                </div>
+                <div class="nc-nav-group" role="group" aria-labelledby="nc-nav-operations" th:remove="${currentApp != 'nc'} ? tag">
+                    <span class="nc-nav-heading" id="nc-nav-operations" th:if="${currentApp == 'nc'}" th:text="#{merchant.group.operations}"></span>
+                    <a th:href="@{/admin/dashboard}" th:classappend="${active == 'orders'} ? ' is-active'" th:aria-current="${active == 'orders'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v17l-3-2-4 2-4-2-3 2z M8 9h8 M8 13h6"/></svg><span th:text="#{merchant.nav.orders}">Pedidos personalizados</span></a>
+                    <a th:if="${store != null and (store.effectivePlan.name() == 'PREMIUM_PLUS' or store.effectivePlan.name() == 'PREMIUM_ULTRA')}" th:href="@{/admin/buyer-uploads}" th:classappend="${active == 'buyer-uploads'} ? ' is-active'" th:aria-current="${active == 'buyer-uploads'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h6l2 2h8v12H4z"/></svg><span th:text="#{buyer.files.title}">Arquivos dos compradores</span></a>
+                </div>
+                <div class="nc-nav-group" role="group" aria-labelledby="nc-nav-management" th:remove="${currentApp != 'nc'} ? tag">
+                    <span class="nc-nav-heading" id="nc-nav-management" th:if="${currentApp == 'nc'}" th:text="#{merchant.group.management}"></span>
+                    <a th:href="@{/admin/settings/style}" th:classappend="${active == 'appearance'} ? ' is-active'" th:aria-current="${active == 'appearance'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7m5 0h6M3 17h10m5 0h3 M10 4h5v6h-5z M13 14h5v6h-5z"/></svg><span th:text="#{merchant.nav.appearance}">Aparência</span></a>
+                    <a th:href="@{/admin/billing}" th:classappend="${active == 'billing'} ? ' is-active'" th:aria-current="${active == 'billing'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M3 10h18 M6 15h4"/></svg><span th:text="#{merchant.nav.billing}">Planos e cobrança</span></a>
+                    <a th:if="${appsMenuVisible and productComplementsVisible}" th:href="@{/admin/apps}" th:classappend="${active == 'apps' or active == 'apps-directory'} ? ' is-active'" th:aria-current="${active == 'apps' or active == 'apps-directory'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span th:text="#{complements.apps}">Aplicativos</span></a>
+                </div>
+                <div class="nc-nav-group" role="group" aria-labelledby="nc-nav-service" th:remove="${currentApp != 'nc'} ? tag">
+                    <span class="nc-nav-heading" id="nc-nav-service" th:if="${currentApp == 'nc'}" th:text="#{merchant.group.service}"></span>
+                    <a th:href="@{/admin/help}" th:classappend="${active == 'help'} ? ' is-active'" th:aria-current="${active == 'help'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M9 9a3 3 0 1 1 5 2c-2 1-2 2-2 3m0 3h.01"/></svg><span th:text="#{merchant.nav.help}">Ajuda</span></a>
+                    <a th:href="${restockApp} ? @{/support/(app='restock')} : @{/support/}" th:aria-current="${active == 'support'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 18 0v6h-4v-6h4 M3 11h4v6H3z M19 17q0 4-6 4"/></svg><span th:text="#{common.support}">Suporte</span></a>
+                    <a th:href="@{/admin/suggestions}" th:aria-current="${active == 'suggestions'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4z M7 9h10 M7 13h7"/></svg><span th:text="#{suggestions.title}">Sugerir uma melhoria</span></a>
+                </div>
             </nav>
             <th:block th:if="${merchantUiEligible == true and merchantUiCsrf != null}">
                 <th:block th:replace="~{fragments/merchant-shell :: interfaceForm('classic', #{merchant.interface.return}, 'merchant-interface-return')}"></th:block>

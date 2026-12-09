@@ -83,3 +83,23 @@ body.merchant-page > main:first-child > .panel:first-child {
     padding-inline-start: 14px;
 }
 .shell .details.metrics dd { font-variant-numeric: tabular-nums; }
+
+.merchant-topbar[data-app-theme="nc"] ~ main .page-header {
+    align-items: center;
+    padding: clamp(18px, 3vw, 32px);
+    border: 1px solid var(--workspace-line);
+    border-inline-start: 4px solid var(--app-accent);
+    border-radius: 12px;
+    background: white;
+}
+.merchant-topbar[data-app-theme="nc"] ~ main :is(.template-card, .apps-home-card) h3,
+.merchant-topbar[data-app-theme="nc"] ~ main .buyer-storage dd {
+    color: var(--app-accent-hover);
+}
+.merchant-topbar[data-app-theme="nc"] ~ main .form :is(input:not([type="checkbox"], [type="radio"]), select, textarea):focus-visible {
+    outline: 2px solid var(--workspace-accent);
+    outline-offset: 2px;
+}
+@media (max-width: 600px) {
+    .merchant-topbar[data-app-theme="nc"] ~ main .page-header { align-items: flex-start; }
+}

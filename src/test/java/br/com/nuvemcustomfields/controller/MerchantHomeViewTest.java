@@ -261,6 +261,34 @@ class MerchantHomeViewTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"pt-BR,Operação", "es-AR,Operación"})
+    void groupsTasksOnlyForTheNcPreview(String locale, String operations) {
+        String html = render("admin/index", locale, Map.of());
+        assertThat(html).contains("id=\"nc-nav-operations\"", operations, "class=\"nc-context\"");
+        assertThat(render("admin/classic/index", locale, Map.of("newMerchantUi", false)))
+                .doesNotContain("nc-nav-operations", "nc-context");
+        assertThat(render("admin/complements", locale, Map.of("offerGroups", Map.of())))
+                .doesNotContain("nc-nav-operations", "nc-context");
+    }
+
+    @Test
+    void orderLinePreviewBelongsToEachIntegratedOffer() {
+        var appearance = new br.com.nuvemcustomfields.complements.ComplementOffers.Appearance(
+                true, "#ffffff", "#222222", "#8a560b", true, true);
+        var offers = List.of("Papel", "Laço").stream().map(name ->
+                new br.com.nuvemcustomfields.complements.ComplementOffers.Offer(
+                        java.util.UUID.randomUUID().toString(), 1L, "Presente", 2L, 3L, name, name, "",
+                        true, appearance, "READY")).toList();
+        var groups = Map.of(1L, offers);
+        String integrated = render("admin/complements", "pt-BR", Map.of("offerGroups", groups, "csrf", "test"));
+        assertThat(integrated).contains("integrated-complements", "Papel", "Laço");
+        assertThat(integrated.split("data-order-calculation", -1)).hasSize(3);
+        assertThat(render("admin/complements", "es-AR", Map.of(
+                "standaloneComplements", true, "offerGroups", groups, "csrf", "test")))
+                .doesNotContain("integrated-complements", "data-order-line");
+    }
+
     private static String render(String view, String locale, Map<String, Object> model) {
         return render(view, locale, model, null);
     }

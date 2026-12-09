@@ -826,3 +826,101 @@ body.merchant-page:has(.merchant-topbar[data-app-theme="nc"]) {
 .support-diagnostics { margin-top:18px; }
 .support-diagnostics > summary { width:fit-content; padding:8px 0; font-size:.88rem; color:var(--merchant-muted); cursor:pointer; }
 .support-diagnostics[open] > section { margin-top:10px; }
+
+/* NC preview uses the task navigation and compact context bar of the merchant prototypes. */
+.merchant-topbar[data-app-theme="nc"] .nc-nav-group {
+    display: grid;
+    gap: 2px;
+    margin-block-start: 7px;
+}
+.nc-nav-heading {
+    padding: 8px 11px 3px;
+    color: #cecbe5;
+    font-size: .75rem;
+    font-weight: 650;
+}
+.nc-context { display: none; }
+@media (min-width: 1021px) {
+    .merchant-topbar[data-app-theme="nc"] .merchant-topbar-inner {
+        display: flex;
+        justify-content: space-between;
+        min-height: 56px;
+    }
+    .merchant-topbar[data-app-theme="nc"] .merchant-topbar-inner .merchant-brand { display: none; }
+    .nc-context {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 8px;
+        color: var(--merchant-muted);
+        font-size: .84rem;
+    }
+    .nc-context strong { color: var(--app-accent-hover); }
+}
+.merchant-topbar[data-app-theme="nc"] ~ main .panel-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+}
+.merchant-topbar[data-app-theme="nc"] ~ main .button.primary {
+    background-color: var(--app-accent);
+    border-color: var(--app-accent);
+    color: white;
+}
+.merchant-topbar[data-app-theme="nc"] ~ main .button.primary:hover {
+    background-color: var(--app-accent-hover);
+}
+.merchant-topbar[data-app-theme="nc"] ~ main .event-table-scroll { max-width: 100%; overflow-x: auto; }
+.merchant-topbar[data-app-theme="nc"] ~ main .table thead {
+    background: var(--app-accent-tint);
+    color: var(--app-accent-hover);
+}
+@media (max-width: 1020px) {
+    .merchant-topbar[data-app-theme="nc"] .merchant-sidebar-nav a,
+    .merchant-topbar[data-app-theme="nc"] .merchant-home-menu-toggle { min-height: 44px; box-sizing: border-box; }
+    .merchant-topbar[data-app-theme="nc"] .nc-nav-group {
+        border-top: 1px solid #49475e;
+        padding-top: 4px;
+    }
+}
+
+/* The amber identity belongs only to the integrated preview of Product Complements. */
+.integrated-complements .merchant-topbar[data-app-theme="complements"],
+.integrated-complements .merchant-topbar[data-app-theme="complements"] ~ main {
+    --app-accent: #8a560b;
+    --app-accent-hover: #684006;
+    --app-accent-tint: #fff2db;
+    --merchant-green: var(--app-accent);
+    --merchant-green-dark: var(--app-accent-hover);
+    --workspace-accent: var(--app-accent);
+}
+.integrated-complements .merchant-sidebar { background: #462b0c; color: white; }
+.integrated-complements .merchant-sidebar :is(.merchant-sidebar-brand strong, .merchant-sidebar-nav a) { color: white; }
+.integrated-complements .merchant-sidebar :is(.merchant-sidebar-brand small, .merchant-sidebar-store small, .apps-sidebar-title) { color: #ffe0a5; }
+.integrated-complements .merchant-sidebar-nav a:is(:hover, :focus-visible, [aria-current="page"]) { background: #ffe0a5; color: #462b0c; }
+.integrated-complements .merchant-sidebar :focus-visible { outline-color: #ffe0a5; }
+.integrated-complements main .page-header {
+    padding: clamp(18px, 3vw, 32px);
+    background: #fff2db;
+    border-inline-start: 4px solid var(--app-accent);
+    border-radius: 12px;
+}
+.integrated-complements main .button.primary { color: white; background: var(--app-accent); border-color: var(--app-accent); }
+.integrated-complements .complement-products a:hover { background: var(--app-accent-tint); }
+.integrated-complements .complement-group-header, .integrated-complements .complement-form-actions { flex-wrap: wrap; }
+.integrated-complements .extra-order-preview {
+    margin-top: 16px;
+    border-top: 1px solid var(--merchant-line);
+    padding-top: 12px;
+}
+.integrated-complements .extra-order-preview h5 { margin: 0; font-size: .95rem; }
+.integrated-complements [data-order-line]:not([hidden]) {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px 16px;
+    flex-wrap: wrap;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
