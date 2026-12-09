@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.complements;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -11,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
-import org.springframework.web.client.RestClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -28,7 +28,7 @@ class ComplementInstallationsTest {
         var api = mock(NuvemshopApiClient.class);
         var cache = mock(StorefrontCache.class);
         var properties = mock(NuvemshopProperties.class);
-        var builder = RestClient.builder();
+        var builder = TestRestClients.jackson2Builder();
         var oauth = MockRestServiceServer.bindTo(builder).build();
         var service = new ComplementInstallations(repository, stores, api, properties, builder, cache,
                 "complements", "complements-secret");

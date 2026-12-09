@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.restock;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.properties.*;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -13,7 +14,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.web.client.MockRestServiceServer;
-import org.springframework.web.client.RestClient;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -29,7 +29,7 @@ class RestockInstallationTest {
         var stores=mock(StoreRepository.class);
         var api=mock(NuvemshopApiClient.class);
         var props=mock(NuvemshopProperties.class);
-        var builder=RestClient.builder();
+        var builder=TestRestClients.jackson2Builder();
         var oauth=MockRestServiceServer.bindTo(builder).build();
         when(props.clientId()).thenReturn("nc");
         when(props.tokenUrl()).thenReturn("https://auth.example/token");

@@ -10,7 +10,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.springframework.context.support.GenericApplicationContext;
-import org.springframework.orm.hibernate5.SpringBeanContainer;
+import org.springframework.orm.jpa.hibernate.SpringBeanContainer;
 
 import java.net.URI;
 import java.util.Comparator;
@@ -190,7 +190,7 @@ class MysqlMigrationContractIT {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM personalization_fields WHERE show_image_zoom=true", Integer.class)).isEqualTo(5);
             jdbc.update("UPDATE personalization_fields SET show_image_zoom=false WHERE id=?", imageField);
             assertThatThrownBy(() -> validateHibernateAndReadField(source, null, false))
-                    .hasStackTraceContaining("Schema-validation:");
+                    .hasRootCauseInstanceOf(org.hibernate.tool.schema.spi.SchemaManagementException.class);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='personalization_fields' AND column_name='mobile_image_columns'", Integer.class)).isZero();
 
             var columns = flyway(source, "55");

@@ -1,6 +1,9 @@
 spring:
   application:
     name: nuvemshop-custom-fields
+  http:
+    converters:
+      preferred-json-mapper: jackson2
   threads:
     virtual:
       enabled: true

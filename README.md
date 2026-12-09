@@ -22,7 +22,7 @@ As definicoes de produto e arquitetura estao mantidas no roadmap do portfolio:
 ## Stack
 
 - Java 25
-- Spring Boot 3.5
+- Spring Boot 4.2
 - Maven
 - Spring MVC + Thymeleaf
 - Spring Data JPA

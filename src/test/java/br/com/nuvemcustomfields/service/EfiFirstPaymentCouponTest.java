@@ -8,9 +8,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,8 +40,8 @@ class EfiFirstPaymentCouponTest {
     @Autowired StoreDataErasureService erasure;
     @Autowired ObjectMapper json;
     @Autowired MockMvc mvc;
-    @MockBean EfiGateway efi;
-    @MockBean PaymentGatewayRouter router;
+    @MockitoBean EfiGateway efi;
+    @MockitoBean PaymentGatewayRouter router;
     Store store;
     UpgradeCoupon coupon;
 

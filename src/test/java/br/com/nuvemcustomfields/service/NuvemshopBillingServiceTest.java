@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.i18n.Messages;
 import br.com.nuvemcustomfields.entity.Store;
@@ -41,7 +42,7 @@ class NuvemshopBillingServiceTest {
 
     @Test
     void ensuresRemotePlanAndUpdatesSubscriptionBeforeChangingLocalPlan() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         Store store = store(false);
         when(storeRepository.findActiveByStoreId(123L)).thenReturn(Optional.of(store));
@@ -82,7 +83,7 @@ class NuvemshopBillingServiceTest {
 
     @Test
     void failedSubscriptionKeepsPreviousPlanAndStoresError() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         Store store = store(false);
         when(storeRepository.findActiveByStoreId(123L)).thenReturn(Optional.of(store));
@@ -108,7 +109,7 @@ class NuvemshopBillingServiceTest {
 
     @Test
     void courtesyPremiumDoesNotCallBillingApi() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         Store store = store(true);
         when(storeRepository.findActiveByStoreId(123L)).thenReturn(Optional.of(store));
@@ -123,7 +124,7 @@ class NuvemshopBillingServiceTest {
 
     @Test
     void usesStoreCountryPriceAndCurrencyForArgentina() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         Store store = store(false);
         store.setStoreCountryCode("AR");
@@ -158,7 +159,7 @@ class NuvemshopBillingServiceTest {
 
     @Test
     void refreshesAndPersistsMissingStoreMarketBeforeShowingPrices() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         Store store = store(false);
         store.setStoreCountryCode(null);
         store.setStoreCurrency(null);
@@ -175,7 +176,7 @@ class NuvemshopBillingServiceTest {
 
     @Test
     void asksForReinstallationWhenStoreMarketCannotBeRecovered() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         Store store = store(false);
         store.setStoreCountryCode(null);
         store.setStoreCurrency(null);
@@ -191,7 +192,7 @@ class NuvemshopBillingServiceTest {
 
     @Test
     void rejectsUnsupportedStoreCurrencyBeforeCallingBillingApi() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         Store store = store(false);
         store.setStoreCountryCode("UY");
@@ -208,7 +209,7 @@ class NuvemshopBillingServiceTest {
 
     @Test
     void internalFreePlanCannotSubscribeThroughBilling() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         Store store = store(false);
 
@@ -223,7 +224,7 @@ class NuvemshopBillingServiceTest {
 
     @Test
     void automaticBillingCannotSuspendOrResynchronizeAManualPlan() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         Store store = store(false);
         store.setPlan(PlanType.PREMIUM_PLUS);
@@ -239,7 +240,7 @@ class NuvemshopBillingServiceTest {
 
     @Test
     void syncSkipsInternalFreePlanWhenRemotePlanIsMissing() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         Store store = store(false);
         store.setPlan(PlanType.FREE_GRATIS);

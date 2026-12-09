@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.dto.ProductSummary;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
@@ -25,7 +26,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void orderSearchUsesStoreCredentialsAndReturnsOnlyExactNumber() {
-        var builder = RestClient.builder();
+        var builder = TestRestClients.jackson2Builder();
         var server = MockRestServiceServer.bindTo(builder).build();
         var client = new NuvemshopApiClient(properties(), builder);
         server.expect(requestTo("https://api.example.com/v1/123/orders?q=887&page=1&per_page=50"))
@@ -41,7 +42,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void emptyOrdersRangeIsReturnedAsEmptyArray() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
@@ -57,7 +58,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void otherOrdersNotFoundErrorsArePropagated() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
@@ -73,7 +74,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void readsStoreProfileCountryAndCurrency() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
         Store store = new Store();
@@ -103,7 +104,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void listProductsSendsPaginationParamsAndReadsTotalCount() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
@@ -137,7 +138,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void listProductsForwardsSearchQueryAndDetectsLastPageFromLinkHeader() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
@@ -157,7 +158,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void listScriptsSweepsEveryPage() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
@@ -184,7 +185,7 @@ class NuvemshopApiClientTest {
      */
     @Test
     void listScriptsUnwrapsResultEnvelope() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
@@ -211,7 +212,7 @@ class NuvemshopApiClientTest {
                 "{\"url_with_protocol\":\"https://moda.example.com\"}", "https://moda.example.com",
                 "{\"original_domain\":\"moda.lojavirtualnuvem.com.br\"}", "https://moda.lojavirtualnuvem.com.br",
                 "{\"url_with_protocol\":\"javascript:alert(1)\",\"original_domain\":\"moda.mitiendanube.com\"}", "https://moda.mitiendanube.com").entrySet()) {
-            var builder=RestClient.builder();var server=MockRestServiceServer.bindTo(builder).build();
+            var builder=TestRestClients.jackson2Builder();var server=MockRestServiceServer.bindTo(builder).build();
             var client=new NuvemshopApiClient(properties(),builder);
             server.expect(requestTo("https://api.example.com/v1/123/store?fields=url_with_protocol,original_domain"))
                     .andExpect(header("Authentication","bearer store-token"))
@@ -222,7 +223,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void missingOrUnsafeUrlsAreNotRenderedAndRevokedTokensAreNotUsed() {
-        var builder=RestClient.builder();var server=MockRestServiceServer.bindTo(builder).build();
+        var builder=TestRestClients.jackson2Builder();var server=MockRestServiceServer.bindTo(builder).build();
         var client=new NuvemshopApiClient(properties(),builder);
         server.expect(requestTo("https://api.example.com/v1/123/store?fields=url_with_protocol,original_domain"))
                 .andRespond(withSuccess("{\"url_with_protocol\":\"javascript:alert(1)\"}",MediaType.APPLICATION_JSON));

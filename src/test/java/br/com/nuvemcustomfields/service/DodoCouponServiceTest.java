@@ -9,9 +9,9 @@ import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,10 +35,10 @@ class DodoCouponServiceTest {
     @Autowired PlanEventRepository events;
     @Autowired ObjectMapper json;
     @Autowired MockMvc mvc;
-    @MockBean DodoTestGateway gateway;
-    @MockBean DodoLiveGateway live;
-    @MockBean PaymentGatewayRouter router;
-    @MockBean PaymentSubscriptionService payments;
+    @MockitoBean DodoTestGateway gateway;
+    @MockitoBean DodoLiveGateway live;
+    @MockitoBean PaymentGatewayRouter router;
+    @MockitoBean PaymentSubscriptionService payments;
     Store store; UpgradeCoupon coupon;
 
     @BeforeEach void setup() {
