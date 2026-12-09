@@ -13,6 +13,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -56,7 +57,13 @@ class BackofficeStoreEmailPageTest {
         var session = new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
         mvc.perform(get(path).session(session)).andExpect(status().isOk())
             .andExpect(content().string(containsString("Enviar aviso de renovação falhou")))
-            .andExpect(content().string(containsString("Reativar meu plano Ultra")));
+            .andExpect(content().string(containsString("Reativar meu plano Ultra")))
+            .andExpect(content().string(not(containsString("Abrir WhatsApp com mensagem pronta"))));
+        sub.capturePayerPhone("+55 (11) 99999-9999");
+        subscriptions.saveAndFlush(sub);
+        mvc.perform(get(path).session(session)).andExpect(status().isOk())
+            .andExpect(content().string(containsString("Abrir WhatsApp com mensagem pronta")))
+            .andExpect(content().string(containsString("https://wa.me/5511999999999?text=Ol%C3%A1%21")));
         assertNoEmailSent();
         var notice = renewalEmails.preview(store.getStoreId());
         String token = BackofficeRenewalFailureEmailController.token(session, store.getStoreId(), notice.fingerprint());

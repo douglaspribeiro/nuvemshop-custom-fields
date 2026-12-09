@@ -5,8 +5,10 @@ import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.PaymentProviderType;
 import br.com.nuvemcustomfields.entity.PaymentEnvironment;
+import br.com.nuvemcustomfields.entity.PaymentSubscription;
 import br.com.nuvemcustomfields.entity.SupportTicketStatus;
 import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.properties.BackofficeProperties;
 import br.com.nuvemcustomfields.repository.FeatureFlagRepository;
 import br.com.nuvemcustomfields.repository.IntegrationLogRepository;
@@ -34,6 +36,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.IOException;
 import java.util.Comparator;
@@ -188,14 +191,40 @@ public class BackofficeController {
         model.addAttribute("buyerStorageEffective", buyerFileStorageRouter.forStore(storeId).provider());
         model.addAttribute("events", planEventRepository.findTop20ByStoreIdOrderByCreatedAtDesc(storeId));
         model.addAttribute("logs", integrationLogRepository.findTop20ByStoreIdOrderByCreatedAtDesc(storeId));
-        model.addAttribute("paymentSubscription", paymentSubscriptionRepository.findByStoreId(storeId).orElse(null));
+        var paymentSubscription = paymentSubscriptionRepository.findByStoreId(storeId).orElse(null);
+        model.addAttribute("paymentSubscription", paymentSubscription);
         var renewalEmail = renewalEmails.preview(storeId);
         model.addAttribute("renewalEmail", renewalEmail);
         model.addAttribute("renewalAutomaticState", renewalEmails.automaticState(storeId));
-        if (renewalEmail.eligible()) model.addAttribute("renewalEmailToken",
-                BackofficeRenewalFailureEmailController.token(session, storeId, renewalEmail.fingerprint()));
+        if (renewalEmail.eligible()) {
+            model.addAttribute("renewalEmailToken",
+                    BackofficeRenewalFailureEmailController.token(session, storeId, renewalEmail.fingerprint()));
+            model.addAttribute("renewalWhatsAppUrl", renewalWhatsAppUrl(store, paymentSubscription));
+        }
         LOGGER.debug("backoffice.store.loaded store_id={}", storeId);
         return "backoffice/store";
+    }
+
+    private static String renewalWhatsAppUrl(Store store, PaymentSubscription subscription) {
+        if (subscription == null || subscription.getPayerPhone() == null) return null;
+        String phone = subscription.getPayerPhone();
+        String country = store.getStoreCountryCode();
+        if (phone.startsWith("+")) {
+            phone = phone.substring(1);
+        } else if ("BR".equalsIgnoreCase(country) && phone.matches("[1-9][0-9]{9,10}")) {
+            phone = "55" + phone;
+        } else if (!"BR".equalsIgnoreCase(country) || !phone.matches("55[1-9][0-9]{9,10}")) {
+            return null;
+        }
+        if (!phone.matches("[1-9][0-9]{7,14}") || (phone.startsWith("55") && !phone.matches("55[1-9][0-9]{9,10}"))) {
+            return null;
+        }
+        boolean spanish = "es".equals(StoreLocale.forCountry(country).getLanguage());
+        String message = spanish
+                ? "¡Hola! Somos del equipo de Campos Personalizados. No pudimos confirmar el pago de la renovación de tu suscripción. Podés revisar el pago en Planes, dentro de la app. Si ya lo resolviste o necesitás ayuda, respondé por acá."
+                : "Olá! Aqui é a equipe do Campos Personalizados. Não conseguimos confirmar o pagamento da renovação da sua assinatura. Você pode conferir a cobrança na seção Planos do app. Se já regularizou ou precisar de ajuda, responda por aqui.";
+        return UriComponentsBuilder.fromUriString("https://wa.me/{phone}")
+                .queryParam("text", "{message}").encode().buildAndExpand(phone, message).toUriString();
     }
 
     @PostMapping("/backoffice/stores/{storeId}/payment/reconcile")

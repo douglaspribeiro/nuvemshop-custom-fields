@@ -287,6 +287,7 @@ public class PaymentSubscriptionService {
         local.captureAnalytics();
         local.setAnalyticsFirstPaymentId(null);
         local.setPayerEmail(payer.email());
+        local.setPayerName(payer.name());
         local.capturePayerPhone("+55" + payer.phone());
         local.setPlan(plan);
         local.setCurrency("BRL");
@@ -569,6 +570,7 @@ public class PaymentSubscriptionService {
         subscription.applyWinbackCoupon(null, null, null);
         subscription.setProvider(gateway.provider());
         subscription.setPayerEmail(null);
+        subscription.setPayerName(null);
         subscription.setProviderSubscriptionId(null);
         subscription.setProviderCheckoutId(null);
         subscription.setExternalReference(reference);

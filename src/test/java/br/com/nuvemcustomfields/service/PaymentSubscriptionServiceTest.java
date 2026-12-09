@@ -670,6 +670,8 @@ class PaymentSubscriptionServiceTest {
                         "11999999999", "1990-01-01"), "12345678901234567890");
 
         assertThat(saved.get().getPayerPhone()).isEqualTo("+5511999999999");
+        assertThat(saved.get().getPayerName()).isEqualTo("Cliente Teste");
+        assertThat(saved.get().getPayerEmail()).isEqualTo("cliente@example.com");
         assertThat(saved.get().getStatus()).isEqualTo(PaymentSubscriptionStatus.ACTIVE);
         assertThat(saved.get().getLastPaymentId()).isEqualTo("12345");
         assertThat(store.getPlan()).isEqualTo(PlanType.PREMIUM);

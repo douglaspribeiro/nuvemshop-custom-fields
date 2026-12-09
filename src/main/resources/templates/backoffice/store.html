@@ -183,6 +183,9 @@
                         <button class="button primary" type="submit">Enviar aviso de renovação falhou</button>
                     </form>
                     <small class="muted">O envio confere novamente o pagamento e o plano atual. Esta ação envia apenas o aviso.</small>
+                    <p th:if="${renewalWhatsAppUrl != null}">
+                        <a th:href="${renewalWhatsAppUrl}" target="_blank" rel="noopener noreferrer">Abrir WhatsApp com mensagem pronta</a>
+                    </p>
                 </div>
                 <p class="notice" th:if="${!renewalEmail.eligible and (paymentSubscription.status.name() == 'ERROR' or paymentSubscription.status.name() == 'PAST_DUE')}"
                    th:text="${renewalEmail.unavailableReason}"></p>
