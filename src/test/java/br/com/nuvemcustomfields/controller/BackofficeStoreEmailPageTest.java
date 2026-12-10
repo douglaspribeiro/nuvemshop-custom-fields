@@ -123,7 +123,7 @@ class BackofficeStoreEmailPageTest {
         var session=new MockHttpSession();session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
         String html=mvc.perform(get("/backoffice/stores/987654329").session(session)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         int start=html.indexOf("<h2>Assinatura externa</h2>");String card=html.substring(start,html.indexOf("</section>",start));
-        org.assertj.core.api.Assertions.assertThat(card).contains("Configuração manual").doesNotContain("CANCELED","remoto:");
+        org.assertj.core.api.Assertions.assertThat(card).contains("Status: <strong>Manual</strong>").doesNotContain("CANCELED","remoto:");
         org.assertj.core.api.Assertions.assertThat(subscriptions.findByStoreId(store.getStoreId()).orElseThrow().getStatus())
                 .isEqualTo(br.com.nuvemcustomfields.entity.PaymentSubscriptionStatus.CANCELED);
         assertNoEmailSent();
