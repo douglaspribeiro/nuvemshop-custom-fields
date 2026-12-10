@@ -13,7 +13,7 @@
         <p class="eyebrow" th:text="#{admin.embedded.eyebrow}">Instalador</p>
         <h1 th:text="#{common.app.title}">Aplicativo: Campos Personalizados</h1>
         <p class="muted" data-nexo-status th:text="#{admin.embedded.connecting}">Conectando com o painel da loja...</p>
-        <a class="button" data-nexo-install-link th:href="@{/install}" hidden th:text="#{common.install}">Instalar ou reconectar</a>
+        <a class="button" data-nexo-install-link th:href="@{/install}" target="_top" hidden th:text="#{common.install}">Instalar ou reconectar</a>
     </section>
 </main>
 <script defer th:src="@{/assets/nuvemshop-admin-nexo.js}"

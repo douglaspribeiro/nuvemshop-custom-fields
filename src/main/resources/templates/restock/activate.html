@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Ativar aviso no navegador · Avise-me</title><link rel="stylesheet" href="/avise-me/app.css"></head>
+<body><main><h1>Receber também neste navegador?</h1><p th:text="${item.label}"></p><p>Permita as notificações para receber o aviso mesmo depois de fechar a loja.</p>
+<button type="button" th:data-key="${key}" th:data-id="${item.id}">Ativar notificação</button><p role="status">O aviso por e-mail já está cadastrado.</p>
+<script src="/avise-me/activate.js" defer></script></main></body></html>

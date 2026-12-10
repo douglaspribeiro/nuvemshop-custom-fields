@@ -2,16 +2,18 @@ package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.entity.FieldType;
+import br.com.nuvemcustomfields.entity.MerchantInterfacePreference.Choice;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.PersonalizationFieldRepository;
 import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.repository.StoreRepository;
+import br.com.nuvemcustomfields.service.MerchantInterfaceService;
 import br.com.nuvemcustomfields.service.NuvemshopApiClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -24,13 +26,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
-@SpringBootTest
+@SpringBootTest(properties = "features.allowed=992201:merchant-interface-preview")
 @AutoConfigureMockMvc
 @Transactional
 class TemporalFieldAdminCrudTest {
 
     @Autowired MockMvc mvc;
+    @Autowired MerchantInterfaceService merchantInterface;
     @Autowired StoreRepository stores;
     @Autowired PersonalizationRuleRepository rules;
     @Autowired PersonalizationFieldRepository fields;
@@ -73,16 +77,9 @@ class TemporalFieldAdminCrudTest {
         em.flush();
         em.clear();
 
-        String html = mvc.perform(get("/admin/products/5001/fields").session(session))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(html)
-                .contains("2026-12-01")
-                .contains("2026-12-31")
-                .contains("09:00")
-                .contains("18:00")
-                .contains("2026-12-01T09:00")
-                .contains("America/Sao_Paulo");
+        assertSavedConfigurationAppears(session, "admin/classic/fields");
+        assertThat(merchantInterface.choose(992201L, Choice.PREVIEW)).isTrue();
+        assertSavedConfigurationAppears(session, "admin/fields");
 
         var created = fields.findWithRuleByStoreId(992201L).stream()
                 .filter(f -> f.getFieldType() == FieldType.DATE_TIME)
@@ -145,6 +142,20 @@ class TemporalFieldAdminCrudTest {
                 .andReturn();
         assertThat(String.valueOf(esZoneResult.getModelAndView().getModel().get("error")))
                 .contains("Revisá los límites, los días permitidos y la zona horaria.");
+    }
+
+    private void assertSavedConfigurationAppears(MockHttpSession session, String template) throws Exception {
+        String html = mvc.perform(get("/admin/products/5001/fields").session(session))
+                .andExpect(status().isOk())
+                .andExpect(view().name(template))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html)
+                .contains("2026-12-01")
+                .contains("2026-12-31")
+                .contains("09:00")
+                .contains("18:00")
+                .contains("2026-12-01T09:00")
+                .contains("America/Sao_Paulo");
     }
 
     private MockHttpSession setupStore(long storeId, String countryCode) {

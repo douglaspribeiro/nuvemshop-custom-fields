@@ -15,7 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -43,7 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Renderiza cada tela do lojista nos dois idiomas. Chave ausente no bundle vira
  * ??chave_es?? no HTML: e um defeito visivel que nenhum teste de service pega.
  */
-@SpringBootTest
+@SpringBootTest(properties = "features.allowed=771100:merchant-interface-preview")
 @AutoConfigureMockMvc
 class LocalizedPagesRenderTest {
 
@@ -58,6 +58,9 @@ class LocalizedPagesRenderTest {
             "/admin/products/5001/fields",
             "/admin/buyer-uploads",
             "/admin/onboarding",
+            "/admin/templates",
+            "/admin/templates/new",
+            "/admin/suggestions",
             "/admin/help",
             "/admin/settings/style"
     };
@@ -111,7 +114,7 @@ class LocalizedPagesRenderTest {
         String body = render("/admin/products", sessionForStoreIn("BR"));
         assertThat(body).contains("src=\"https://cdn.example.com/caneca.jpg\"", "loading=\"lazy\"");
         assertThat(body.split("class=\"merchant-product-thumbnail\"", -1)).hasSize(3);
-        assertThat(body.split("<img ", -1)).hasSize(2);
+        assertThat(body.substring(body.indexOf("<main"), body.indexOf("</main>")).split("<img ", -1)).hasSize(2);
     }
 
     @ParameterizedTest
@@ -258,10 +261,32 @@ class LocalizedPagesRenderTest {
             assertNoMissingKeys(page, "BR", body);
             assertThat(body).as("%s deveria estar em portugues", page).contains("lang=\"pt\"");
             assertThat(appVersion).doesNotContain("@");
-            assertThat(body).as("%s deve usar navegacao compacta no iframe", page)
-                    .contains("class=\"merchant-topbar\"", "/styles/merchant.css?v=" + appVersion,
-                            "/styles/app.css?v=" + appVersion)
+            assertThat(body).as("%s deve usar a navegação clássica", page)
+                    .contains("class=\"merchant-topbar\"", "/styles/merchant-classic.css?v=" + appVersion,
+                            "/styles/app.css?v=" + appVersion, "class=\"merchant-nav\"")
                     .doesNotContain("merchant-sidebar");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"BR", "AR", "CL", "CO", "MX"})
+    void rendersThePreviewShellAfterOptingIn(String country) throws Exception {
+        MockHttpSession session = sessionForStoreIn(country);
+        render("/admin", session);
+        mockMvc.perform(post("/admin/interface").session(session).param("choice", "preview")
+                        .param("csrf", (String) session.getAttribute("merchantUiCsrf")))
+                .andExpect(redirectedUrl("/admin"));
+        for (String page : MERCHANT_PAGES) {
+            String body = render(page, session);
+            assertNoMissingKeys(page, country, body);
+            if (!"BR".equals(country)) {
+                assertThat(body).contains("lang=\"es\"");
+                assertNoPortugueseLeaked(page, country, body);
+            }
+            assertThat(body).as("%s deve usar a navegação nova", page)
+                    .contains("class=\"merchant-topbar\"", "/styles/merchant.css?v=" + appVersion,
+                            "/styles/app.css?v=" + appVersion, "merchant-sidebar", "value=\"classic\"")
+                    .doesNotContain("/styles/merchant-classic.css");
         }
     }
 

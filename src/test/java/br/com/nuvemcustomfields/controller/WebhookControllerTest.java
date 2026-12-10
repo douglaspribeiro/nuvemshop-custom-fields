@@ -25,7 +25,7 @@ class WebhookControllerTest {
             new ObjectMapper(),
             securityService,
             mock(WebhookLifecycleService.class),
-            lgpdWebhookService
+            lgpdWebhookService, mock(br.com.nuvemcustomfields.restock.RestockAccess.class)
     )).build();
 
     @Test

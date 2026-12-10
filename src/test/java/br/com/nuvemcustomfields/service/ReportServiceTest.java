@@ -23,6 +23,19 @@ class ReportServiceTest {
         assertThat(summary.ordersUnavailableReason()).isEqualTo("load_failed");
     }
 
+    @Test
+    void orderLookupRequiresPermissionAndAValidNumber() {
+        var api = mock(NuvemshopApiClient.class);
+        var service = new ReportService(mock(PersonalizationRuleRepository.class),
+                mock(PersonalizationFieldRepository.class), api);
+        var store = new Store();
+        store.setStoreId(1L);
+        assertThat(service.dashboard(store, "123").ordersAvailable()).isFalse();
+        store.setScope("read_orders");
+        assertThat(service.dashboard(store, "abc").ordersUnavailableReason()).isEqualTo("invalid_number");
+        verifyNoInteractions(api);
+    }
+
     @Test void malformedResponseIsUnavailableButEmptyArrayIsKnownEmpty() throws Exception {
         var rules = mock(PersonalizationRuleRepository.class);
         var fields = mock(PersonalizationFieldRepository.class);

@@ -22,7 +22,7 @@ As definicoes de produto e arquitetura estao mantidas no roadmap do portfolio:
 ## Stack
 
 - Java 25
-- Spring Boot 3.5
+- Spring Boot 4.2
 - Maven
 - Spring MVC + Thymeleaf
 - Spring Data JPA
@@ -300,6 +300,23 @@ Para testar o OAuth localmente, `APP_BASE_URL` e `NUVEMSHOP_REDIRECT_URI` precis
 Quando `DISCORD_PAYMENT_WEBHOOK_URL` estiver configurada, cada cobranca aprovada gera um aviso no Discord. O envio ocorre em segundo plano, com retentativas; atualizacoes posteriores da mesma cobranca nao geram outro aviso. Cobranças pendentes ou recusadas nao sao anunciadas.
 
 `DISCORD_SUPPORT_WEBHOOK_URL` é opcional. Sem ela, os avisos de novo chamado e de resposta da loja usam o mesmo webhook de pagamentos. Os avisos não incluem o conteúdo da mensagem do cliente.
+
+### Entrada própria de Complementos de Produto
+
+Configure `COMPLEMENTS_INSTALLATION_CLIENT_ID` e `COMPLEMENTS_INSTALLATION_CLIENT_SECRET` para
+habilitar o callback `/complements/oauth/callback` com as credenciais do app próprio. Cadastre essa
+URL no Portal de Parceiros. A instalação registra `app/uninstalled` em `/webhooks/complements`
+e abre diretamente o painel de Complementos. Essa entrada cobre o painel e o catálogo administrativo.
+O build do frontend gera `/assets/complementos-produto-sdk.js` e
+`/assets/complementos-produto-legado.js`. O cadastro dos scripts, a validação na
+loja demo e os webhooks de privacidade fazem parte do
+[pacote de homologação](docs/nuvemshop-homologacao/complementos/README.md).
+
+### Liberação gradual do novo painel
+
+Acrescente uma entrada por loja à lista existente em `features.allowed` (variável `FEATURES_ALLOWED`). Por exemplo, `123:merchant-interface-preview,456:merchant-interface-preview` convida as lojas 123 e 456. Preserve na lista as permissões já configuradas para outros recursos. A aplicação lê a configuração na inicialização.
+
+A loja começa no painel clássico e pode aceitar o convite, adiá-lo ou voltar ao clássico pelo menu. A escolha vale para a loja em outras sessões. Ao retirar a permissão e aplicar a configuração, a próxima navegação usa o painel clássico. Se a permissão for concedida novamente, a loja retoma a última escolha registrada. Produtos, campos, chamados e sugestões usam os mesmos dados nas duas interfaces. A permissão do novo painel é independente da liberação de Complementos de Produto.
 
 ## Rodando Localmente
 

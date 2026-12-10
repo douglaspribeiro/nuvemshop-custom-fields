@@ -140,7 +140,7 @@
                 if (!response.token) {
                     throw new Error("Missing Nexo session token");
                 }
-                return fetch("/admin/nexo/session", {
+                return fetch(script?.dataset.app === "restock" ? "/avise-me/sessao" : "/admin/nexo/session", {
                     method: "POST",
                     credentials: "same-origin",
                     headers: {

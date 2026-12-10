@@ -35,6 +35,15 @@ public class Store {
     @Column(name = "store_id", nullable = false, unique = true)
     private Long storeId;
 
+    @Column(name = "layout_version", nullable = false, updatable = false)
+    @org.hibernate.annotations.ColumnDefault("1")
+    private int layoutVersion = 1;
+
+    @Column(name = "layout_invite_declined", updatable = false)
+    private Boolean layoutInviteDeclined;
+
+    public int getLayoutVersion() { return layoutVersion; }
+
     @Column(name = "store_name")
     private String storeName;
 

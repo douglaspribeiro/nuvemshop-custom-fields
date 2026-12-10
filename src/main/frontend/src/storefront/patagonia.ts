@@ -144,6 +144,12 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		container.append(style);
 		const color = normalizedColor(config.style?.productTextColor);
 		if (color) container.style.color = color;
+		if (config.fields.length > 1) {
+            const heading = document.createElement("h3");
+            heading.style.cssText = "margin:0;color:inherit;font-family:inherit;font-size:1.125em;line-height:1.35;font-weight:600";
+            heading.textContent = messages(config.locale).personalizeProduct;
+            container.append(heading);
+        }
 		config.fields.forEach((field, index) => {
             const key = keyOf(field);
             if (field.fieldType === "FILE_UPLOAD") {

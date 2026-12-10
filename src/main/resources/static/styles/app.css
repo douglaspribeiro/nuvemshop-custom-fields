@@ -475,6 +475,12 @@ input[type="color"] {
     white-space: pre-wrap;
 }
 
+.support-attachment-list {
+    margin: 10px 0 0;
+    padding-inline-start: 20px;
+    overflow-wrap: anywhere;
+}
+
 .message-meta {
     display: flex;
     justify-content: space-between;
@@ -539,6 +545,10 @@ input[type="color"] {
 .report-table td small { display: block; margin-top: 4px; color: #536471; }
 .report-store-list { max-height: 480px; }
 .report-store-list thead { position: sticky; top: 0; }
+.report-uploads-detail { margin-top: 16px; }
+.report-uploads-detail h3 { margin: 16px 0 12px; }
+.report-uploads-detail h3:first-child { margin-top: 0; }
+.report-upload-meter { width: 100%; min-width: 90px; }
 .report-note { padding: 14px 16px; border-left: 3px solid #b8d7cb; background: #f6faf8; }
 @media (max-width: 1000px) {
     .report-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
