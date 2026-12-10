@@ -50,9 +50,34 @@ main.shell {
     border: 1px solid var(--workspace-line);
     border-radius: 15px;
 }
-.shell .billing-example, .shell .billing-plan-pro, .shell .payment-summary {
+.shell .billing-example, .shell .payment-summary {
     border-color: var(--workspace-accent);
     background: linear-gradient(145deg, white, var(--workspace-tint));
+}
+.shell.merchant-billing-page .billing-plan-pro {
+    border-color: var(--workspace-accent);
+    background: linear-gradient(145deg, white, var(--workspace-tint));
+    color: var(--merchant-ink);
+}
+.shell .billing-plan-pro :is(.billing-plan-kicker, .billing-plan-description, .price > span:last-child) {
+    color: var(--merchant-muted);
+}
+.shell.merchant-billing-page .billing-plan-pro :is(h2, .price, .feature-list) {
+    color: var(--merchant-ink);
+}
+.shell.merchant-billing-page .billing-plan-pro .feature-list li:nth-child(-n+2) {
+    color: inherit;
+}
+.shell .billing-plan-pro .feature-list li::before {
+    color: var(--workspace-accent);
+}
+.shell .billing-plan-pro .billing-plan-price {
+    border-color: var(--workspace-line);
+}
+.shell .billing-plan-pro :is(.billing-recommended, .badge) {
+    background: white;
+    border-color: var(--workspace-line);
+    color: var(--merchant-ink);
 }
 .shell :is(.billing-example-icon, .billing-assurance-icon, .billing-current-icon) {
     background: var(--workspace-tint);
