@@ -137,10 +137,10 @@
         </section>
         <section class="panel">
             <h2>Assinatura externa</h2>
-            <div class="empty" th:if="${paymentSubscription == null}">Sem assinatura criada.</div>
+            <p th:if="${store.manualPlanOverride}">Status: <strong>Manual</strong></p>
+            <div class="empty" th:if="${!store.manualPlanOverride and paymentSubscription == null}">Sem assinatura criada.</div>
             <div th:if="${paymentSubscription != null}">
                 <p>Gateway: <strong th:text="${paymentSubscription.provider}">MERCADO_PAGO</strong></p>
-                <p th:if="${store.manualPlanOverride}">Status do plano: <strong>Configuração manual</strong></p>
                 <p th:unless="${store.manualPlanOverride}">Status: <strong th:text="${paymentSubscription.status}">ACTIVE</strong>
                     / remoto: <span th:text="${paymentSubscription.providerStatus ?: '-'}">authorized</span></p>
                 <p class="muted" th:if="${paymentSubscription.status.name() == 'CANCELED' and paymentSubscription.providerSubscriptionId == null and paymentSubscription.lastPaymentId == null and paymentSubscription.paidStartedAt == null}">Tentativa encerrada sem registro de assinatura ou cobrança no gateway.</p>

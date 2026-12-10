@@ -116,6 +116,22 @@ class BackofficeUninstalledStoresPageTest {
 
     @Test
     @Transactional
+    void bothStoreListsShowManualForAPlanOverrideWithoutASubscription() throws Exception {
+        Store store = stores.findByStoreId(ACTIVE_ID).orElseThrow();
+        store.setPlan(br.com.nuvemcustomfields.entity.PlanType.PREMIUM_PLUS);
+        store.setManualPlanOverride(true);
+        stores.saveAndFlush(store);
+
+        for (String path : List.of("/backoffice", "/backoffice/stores")) {
+            mockMvc.perform(get(path).session(session).param("q", "Teste Menu Ativa"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("<span>Manual</span>")))
+                    .andExpect(content().string(not(containsString("class=\"status-muted\">Sem assinatura"))));
+        }
+    }
+
+    @Test
+    @Transactional
     void overviewCombinesPlanPaymentCountryAndSearchFilters() throws Exception {
         Store store = stores.findByStoreId(ACTIVE_ID).orElseThrow();
         store.setPlan(br.com.nuvemcustomfields.entity.PlanType.PREMIUM_PLUS);

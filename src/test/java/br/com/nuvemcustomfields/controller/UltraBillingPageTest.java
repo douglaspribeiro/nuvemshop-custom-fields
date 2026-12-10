@@ -78,6 +78,21 @@ class UltraBillingPageTest {
                 .doesNotContain("billing-plan-pro", "billing-plan-ultra", "value=\"PREMIUM_PLUS\"", "value=\"PREMIUM_ULTRA\"");
     }
 
+    @Test void manualPlanOverrideTakesPrecedenceOverTheGatewayStatus() throws Exception {
+        Store store = stores.findByStoreId(subscription.getStoreId()).orElseThrow();
+        store.setManualPlanOverride(true);
+        stores.saveAndFlush(store);
+
+        String withSubscription = mvc.perform(get("/admin/billing").session(session)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(withSubscription).contains("<strong>Manual</strong>").doesNotContain("<strong>Ativa</strong>");
+
+        when(payments.find(store.getStoreId())).thenReturn(Optional.empty());
+        String withoutSubscription = mvc.perform(get("/admin/billing").session(session)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(withoutSubscription).contains("<strong>Manual</strong>");
+    }
+
     @Test void activeLegacyDodoSubscriptionStillShowsPlansFromTheCurrentRoute() throws Exception {
         subscription.setProvider(PaymentProviderType.DODO_TEST);
         when(payments.planAvailable(any(), eq(PlanType.PREMIUM))).thenReturn(true);
