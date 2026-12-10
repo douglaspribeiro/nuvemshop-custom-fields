@@ -30,7 +30,7 @@
         <skip.frontend>false</skip.frontend>
         <!-- Herda skip.frontend; sobrescreva para pular so os testes JS. -->
         <skip.frontend.tests>${skip.frontend}</skip.frontend.tests>
-        <!-- Origem publica embutida nos bundles NubeSDK; sobrescreva com -Dapp.base.url em staging. -->
+        <!-- Origem publica embutida nos bundles do frontend; sobrescreva com -Dapp.base.url em staging. -->
         <app.base.url>https://campos-personalizados.wzhub.pro</app.base.url>
     </properties>
 

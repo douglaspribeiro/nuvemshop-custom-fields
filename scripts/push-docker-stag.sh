@@ -46,6 +46,10 @@ printf 'Commit: %s\nImagem: %s\n' "$commit" "$reference"
 
 if [[ -n "$bundle_dir" ]]; then
     mkdir -p -- "$bundle_dir/$tag"
-    cp src/main/frontend/dist/{nuvemshop-storefront-sdk,nuvemshop-checkout-sdk,partner-legado-js,partner-legadov2}.js "$bundle_dir/$tag/"
+    dist=src/main/frontend/dist
+    cp "$dist"/{nuvemshop-storefront-sdk,nuvemshop-checkout-sdk,partner-legado-js,partner-legadov2}.js \
+        "$dist"/complementos-produto-{sdk,legado}.js \
+        "$dist"/avise-me-{sdk,legado,nc-sdk,nc-legado}.js \
+        "$bundle_dir/$tag/"
     printf 'Bundles do Partner: %s\n' "$bundle_dir/$tag"
 fi
