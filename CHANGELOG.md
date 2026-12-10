@@ -3,6 +3,16 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [2.0.0] - 2026-12-09
+
+### Manutenção
+
+- deps: migra para Spring Boot 4.2.0 (`8340aa9`)
+
+### Outros
+
+- BREAKING CHANGE: spring-boot 4.2 (`a45e4ab`)
+
 ## [1.81.0] - 2026-12-09
 
 ### Features
