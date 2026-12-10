@@ -3,6 +3,12 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [2.0.1] - 2026-12-10
+
+### Correções
+
+- css de planos (`4633b5d`)
+
 ## [2.0.0] - 2026-12-09
 
 ### Manutenção
