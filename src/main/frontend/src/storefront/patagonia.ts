@@ -7,6 +7,7 @@ import { fetchConfig, type PersonalizationConfig } from "../shared/config";
 import { messages } from "../shared/i18n";
 import { langOf } from "../shared/i18n";
 import { normalizedColor } from "../shared/properties";
+import { configureTemporalInput, isTemporal, temporalRestrictionsHint } from "./temporal-fields";
 import { type ValueMap, keyOf, toCartProperties, validate } from "./values";
 
 type Listener = (state: NubeSDKState) => void;
@@ -205,6 +206,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 				input.placeholder = field.placeholder ?? "";
 				if (field.maxLength != null && field.maxLength >= 0) input.maxLength = field.maxLength;
 			}
+            if (input instanceof HTMLInputElement) configureTemporalInput(input, field);
 			input.value = typeof previous[key] === "string" ? previous[key] : "";
             if (field.fieldType === "CHECKBOX" && input instanceof HTMLInputElement) {
                 input.type = "checkbox";
@@ -225,6 +227,15 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
                 label.append(imageChoices(field,input,config?.locale));
             }
 			if (field.fieldType === "CHECKBOX") label.prepend(input); else label.append(input);
+            if (isTemporal(field.fieldType)) {
+                const hintText = temporalRestrictionsHint(field, config?.locale);
+                if (hintText) {
+                    const hint = document.createElement("small");
+                    hint.className = "ncf-temporal-help";
+                    hint.textContent = hintText;
+                    label.append(hint);
+                }
+            }
 			container!.append(label);
 		});
 		const feedback = document.createElement("p");

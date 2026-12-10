@@ -140,6 +140,7 @@
                         <label class="field-checkbox-limits" hidden><span th:attr="data-checkbox-text=#{checkbox.max.selections},data-quantity-text=#{quantity.max.total}" th:text="#{checkbox.max.selections}"></span><input name="maxSelections" type="number" min="1" th:value="${draft.maxSelections}" th:placeholder="#{checkbox.selections.unlimited}"></label>
                         <small class="field-help field-checkbox-limits" hidden th:attr="data-checkbox-text=#{checkbox.selections.help},data-quantity-text=#{quantity.help}" th:text="#{checkbox.selections.help}"></small>
                         <input type="hidden" name="validationPattern" th:value="${draft.validationPattern}">
+                        <th:block th:replace="~{fragments/field-editor :: temporal(${draft})}"></th:block>
                         <th:block th:replace="~{fragments/field-editor :: validation}"></th:block>
                         <label class="field-quantity-layout" hidden><span th:text="#{quantity.columns}"></span><select name="quantityColumns"><option value="1" th:selected="${draft.quantityColumns == 1}" th:text="#{quantity.columns.1}"></option><option value="2" th:selected="${draft.quantityColumns == 2}" th:text="#{quantity.columns.2}"></option><option value="3" th:selected="${draft.quantityColumns == 3}" th:text="#{quantity.columns.3}"></option></select><small class="field-help" th:text="#{quantity.columns.help}"></small></label>
 <small class="field-help field-quantity-help" hidden th:text="#{quantity.plan.help}"></small>
@@ -247,6 +248,7 @@
                 <label class="field-checkbox-limits" hidden><span th:attr="data-checkbox-text=#{checkbox.max.selections},data-quantity-text=#{quantity.max.total}" th:text="#{checkbox.max.selections}"></span><input name="maxSelections" type="number" min="1" th:value="${fieldForm.maxSelections}" th:placeholder="#{checkbox.selections.unlimited}"></label>
                 <small class="field-help field-checkbox-limits" hidden th:attr="data-checkbox-text=#{checkbox.selections.help},data-quantity-text=#{quantity.help}" th:text="#{checkbox.selections.help}"></small>
                 <input type="hidden" th:field="*{validationPattern}">
+                <th:block th:replace="~{fragments/field-editor :: temporal(${fieldForm})}"></th:block>
                 <th:block th:replace="~{fragments/field-editor :: validation}"></th:block>
                 <label class="field-quantity-layout" hidden><span th:text="#{quantity.columns}"></span><select name="quantityColumns"><option value="1" th:selected="${fieldForm.quantityColumns == 1}" th:text="#{quantity.columns.1}"></option><option value="2" th:selected="${fieldForm.quantityColumns == 2}" th:text="#{quantity.columns.2}"></option><option value="3" th:selected="${fieldForm.quantityColumns == 3}" th:text="#{quantity.columns.3}"></option></select><small class="field-help" th:text="#{quantity.columns.help}"></small></label>
 <small class="field-help field-quantity-help" hidden th:text="#{quantity.plan.help}"></small>

@@ -50,6 +50,21 @@ it.each(["TEXT", "NUMBER", "TEXTAREA"])("keeps %s typing mounted in quick-buy an
  submit.onClick!();
  expect(additions()).toEqual([{product_id:456,variant_id:789,quantity:12,properties:{Moagem:"123"}}]);
 });
+it("retains a localized date draft across reopening and sends both date properties", async () => {
+    fetchPolicy.mockResolvedValue({ ok: true, json: async () => ({ ...configured, fields: [{
+        ...configured.fields[0], fieldType: "DATE", id: 42, options: [],
+    }] }) });
+    await open();
+    control("ncf-quickbuy-456-Moagem").onChange!({ value: "31/02/2028" });
+    button().onClick!();
+    expect(additions()).toHaveLength(0);
+    control("ncf-quickbuy-456-Moagem").onChange!({ value: "29/02/2028" });
+    listeners.get("quickbuy:close")!(state);
+    await open();
+    expect(control("ncf-quickbuy-456-Moagem").value).toBe("29/02/2028");
+    button().onClick!();
+    expect(additions()[0].properties).toEqual({ Moagem: "29/02/2028", _ncf_temporal_42: "2028-02-29" });
+});
 it("validates the native add and reissues the selected properties and quantity delta once",async()=>{
  await open();quick.intercept(add());expect(answer().proceed).toBe(false);expect(additions()).toHaveLength(0);
  control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});quick.intercept(add(456,2,7,null));

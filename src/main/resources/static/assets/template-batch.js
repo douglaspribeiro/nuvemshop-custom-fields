@@ -36,7 +36,11 @@
   for(const field of list) {
    const li=node('li'),details=node('details'),summary=node('summary',field.label);details.append(summary);
    const lines=[t('type.'+field.fieldType),t(field.required?'required':'optional')];
-   if(field.maxLength)lines.push(t('maxLength',field.maxLength));
+   if(['DATE','TIME','DATE_TIME'].includes(field.fieldType)) {
+    for(const [property,label] of [['temporalMin','min'],['temporalMax','max'],['temporalDays','days'],['temporalZone','zone']]) {
+     if(field[property])lines.push(t('temporal.'+label)+' · '+field[property]);
+    }
+   } else if(field.maxLength)lines.push(t('maxLength',field.maxLength));
    if(field.placeholder)lines.push(t('example',field.placeholder));
    if(field.validationPattern)lines.push(t('validation',field.validationPattern));
    if(field.optionsText)lines.push(t('options',field.fieldType==='COLOR_SELECT'?JSON.parse(field.optionsText).map(o=>o.label+' ('+o.color+')').join(', '):field.optionsText));

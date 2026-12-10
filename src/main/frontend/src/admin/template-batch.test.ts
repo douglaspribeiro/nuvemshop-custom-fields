@@ -52,3 +52,32 @@ it("resumes saved progress and requires explicit approval for locally modified p
     expect(JSON.parse(fetch.mock.calls.find(([url])=>url.endsWith("/execute"))![1]!.body).allowModified).toBe(true);
     await vi.waitFor(()=>expect((doc.getElementById("batch-execute") as HTMLButtonElement).disabled).toBe(false));
 });
+
+it("previews and executes a batch containing temporal fields",async()=>{
+    dom=new JSDOM(html,{url:"https://app.test/admin/templates/batch?key=own:2",runScripts:"outside-only"});
+    const doc=dom.window.document,root=doc.getElementById("template-batch")!;
+    root.dataset.key="own:2";
+    const temporalField={label:"Data de entrega",fieldType:"DATE_TIME",required:true,temporalMin:"2026-12-01T09:00",temporalMax:"2026-12-31T18:00",temporalDays:"1,2,3,4,5",temporalZone:"America/Sao_Paulo"};
+    let batch={id:"b-temporal",key:"own:2",mode:"APPEND",revision:1,items:[
+        {productId:10,name:"Bolo",before:[],after:[temporalField],managed:[temporalField],modified:false,state:"READY",error:null,attempts:0}
+    ]};
+    const fetch=vi.fn(async(url:string,options?:{body:string})=>{
+        if(url.endsWith("/history"))return {ok:true,json:async()=>[]};
+        if(url.endsWith("/products"))return {ok:true,json:async()=>[{id:10,name:"Bolo",brand:"A",categories:{},configured:false}]};
+        if(url.endsWith("/execute")){
+            const body=JSON.parse(options!.body);
+            batch={...batch,items:batch.items.map(i=>i.productId===body.productId?{...i,state:"SUCCEEDED"}:i)};
+            return {ok:true,json:async()=>batch};
+        }
+        return {ok:true,json:async()=>batch};
+    });
+    Object.assign(dom.window,{fetch,ncfTemplateBatchUi:{"template.confirm":"Confirme",selection:"Selecionados: {0}"}});
+    dom.window.eval(source);
+    await vi.waitFor(()=>expect(doc.querySelectorAll("#batch-products input")).toHaveLength(1));
+    click(doc,"select-all");click(doc,"review");
+    await vi.waitFor(()=>expect(doc.getElementById("batch-review-items")!.textContent).toContain("Data de entrega"));
+    (doc.getElementById("batch-confirm") as HTMLInputElement).checked=true;
+    click(doc,"execute");
+    await vi.waitFor(()=>expect(fetch.mock.calls.filter(([url])=>url.endsWith("/execute"))).toHaveLength(1));
+    await vi.waitFor(()=>expect((doc.getElementById("batch-execute") as HTMLButtonElement).disabled).toBe(false));
+});

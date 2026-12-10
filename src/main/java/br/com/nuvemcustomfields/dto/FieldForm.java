@@ -15,6 +15,26 @@ public class FieldForm {
     @NotBlank
     private String label;
 
+    private String temporalMin;
+    private String temporalMax;
+    private String temporalDays;
+    private String temporalZone;
+
+    public String getTemporalMin() { return temporalMin; }
+    public void setTemporalMin(String value) { temporalMin = value; }
+    public String getTemporalMax() { return temporalMax; }
+    public void setTemporalMax(String value) { temporalMax = value; }
+    public String getTemporalDays() { return temporalDays; }
+    public void setTemporalDays(String value) { temporalDays = value; }
+    public String getTemporalZone() { return temporalZone; }
+    public void setTemporalZone(String value) { temporalZone = value; }
+
+    @AssertTrue(message = "temporal.configuration.invalid")
+    public boolean isTemporalConfigurationValid() {
+        return br.com.nuvemcustomfields.service.TemporalFieldConfiguration.isValid(
+                fieldType, temporalMin, temporalMax, temporalDays, temporalZone);
+    }
+
     @NotNull
     private FieldType fieldType = FieldType.TEXT;
 
@@ -140,7 +160,7 @@ public class FieldForm {
 
     @AssertTrue(message = "Regex invalida")
     public boolean isValidationPatternValid() {
-        if (fieldType == FieldType.COLOR_SELECT || fieldType == FieldType.CHECKBOX || fieldType == FieldType.QUANTITY_SELECT || fieldType == FieldType.FILE_UPLOAD || validationPattern == null || validationPattern.isBlank()) {
+        if ((fieldType != null && fieldType.isTemporal()) || fieldType == FieldType.COLOR_SELECT || fieldType == FieldType.CHECKBOX || fieldType == FieldType.QUANTITY_SELECT || fieldType == FieldType.FILE_UPLOAD || validationPattern == null || validationPattern.isBlank()) {
             return true;
         }
         try {

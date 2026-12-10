@@ -7,7 +7,13 @@ afterEach(() => dom?.window.close());
 function boot(pattern = '', prepare?: (document: Document) => void) {
     dom = new JSDOM(`<form class="field-editor-form">
         <input name="label" value="Nome para gravar"><input type="checkbox" name="required" checked>
-        <select name="fieldType"><option>TEXT</option><option>NUMBER</option><option>SELECT</option><option>IMAGE_SELECT</option><option>COLOR_SELECT</option><option>TEXTAREA</option><option>CHECKBOX</option><option>QUANTITY_SELECT</option><option>FILE_UPLOAD</option></select>
+        <select name="fieldType"><option>TEXT</option><option>NUMBER</option><option>SELECT</option><option>IMAGE_SELECT</option><option>COLOR_SELECT</option><option>TEXTAREA</option><option>CHECKBOX</option><option>QUANTITY_SELECT</option><option>FILE_UPLOAD</option><option>DATE</option><option>TIME</option><option>DATE_TIME</option></select>
+        <section class="field-temporal" hidden>
+            <label><input name="temporalMin"></label>
+            <label><input name="temporalMax"></label>
+            <label data-temporal-date><input name="temporalDays"></label>
+            <label data-temporal-zone><input name="temporalZone"></label>
+        </section>
         <label class="field-quantity-layout" hidden><select name="quantityColumns"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><input name="maxFiles" type="number" value="3"><label><input name="maxLength" value="20"></label><label><input name="placeholder" value="Ana"></label>
         <label><textarea name="optionsText">Azul\nVerde</textarea></label><input name="imageOptionsJson" value="[]">
         <label class="field-checkbox-limits" hidden><input name="minSelections" type="number" min="0" data-invalid="Limites inválidos" data-quantity-invalid="Limites de unidades inválidos" data-unit-counter="{0} de {1} unidades" data-unit-count="{0} unidades" data-counter="{0} de {1} selecionadas" data-count="{0} selecionadas"></label>
@@ -237,6 +243,37 @@ it('previews the saved quantity layout and hides the column control for other ty
     expect(dom.window.document.querySelector<HTMLElement>('.field-preview-quantity-list')?.style.getPropertyValue('--quantity-columns')).toBe('3');
     expect(input('quantityColumns').disabled).toBe(false);
     select('[name=fieldType]','TEXT');expect(input('quantityColumns').disabled).toBe(true);
+});
+
+it('toggles temporal controls per mode, disables hidden maxLength and previews native temporal inputs',()=>{
+    boot();
+    expect(input('maxLength').disabled).toBe(false);
+    expect(input('temporalMin').disabled).toBe(true);
+
+    select('[name=fieldType]','DATE');
+    expect(input('maxLength').closest('label')!.hidden).toBe(true);
+    expect(input('maxLength').disabled).toBe(true);
+    expect(input('temporalMin').type).toBe('date');
+    expect(input('temporalMin').disabled).toBe(false);
+    expect(input('temporalDays').disabled).toBe(false);
+    expect(input('temporalZone').disabled).toBe(true);
+    expect(dom.window.document.querySelector<HTMLInputElement>('.field-preview-control input')?.type).toBe('date');
+
+    select('[name=fieldType]','TIME');
+    expect(input('temporalMin').type).toBe('time');
+    expect(input('temporalDays').disabled).toBe(true);
+    expect(input('temporalZone').disabled).toBe(true);
+    expect(dom.window.document.querySelector<HTMLInputElement>('.field-preview-control input')?.type).toBe('time');
+
+    select('[name=fieldType]','DATE_TIME');
+    expect(input('temporalMin').type).toBe('datetime-local');
+    expect(input('temporalDays').disabled).toBe(false);
+    expect(input('temporalZone').disabled).toBe(false);
+    expect(dom.window.document.querySelector<HTMLInputElement>('.field-preview-control input')?.type).toBe('datetime-local');
+
+    select('[name=fieldType]','TEXT');
+    expect(input('maxLength').disabled).toBe(false);
+    expect(input('temporalMin').disabled).toBe(true);
 });
 
 it('validates numeric preview answers with either decimal separator', () => {

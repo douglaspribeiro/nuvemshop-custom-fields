@@ -25,6 +25,8 @@
         form.dataset.fieldEditorInitialized="true";
         const get = name => form.querySelector(`[name="${name}"]`);
         const type = get('fieldType');
+        const temporalTypes = new Map([['DATE', 'date'], ['TIME', 'time'], ['DATE_TIME', 'datetime-local']]);
+        const temporal = form.querySelector('.field-temporal');
         let previousRequired = get('required').checked;
         let wasSelect = false;
         const position = form.querySelector('.field-position');
@@ -94,6 +96,22 @@
         function visibility() {
             if(type.value === 'FILE_UPLOAD' && !get('optionsText').value.trim()) get('optionsText').value='JPEG\nPNG\nPDF';
             const text = ['TEXT', 'TEXTAREA', 'NUMBER'].includes(type.value);
+            if (temporal) {
+                const inputType = temporalTypes.get(type.value);
+                temporal.hidden = !inputType;
+                for (const input of temporal.querySelectorAll('input')) {
+                    const label = input.closest('label');
+                    const available = Boolean(inputType)
+                        && (!label.hasAttribute('data-temporal-date') || type.value !== 'TIME')
+                        && (!label.hasAttribute('data-temporal-zone') || type.value === 'DATE_TIME');
+                    label.hidden = inputType && !available;
+                    input.disabled = !available;
+                }
+                if (inputType) {
+                    get('temporalMin').type = inputType;
+                    get('temporalMax').type = inputType;
+                }
+            }
             const required = get('required');
             if (type.value === 'SELECT') {
                 if (!wasSelect) previousRequired = required.checked;
@@ -105,7 +123,9 @@
             wasSelect = type.value === 'SELECT';
             const requiredHelp = form.querySelector('.field-select-required');
             if (requiredHelp) requiredHelp.hidden = !wasSelect;
-            get('maxLength').closest('label').hidden = !text;
+            const maxLength = get('maxLength');
+            maxLength.closest('label').hidden = !text;
+            maxLength.disabled = !text;
             const placeholderLabel = get('placeholder').closest('label');
             placeholderLabel.hidden = !text && type.value !== 'SELECT';
             placeholderLabel.querySelectorAll('[data-select-text]').forEach(element => {
@@ -271,7 +291,10 @@
                 wrapper.className = 'field-preview-checkbox';
                 wrapper.prepend(input); target.append(wrapper); return;
             }
-            if (type.value === 'SELECT') {
+            if (temporalTypes.has(type.value)) {
+                input = document.createElement('input');
+                input.type = temporalTypes.get(type.value);
+            } else if (type.value === 'SELECT') {
                 input = document.createElement('select');
                 const prompt = document.createElement('option');
                 prompt.value = ''; prompt.textContent = get('placeholder').value.trim() || preview.dataset.selectPrompt; input.append(prompt);

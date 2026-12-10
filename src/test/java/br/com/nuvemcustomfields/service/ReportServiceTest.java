@@ -61,6 +61,25 @@ class ReportServiceTest {
                 .containsExactly("Resposta: 0");
     }
 
+    @Test void temporalOrderDisplaysTheBuyerValueAndKeepsTheCanonicalPropertyOnTheItem() throws Exception {
+        var rule = new PersonalizationRule();
+        rule.setProductId(100L);
+        var field = new PersonalizationField();
+        field.setRule(rule);
+        field.setLabel("Retirada");
+        field.setFieldType(FieldType.DATE_TIME);
+        var product = new ObjectMapper().readTree("""
+            {"product_id":100,"properties":{
+                "Retirada":"29/02/2028 09:00 (America/Sao_Paulo)",
+                "_ncf_temporal_42":"2028-02-29T12:00:00.000Z"
+            }}
+            """);
+        assertThat(new OrderPersonalization(List.of(field)).productProperties(product))
+                .containsExactly("Retirada: 29/02/2028 09:00 (America/Sao_Paulo)");
+        assertThat(product.path("properties").path("_ncf_temporal_42").asText())
+                .isEqualTo("2028-02-29T12:00:00.000Z");
+    }
+
     @Test
     void displaysCustomerTextOnlyForConfiguredProductFields() throws Exception {
         var rules = mock(PersonalizationRuleRepository.class);
@@ -90,4 +109,59 @@ class ReportServiceTest {
         assertThat(result.get(1).items().getFirst().uploadIds()).isEmpty();
         assertThat(result.get(1).items().getFirst().properties()).containsExactly("Nome ou Frase para gravar: Feliz aniversário");
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"pt-BR", "es"})
+    void temporalOrdersReachDashboardAndCsvInStoreLanguage(String language) throws Exception {
+        var rules = mock(PersonalizationRuleRepository.class);
+        var fields = mock(PersonalizationFieldRepository.class);
+        var api = mock(NuvemshopApiClient.class);
+        var store = new Store(); store.setStoreId(1L); store.setScope("read_orders");
+        var rule = new PersonalizationRule(); rule.setProductId(100L);
+        String[] labels = language.equals("es") ? new String[]{"Fecha", "Hora", "Fecha y hora"}
+                : new String[]{"Data", "Hora", "Data e hora"};
+        var configured = new java.util.ArrayList<PersonalizationField>();
+        var types = new FieldType[]{FieldType.DATE, FieldType.TIME, FieldType.DATE_TIME};
+        for (int i = 0; i < types.length; i++) {
+            var field = new PersonalizationField(); field.setRule(rule); field.setLabel(labels[i]); field.setFieldType(types[i]);
+            configured.add(field);
+        }
+        when(fields.findWithRuleByStoreId(1L)).thenReturn(configured);
+        var mapper = new ObjectMapper();
+        var order = mapper.readTree("""
+            [{"id":5,"number":123,"products":[{"product_id":100,"name":"Produto","quantity":1,
+              "properties":{"%s":"29/02/2028","_ncf_temporal_1":"2028-02-29",
+              "%s":"09:30","_ncf_temporal_2":"09:30",
+              "%s":"29/02/2028 09:30 (America/Sao_Paulo)","_ncf_temporal_3":"2028-02-29T12:30:00.000Z"}}]}]
+            """.formatted(labels[0], labels[1], labels[2]));
+        when(api.listRecentOrders(store)).thenReturn(order);
+        var reports = new ReportService(rules, fields, api);
+        var item = reports.dashboard(store).personalizedOrders().getFirst().items().getFirst();
+        assertThat(item.properties()).containsExactly(labels[0] + ": 29/02/2028", labels[1] + ": 09:30",
+                labels[2] + ": 29/02/2028 09:30 (America/Sao_Paulo)");
+        var raw = order.get(0).path("products").get(0).path("properties");
+        assertThat(raw.path("_ncf_temporal_1").asText()).isEqualTo("2028-02-29");
+        assertThat(raw.path("_ncf_temporal_2").asText()).isEqualTo("09:30");
+        assertThat(raw.path("_ncf_temporal_3").asText()).isEqualTo("2028-02-29T12:30:00.000Z");
+
+        var source = new org.springframework.context.support.ResourceBundleMessageSource();
+        source.setBasename("messages"); source.setDefaultEncoding("UTF-8");
+        var locale = java.util.Locale.forLanguageTag(language);
+        assertThat(source.getMessage("field.type.DATE", null, locale)).isEqualTo(labels[0]);
+        assertThat(source.getMessage("field.type.TIME", null, locale)).isEqualTo(labels[1]);
+        assertThat(source.getMessage("field.type.DATE_TIME", null, locale)).isEqualTo(labels[2]);
+        var stores = mock(AdminStoreService.class);
+        var session = new org.springframework.mock.web.MockHttpSession();
+        when(stores.requireCurrentStore(session)).thenReturn(store);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        try {
+            org.springframework.context.i18n.LocaleContextHolder.setLocale(locale);
+            new br.com.nuvemcustomfields.controller.PersonalizedOrdersExportController(stores, reports,
+                    new br.com.nuvemcustomfields.i18n.Messages(source)).export(session, response);
+        } finally { org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext(); }
+        String csv = response.getContentAsString();
+        assertThat(csv).contains(language.equals("es") ? "Respuesta" : "Resposta", labels[0], labels[1], labels[2],
+                "29/02/2028", "09:30", "29/02/2028 09:30 (America/Sao_Paulo)")
+                .doesNotContain("_ncf_temporal_");
+    }
+
 }

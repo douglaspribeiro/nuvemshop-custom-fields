@@ -49,6 +49,24 @@ describe("Patagonia transition", () => {
 	});
 	afterEach(() => { dispose?.(); dispose = undefined; vi.useRealTimers(); });
 
+    it("validates the native date control and sends civil and display values to the cart", async () => {
+        dispose = startPatagonia(runtime, vi.fn().mockResolvedValue({ ...configuration, fields: [{
+            ...configuration.fields[0], id: 41, fieldType: "DATE", temporalMin: "2028-02-29", temporalDays: "2",
+        }] }));
+        await ready();
+        expect(field().type).toBe("date");
+        expect(field().min).toBe("2028-02-29");
+        field().value = "2028-03-01";
+        click();
+        expect(runtime.send).not.toHaveBeenCalled();
+        field().value = "2028-02-29";
+        field().dispatchEvent(new Event("input"));
+        click();
+        expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({ cart: { items: [{
+            properties: { Nombre: "29/02/2028", _ncf_temporal_41: "2028-02-29" },
+        }] } });
+    });
+
 	it("shows a custom select prompt and requires a choice even for previously optional lists", async () => {
         dispose = startPatagonia(runtime, vi.fn().mockResolvedValue({ ...configuration, fields: [{
             ...configuration.fields[0], fieldType: "SELECT", required: false,
