@@ -16,10 +16,12 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-async function mountLegacyTemporal(field: Record<string, unknown>, locale: string) {
+async function mountLegacyTemporal(field: Record<string, unknown>, locale: string,
+    variant?: { cartProperties: Record<string, string> }) {
     dom = new JSDOM(`<!doctype html><html><body>
         <form action="/comprar/" method="post" class="js-product-form">
             <input type="hidden" name="add_to_cart" value="5001">
+            ${variant ? '<input type="hidden" name="variant_id" value="101">' : ""}
             <button type="submit" class="js-prod-submit-form">Comprar</button>
         </form>
         <script src="https://app.test/assets/nuvemshop-personalizer.js?store=123"></script>
@@ -29,14 +31,21 @@ async function mountLegacyTemporal(field: Record<string, unknown>, locale: strin
         if (url.includes("/personalization")) {
             return {
                 ok: true,
-                json: async () => ({ enabled: true, locale, fields: [field] }),
+                json: async () => ({
+                    enabled: true, locale, fields: [field],
+                    ...(variant ? { variantRestricted: true, variantIds: [101] } : {}),
+                }),
             };
         }
         return { ok: true, json: async () => ({}) };
     });
     Object.assign(dom.window, {
         fetch,
-        LS: { store: { id: 123 }, product: { id: 5001 } },
+        LS: {
+            store: { id: 123 },
+            product: { id: 5001 },
+            cart: variant ? { items: [{ product_id: 5001, variant_id: 101, properties: variant.cartProperties }] } : undefined,
+        },
     });
     dom.window.eval(personalizerSource);
 
@@ -139,4 +148,25 @@ it("renders temporal restrictions before submission in PT-BR and ES across legac
     }));
     expect(sdkTree).toContain("Días permitidos: Lun, Mié, Vie");
     expect(sdkTree).toContain("Zona horaria: America/Sao_Paulo");
+});
+
+it("compares both temporal properties when adding a restricted variant already in the cart", async () => {
+    const cartProperties = { Data: "29/02/2028", _ncf_temporal_41: "2028-02-29" };
+    const { doc, input } = await mountLegacyTemporal({
+        id: 41, label: "Data", fieldType: "DATE", required: true,
+    }, "pt-BR", { cartProperties });
+    const form = doc.querySelector("form")!;
+    const submit = () => {
+        const event = new dom.window.Event("submit", { cancelable: true });
+        form.dispatchEvent(event);
+        return event.defaultPrevented;
+    };
+
+    input.value = "2028-02-29";
+    expect(submit()).toBe(false);
+    expect(new dom.window.FormData(form).get("properties[_ncf_temporal_41]")).toBe("2028-02-29");
+
+    cartProperties._ncf_temporal_41 = "2028-02-28";
+    expect(submit()).toBe(true);
+    expect(form.querySelector(".ncf-cart-conflict")?.textContent).toContain("já está no carrinho com outros dados");
 });

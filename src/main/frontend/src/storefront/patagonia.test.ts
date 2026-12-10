@@ -67,6 +67,76 @@ describe("Patagonia transition", () => {
         }] } });
     });
 
+    it("uses configured IDs across variant switches and never submits the previous draft", async () => {
+        state=productState(341531127,"patagonia",[{id:101},{id:102}]);
+        dispose=startPatagonia(runtime,vi.fn().mockResolvedValue({...configuration,variantRestricted:true,variantIds:[102]}));
+        await vi.waitFor(()=>expect(listeners.has("product:variant_selected")).toBe(true));
+        await Promise.resolve();
+        expect(field()).toBeNull();
+        listeners.get("product:variant_selected")!({...state,eventPayload:{product_id:341531127,variant_id:102}});
+        await ready();field().value="Ana";
+        listeners.get("product:variant_selected")!({...state,eventPayload:{product_id:341531127,variant_id:101}});
+        expect(field()).toBeNull();
+        expect(document.querySelector('[data-ncf-patagonia]')).toBeNull();
+        click();expect(runtime.send).not.toHaveBeenCalled();
+        listeners.get("product:variant_selected")!({...state,eventPayload:{product_id:341531127,variant_id:102}});
+        await ready();expect(field().value).toBe("");click();expect(runtime.send).not.toHaveBeenCalled();
+        field().value="Bia";click();
+        expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart:{items:[{variant_id:102,quantity:2,properties:{Nombre:"Bia"}}]}});
+    });
+
+    it.each([
+        ["pt-BR", "product.add-to-cart", "Esta variante já está no carrinho com outros dados."],
+        ["es-AR", "wallet.buy-now", "Esta variante ya está en el carrito con otros datos."],
+    ])("guards the %s native %s button on a simple variant", async (locale, component, message) => {
+        const productId = 341531127;
+        const item = { product_id: productId, variant_id: 101, properties: { Nombre: "Ana" } };
+        const product = productState(productId, "patagonia", [
+            { id: 101, values: [{ es: "Rojo" }] }, { id: 102, values: [{ es: "Azul" }] },
+        ]);
+        if (component === "wallet.buy-now") {
+            document.querySelector("[data-nubesdk-slot]")!.remove();
+            document.querySelector("section")!.insertAdjacentHTML("afterbegin",
+                '<dl><dt>Color</dt><dd><button class="btn-variant" aria-pressed="true" title="Color Rojo">Rojo</button></dd></dl>');
+        }
+        state = { ...product, cart: { items: [item] } } as unknown as NubeSDKState;
+        dispose = startPatagonia(runtime, vi.fn().mockResolvedValue({
+            ...configuration, locale, variantRestricted: true, variantIds: [102],
+        }));
+        const select = (variant_id: number) => listeners.get("product:variant_selected")!({
+            ...state, eventPayload: { product_id: productId, variant_id },
+        });
+        if (component === "product.add-to-cart") {
+            select(102);
+            await ready();
+            field().value = "Rascunho";
+            select(101);
+        } else {
+            await Promise.resolve();
+        }
+        expect(field()).toBeNull();
+
+        const nativeButton = document.querySelector<HTMLButtonElement>(`[data-component="${component}"]`)!;
+        nativeButton.dataset.price = "50.00";
+        const nativePurchase = vi.fn(() => nativeButton.dataset.price);
+        nativeButton.addEventListener("click", nativePurchase);
+
+        nativeButton.click();
+        expect(nativePurchase).not.toHaveBeenCalled();
+        expect(runtime.send).not.toHaveBeenCalled();
+        const notice = nativeButton.closest("section")!.querySelector<HTMLElement>('[role="alert"]');
+        expect(notice?.textContent).toContain(message);
+        expect(notice?.hidden).toBe(false);
+        expect(field()).toBeNull();
+
+        state = { ...product, cart: { items: [{ ...item, properties: {} }] } } as unknown as NubeSDKState;
+        nativeButton.click();
+        expect(nativePurchase).toHaveBeenCalledTimes(1);
+        expect(nativePurchase).toHaveReturnedWith("50.00");
+        expect(runtime.send).not.toHaveBeenCalled();
+        expect(notice?.isConnected).toBe(false);
+    });
+
 	it("shows a custom select prompt and requires a choice even for previously optional lists", async () => {
         dispose = startPatagonia(runtime, vi.fn().mockResolvedValue({ ...configuration, fields: [{
             ...configuration.fields[0], fieldType: "SELECT", required: false,
