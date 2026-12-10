@@ -28,7 +28,7 @@ async function boot() {
         if(!field) throw new Error();
         document.documentElement.lang=config.locale || "pt-BR";
         if(config.style?.productTextColor && /^#[0-9a-f]{3,8}$/i.test(config.style.productTextColor)) document.body.style.color=config.style.productTextColor;
-        const control=buyerUploadControl(store,product,{...field,locale:config.locale});
+        const control=buyerUploadControl(store,product,{...field,locale:config.locale}, query.get("restore") !== "false");
         const client=createBuyerUploads(store,product);
         let sequence=0;
         control.value.addEventListener("change",async()=>{

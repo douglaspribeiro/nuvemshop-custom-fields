@@ -351,4 +351,79 @@ it("cedes late-rendered complements to the SDK", async () => {
     marker.id = "ncf-sdk-fields";
     win.document.body.appendChild(marker);
     await vi.waitFor(() => expect(win.document.querySelector(".ncf-complements")).toBeNull());
+
+});
+
+it("disables native properties on plain variants and returns to empty required fields",async()=>{
+    dom=new JSDOM(`<head><script src="https://campos-personalizados.wzhub.pro/assets/nuvemshop-personalizer.js?store=123"></script></head>
+        <body><form id="product_form" data-product-id="456"><input name="variant_id" value="101"><button type="submit">Comprar</button></form></body>`,
+        {url:"https://store.test/products/test",runScripts:"outside-only"});
+    Object.assign(dom.window,{fetch:vi.fn().mockResolvedValue({ok:true,json:async()=>({enabled:true,variantRestricted:true,variantIds:[102],
+        fields:[{label:"Nome",propertyName:"Nome",fieldType:"TEXT",required:true}],style:{}})})});
+    Object.defineProperty(dom.window.document,"readyState",{value:"complete",configurable:true});dom.window.eval(source);
+    const form=dom.window.document.querySelector("form")!;
+    await vi.waitFor(()=>expect(form.querySelector(".ncf-personalization")).not.toBeNull());
+    const variant=form.querySelector<HTMLInputElement>('[name="variant_id"]')!;
+    const input=()=>form.querySelector<HTMLInputElement>('[name="properties[Nome]"]');
+    const change=(id:string)=>{variant.value=id;variant.dispatchEvent(new dom.window.Event("change",{bubbles:true}));};
+    expect(input()).toBeNull();expect(new dom.window.FormData(form).has("properties[Nome]")).toBe(false);
+    change("102");expect(input()?.required).toBe(true);input()!.value="Ana";
+    change("101");expect(input()).toBeNull();expect(new dom.window.FormData(form).has("properties[Nome]")).toBe(false);
+    change("102");expect(input()?.value).toBe("");
+    const event=new dom.window.Event("submit",{cancelable:true});form.dispatchEvent(event);expect(event.defaultPrevented).toBe(true);
+});
+
+it("replays first quick-buy click when initial variant has no personalization", async () => {
+    dom = new JSDOM(`<html><head><script src="https://campos-personalizados.wzhub.pro/assets/nuvemshop-personalizer.js?store=123"></script></head>
+        <body><div class="js-product-container" data-product-id="456"><a href="/produtos/camiseta/">Camiseta</a>
+        <form class="js-product-form" action="/comprar/"><input name="variant_id" value="101"><button type="button" class="js-addtocart">Comprar</button></form></div></body></html>`,
+        { url: "https://store.test/colecao/", runScripts: "outside-only" });
+    const win = dom.window;
+    Object.assign(win, {
+        fetch: vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                enabled: true,
+                variantRestricted: true,
+                variantIds: [102],
+                fields: [{ label: "Nome", propertyName: "Nome", fieldType: "TEXT", required: true }],
+                style: {},
+            }),
+        }),
+    });
+    Object.defineProperty(win.document, "readyState", { value: "complete", configurable: true });
+    win.eval(source);
+    const btn = win.document.querySelector<HTMLButtonElement>(".js-addtocart")!;
+    let replayedClicks = 0;
+    btn.addEventListener("click", () => { replayedClicks++; });
+    btn.click();
+    await vi.waitFor(() => expect(replayedClicks).toBe(1));
+});
+
+it("blocks legacy submit with visible alert when cart already has same variant with different properties", async () => {
+    dom = new JSDOM(`<head><script src="https://campos-personalizados.wzhub.pro/assets/nuvemshop-personalizer.js?store=123"></script></head>
+        <body><form id="product_form" data-product-id="456"><input name="variant_id" value="101"><button type="submit">Comprar</button></form></body>`,
+        { url: "https://store.test/products/test", runScripts: "outside-only" });
+    Object.assign(dom.window, {
+        LS: { cart: { items: [{ product_id: 456, variant_id: 101, properties: [{ name: "Nome", value: "Maria" }] }] } },
+        fetch: vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                enabled: true,
+                locale: "pt-BR",
+                variantRestricted: true,
+                variantIds: [102],
+                fields: [{ label: "Nome", propertyName: "Nome", fieldType: "TEXT", required: true }],
+                style: {},
+            }),
+        }),
+    });
+    Object.defineProperty(dom.window.document, "readyState", { value: "complete", configurable: true });
+    dom.window.eval(source);
+    const form = dom.window.document.querySelector("form")!;
+    await vi.waitFor(() => expect(form.querySelector(".ncf-personalization")).not.toBeNull());
+    const ev = new dom.window.Event("submit", { cancelable: true });
+    form.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(form.querySelector(".ncf-cart-conflict")?.textContent).toContain("já está no carrinho com outros dados");
 });
