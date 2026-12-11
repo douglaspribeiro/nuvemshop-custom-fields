@@ -245,7 +245,7 @@ class EmailDispatchGuardIntegrationTest {
         var db = new JdbcTemplate(ds);
         Instant past = Instant.parse("2026-10-01T12:00:00Z");
 
-        // Seed historical sends across tables before V99 runs
+        // Seed historical sends across tables before V111 runs
         db.update("insert into nc39_activation_email_outbox(store_id,installed_at,step,state,attempts,next_attempt_at,sent_at,template_version) values (1001,?,'D11','SENT',1,?,?,'v1')",
                 Timestamp.from(past), Timestamp.from(past), Timestamp.from(past));
         db.update("insert into nc39_activation_email_outbox(store_id,installed_at,step,state,attempts,next_attempt_at,sent_at,template_version) values (1001,?,'D11','SENT',1,?,?,'v1')",
@@ -261,9 +261,9 @@ class EmailDispatchGuardIntegrationTest {
         db.update("insert into configuration_pause_emails(store_id,paused_products,state,created_at,completed_at) values (1001,'10','SENT',?,?)",
                 Timestamp.from(past), Timestamp.from(past));
 
-        // Apply V99 migration
+        // Apply V111 migration
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
-                new org.springframework.core.io.ClassPathResource("db/migration/V99__email_dispatch_once_guard.sql")
+                new org.springframework.core.io.ClassPathResource("db/migration/V111__email_dispatch_once_guard.sql")
         ).execute(ds);
 
         var backfilled = db.queryForList("select email_type from email_dispatch_once_guard where store_id=1001 order by email_type", String.class);
