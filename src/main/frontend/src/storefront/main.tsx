@@ -403,7 +403,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 	}
 
 	const properties = toCartProperties(activeFields, values, eligibleVariant);
-    const revision = allowed && state?.location?.page?.type === "product" ? config.livePreviewRevision : undefined;
+    const revision = personalizationAllowed(config, eligibleVariant) && state?.location?.page?.type === "product" ? config.livePreviewRevision : undefined;
     if (!revision && config.variantRestricted && config.fields.length && conflictsWithCart(state, productId, requestedVariant ?? variantId, properties)) {
         const conflictMessage = config.locale.startsWith("es")
             ? "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar."
