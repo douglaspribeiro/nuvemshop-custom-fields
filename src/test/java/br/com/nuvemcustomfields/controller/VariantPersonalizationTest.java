@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = "features.allowed=99002021:merchant-interface-preview")
+@SpringBootTest(properties = "features.allowed=99002021:merchant-interface-preview,99002022:merchant-interface-preview")
 @AutoConfigureMockMvc
 @Transactional
 class VariantPersonalizationTest {
@@ -67,8 +67,12 @@ class VariantPersonalizationTest {
         var store = new Store();
         store.setStoreId(99002022L);
         store.setStoreCountryCode("BR");
-        store.setPlan(PlanType.PREMIUM_PLUS);
+        store.setPlan(PlanType.PREMIUM_ULTRA);
         stores.saveAndFlush(store);
+        admin.ensureRule(store.getStoreId(), 455L, "Camiseta");
+        var firstProductField = new FieldForm();
+        firstProductField.setLabel("Nome na camiseta");
+        admin.addField(store.getStoreId(), 455L, firstProductField);
         admin.ensureRule(store.getStoreId(), 456L, "Chuteira");
         var field = new FieldForm();
         field.setLabel("Nome compartilhado");
@@ -90,6 +94,17 @@ class VariantPersonalizationTest {
                         .param("restricted", "true").param("independent", "true").param("variantId", "103"))
                 .andExpect(redirectedUrl("/admin/products/456/fields?variantId=103"))
                 .andExpect(flash().attributeExists("message"));
+
+        var classic = mvc.perform(get("/admin/products/456/fields").session(session).param("variantId", "103"))
+                .andExpect(status().isOk()).andExpect(view().name("admin/classic/fields"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(classic).doesNotContain("Personalização pausada pelo plano", "Reativar assinatura");
+        assertThat(merchantInterface.choose(store.getStoreId(), MerchantInterfacePreference.Choice.PREVIEW)).isTrue();
+        var preview = mvc.perform(get("/admin/products/456/fields").session(session).param("variantId", "103"))
+                .andExpect(status().isOk()).andExpect(view().name("admin/fields"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(preview).contains("Crie o primeiro campo", "sem limite de campos")
+                .doesNotContain("Personalização pausada pelo plano", "Reativar assinatura");
 
         mvc.perform(post("/admin/products/456/fields").session(session)
                         .param("variantId", "101").param("label", "Nome Pink").param("fieldType", "TEXT"))

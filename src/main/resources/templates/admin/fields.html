@@ -43,7 +43,6 @@
         </div>
     </dialog>
 
-    <p class="notice warning" th:if="${planPausedProductIds != null and planPausedProductIds.contains(rule.productId)}" th:text="#{plan.pause.detail}">Configuração pausada pelo plano.</p>
     <section class="panel merchant-ftue-banner" th:if="${#lists.isEmpty(editorFields)}">
         <span class="merchant-step-number" aria-hidden="true">2</span>
         <div><strong th:text="#{merchant.ftue.create}">Crie o primeiro campo</strong>

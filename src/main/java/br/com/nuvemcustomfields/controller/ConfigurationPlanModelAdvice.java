@@ -57,7 +57,7 @@ public class ConfigurationPlanModelAdvice {
         if (store==null) return Set.of();
         var configured=rules.findWithFieldsByStoreIdOrderByCreatedAtAscIdAsc(id);
         var allowed=policy.evaluate(store, configured).allowedProducts();
-        return configured.stream().filter(r -> r.isEnabled() && !r.getFields().isEmpty() && !allowed.contains(r.getProductId()))
+        return configured.stream().filter(r -> r.isEnabled() && !r.activeFields().isEmpty() && !allowed.contains(r.getProductId()))
                 .map(r -> r.getProductId()).collect(Collectors.toSet());
     }
 }
