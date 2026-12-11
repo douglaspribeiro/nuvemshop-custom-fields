@@ -243,7 +243,7 @@ function renderLivePreview(nube: NubeSDK) {
         if (generation !== draftGeneration || previewFace === next) return;
         previewFace = next;
         renderLivePreview(nube);
-    });
+    }, selectedVariantId(nube));
     if (!component) {
         clearLivePreview(nube);
         return;

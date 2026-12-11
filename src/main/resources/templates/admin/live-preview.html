@@ -29,7 +29,7 @@
         <p class="muted" th:if="${catalogUnavailable != true and #lists.isEmpty(catalogImages)}" th:text="#{live.preview.no.images}"></p>
         <form class="form" data-live-preview-form th:if="${!#lists.isEmpty(textFields) and !#lists.isEmpty(catalogImages)}"
               th:action="@{/admin/products/{id}/live-preview(id=${rule.productId})}" method="post"
-              th:attr="data-model=${composition},data-max-faces=${maxFaces},data-max-areas=${maxAreas},data-face-label=#{live.preview.face},data-invalid=#{live.preview.composition.invalid},data-loading=#{live.preview.image.loading},data-error=#{live.preview.image.error}">
+              th:attr="data-model=${composition},data-max-faces=${maxFaces},data-max-areas=${maxAreas},data-max-composition-bytes=${maxCompositionBytes},data-too-large=#{live.preview.composition.too.large},data-face-label=#{live.preview.face},data-invalid=#{live.preview.composition.invalid},data-loading=#{live.preview.image.loading},data-error=#{live.preview.image.error}">
             <input type="hidden" name="token" th:value="${previewToken}">
             <input type="hidden" name="composition">
             <p class="muted" id="preview-area-help" th:text="#{live.preview.area.help}"></p>
@@ -53,6 +53,11 @@
                                     th:attr="data-image-url=${photo.url}" th:text="#{live.preview.image.number(${photo.position})}"></option>
                         </select>
                     </label>
+                    <div th:if="${catalogVariants != null}" class="form">
+                        <p class="muted" th:text="#{live.preview.variant.help}"></p>
+                        <div class="form" data-variant-images></div>
+                        <button type="button" class="button" data-add-variant-image th:text="#{live.preview.variant.add}"></button>
+                    </div>
                     <figure data-live-preview-figure hidden style="position:relative; overflow:hidden; margin:0; width:min(100%,360px)">
                         <img data-live-preview-image th:alt="#{live.preview.image}" width="360" referrerpolicy="no-referrer"
                              style="display:block; width:100%; height:auto">
@@ -64,6 +69,26 @@
                         <button type="button" class="button" data-add-area th:text="#{live.preview.area.add}"></button>
                         <button type="button" class="button" data-remove-face th:text="#{live.preview.face.remove}"></button>
                     </div>
+                </fieldset>
+            </template>
+            <template data-variant-image-template>
+                <fieldset class="form" data-variant-image>
+                    <legend th:text="#{live.preview.variant.link}"></legend>
+                    <label><span th:text="#{live.preview.variant}"></span>
+                        <select name="previewVariantId" required>
+                            <option value="" th:text="#{live.preview.variant.choose}"></option>
+                            <option th:each="variant : ${catalogVariants}" th:value="${variant.id}"
+                                    th:text="${#strings.isEmpty(variant.name) ? variant.id : variant.name}"></option>
+                        </select>
+                    </label>
+                    <label><span th:text="#{live.preview.variant.image}"></span>
+                        <select name="previewVariantImageId" required>
+                            <option value="" th:text="#{live.preview.choose.image}"></option>
+                            <option th:each="photo : ${catalogImages}" th:value="${photo.id}"
+                                    th:attr="data-image-url=${photo.url}" th:text="#{live.preview.image.number(${photo.position})}"></option>
+                        </select>
+                    </label>
+                    <button type="button" class="button" data-remove-variant-image th:text="#{live.preview.variant.remove}"></button>
                 </fieldset>
             </template>
             <template data-area-template>

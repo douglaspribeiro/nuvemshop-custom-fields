@@ -6,12 +6,16 @@
     const addFaceButton = form.querySelector("[data-add-face]");
     const status = form.querySelector("[data-composition-status]");
     const faceTemplate = form.querySelector("[data-face-template]");
+    const variantImageTemplate = form.querySelector("[data-variant-image-template]");
     const areaTemplate = form.querySelector("[data-area-template]");
-    const {maxFaces = "4", maxAreas = "4", faceLabel = "Face", invalid, loading, error} = form.dataset;
+    const {maxFaces = "4", maxAreas = "4", faceLabel = "Face", invalid, loading, error, maxCompositionBytes, tooLarge} = form.dataset;
     const coordinates = ["left", "top", "width", "height"];
     const areaNumbers = [...coordinates, "size", "rotation", "curve"];
     const defaults = {left: 20, top: 40, width: 60, height: 20, font: "SANS", color: "#ffffff",
         size: 7, alignment: "CENTER", rotation: 0, curve: 0};
+
+    // Match Java String.strip() for the size estimate, including its treatment of non-breaking spaces.
+    const faceNamePadding = /^[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+|[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+$/g;
 
     function input(container, name) {
         return container.querySelector(`[name="${name}"]`);
@@ -86,8 +90,9 @@
         const figure = face.querySelector("[data-live-preview-figure]");
         const image = face.querySelector("[data-live-preview-image]");
         const imageStatus = face.querySelector("[data-image-status]");
-        function selectImage() {
-            const url = picker.selectedOptions[0]?.dataset.imageUrl;
+        function selectImage(imagePicker = picker) {
+            const url = imagePicker.selectedOptions[0]?.dataset.imageUrl || picker.selectedOptions[0]?.dataset.imageUrl;
+            if (url && image.getAttribute("src") === url && !figure.hidden) return;
             figure.hidden = true;
             imageStatus.textContent = url ? loading : "";
             if (url) image.src = url;
@@ -104,7 +109,42 @@
             figure.hidden = true;
             imageStatus.textContent = error;
         });
-        picker.addEventListener("change", selectImage);
+        picker.addEventListener("change", () => selectImage());
+        const addVariantButton = face.querySelector("[data-add-variant-image]");
+        if (addVariantButton) {
+            const bindings = face.querySelector("[data-variant-images]");
+            function updateVariantChoices() {
+                const variants = [...bindings.querySelectorAll('[name="previewVariantId"]')];
+                const used = new Set(variants.map(select => select.value).filter(Boolean));
+                for (const select of variants) {
+                    for (const option of select.options) {
+                        option.disabled = option.value !== select.value && used.has(option.value);
+                    }
+                }
+                addVariantButton.disabled = variants.length >=
+                    variantImageTemplate.content.querySelector('[name="previewVariantId"]').options.length - 1;
+            }
+            function addVariantImage(setting = {}) {
+                const row = variantImageTemplate.content.firstElementChild.cloneNode(true);
+                bindings.append(row);
+                const variant = input(row, "previewVariantId");
+                const variantImage = input(row, "previewVariantImageId");
+                variant.value = setting.variantId ?? "";
+                variantImage.value = setting.imageId ?? "";
+                variant.addEventListener("change", updateVariantChoices);
+                variantImage.addEventListener("change", () => selectImage(variantImage));
+                row.querySelector("[data-remove-variant-image]").addEventListener("click", () => {
+                    row.remove();
+                    updateVariantChoices();
+                    selectImage();
+                    addVariantButton.focus();
+                });
+                updateVariantChoices();
+                return variant;
+            }
+            (value.variantImages ?? []).forEach(addVariantImage);
+            addVariantButton.addEventListener("click", () => addVariantImage().focus());
+        }
         face.querySelector("[data-add-area]").addEventListener("click", () => {
             input(addArea(face), "fieldId").focus();
         });
@@ -148,8 +188,27 @@
                 areas.push({...geometry, fieldId: Number(input(area, "fieldId").value),
                     font: input(area, "font").value, color: input(area, "color").value, alignment: input(area, "alignment").value});
             }
-            items.push({name: input(face, "faceName").value, imageId: Number(input(face, "imageId").value), areas});
+            const variantImages = [...face.querySelectorAll("[data-variant-image]")].map(row => {
+                const picker = input(row, "previewVariantImageId");
+                return {variantId: Number(input(row, "previewVariantId").value), imageId: Number(picker.value),
+                    imageUrl: picker.selectedOptions[0]?.dataset.imageUrl};
+            });
+            const picker = input(face, "imageId");
+            items.push({name: input(face, "faceName").value, imageId: Number(picker.value),
+                imageUrl: picker.selectedOptions[0]?.dataset.imageUrl, areas,
+                ...(variantImages.length ? {variantImages} : {})});
         }
-        input(form, "composition").value = JSON.stringify({faces: items});
+        // The catalog URLs are included only in the size estimate. The server resolves them independently.
+        const estimatedFaces = items.map(face => ({...face, name: face.name.replace(faceNamePadding, "")}));
+        if (new Blob([JSON.stringify({faces: estimatedFaces})]).size > Number(maxCompositionBytes)) {
+            event.preventDefault();
+            status.textContent = tooLarge;
+            return;
+        }
+        status.textContent = "";
+        input(form, "composition").value = JSON.stringify({faces: items.map(({imageUrl, variantImages, ...face}) => ({
+            ...face,
+            ...(variantImages ? {variantImages: variantImages.map(({variantId, imageId}) => ({variantId, imageId}))} : {}),
+        }))});
     });
 })();
