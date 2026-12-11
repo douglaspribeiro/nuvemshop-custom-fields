@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import { DISABLED } from "../shared/config";
 
-type Node = { id?: string; src?: string; onMessage?: (event: {value: unknown}) => Promise<void>; disabled?: boolean; type?: string; name?: string; children?: Node[]; onClick?: () => void; ariaLabel?: string; onChange?: (event: { value: string }) => void; options?: {label: string; value: string}[]; value?: string };
+type Node = { disabled?: boolean; type?: string; name?: string; children?: Node[]; onClick?: () => void; ariaLabel?: string; onChange?: (event: { value: string }) => void; options?: {label: string; value: string}[]; value?: string };
 
 describe("SDK storefront without a legacy script", () => {
 	let state: NubeSDKState;
@@ -541,7 +541,12 @@ describe("SDK storefront without a legacy script", () => {
             return {ok: true, json: async () => body} as Response;
         });
         await boot();
-        function find(node: Node, check: (node: Node) => boolean): Node | undefined {
+        type PreviewNode = Node & {
+            id?: string;
+            src?: string;
+            onMessage?: (event: { value: unknown }) => Promise<void>;
+        };
+        function find(node: PreviewNode, check: (node: PreviewNode) => boolean): PreviewNode | undefined {
             if (check(node)) return node;
             for (const child of Array.isArray(node.children) ? node.children : node.children ? [node.children] : []) {
                 const match = find(child, check);
@@ -550,7 +555,7 @@ describe("SDK storefront without a legacy script", () => {
         }
         const preview = () => {
             const updates = render.mock.calls.filter(([slot]) => slot === "after_product_detail_price");
-            return updates[updates.length - 1]?.[1] as Node;
+            return updates[updates.length - 1]?.[1] as PreviewNode;
         };
         const selectFace = (value: string) => find(preview(), node => node.name === "ncf-preview-face")!.onChange!({value});
         const hasConfirmed = () => fetchMock.mock.calls.some(([url]) => String(url).endsWith("/composition"));
