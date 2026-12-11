@@ -29,7 +29,7 @@ class FeatureAppsMenuModelAdviceTest {
         when(stores.findByStoreId(42L)).thenReturn(Optional.of(store));
         when(gateway.configured()).thenReturn(true);
         var features = new FeatureAccessProperties(grant ? "42:scheduled-pix" : "", global);
-        var advice = new FeatureAppsMenuModelAdvice(features, gateway, stores);
+        var advice = new FeatureAppsMenuModelAdvice(features, gateway, stores, null);
 
         assertThat(advice.scheduledPixVisible(request(42L))).isEqualTo(expected);
     }
@@ -37,7 +37,7 @@ class FeatureAppsMenuModelAdviceTest {
     @Test
     void hidesMenuWithoutGatewaySessionOrResolvedStore() {
         var advice = new FeatureAppsMenuModelAdvice(new FeatureAccessProperties("42:scheduled-pix", true),
-                gateway, stores);
+                gateway, stores, null);
         assertThat(advice.scheduledPixVisible(request(42L))).isFalse();
         verifyNoInteractions(stores);
         when(gateway.configured()).thenReturn(true);

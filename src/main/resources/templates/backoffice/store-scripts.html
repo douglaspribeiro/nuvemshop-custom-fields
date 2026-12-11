@@ -30,7 +30,8 @@
     <section class="panel">
         <div class="panel-title">
             <h2>Situacao</h2>
-            <span class="status" th:text="${diagnostics.healthy()} ? 'Tudo associado' : 'Requer atencao'">Status</span>
+            <span class="status"
+                  th:text="${diagnostics.error != null ? 'Consulta indisponível' : (diagnostics.healthy() ? 'Tudo associado' : 'Requer atenção')}">Status</span>
         </div>
         <p class="muted" th:if="${#lists.isEmpty(diagnostics.configuredIds)}">
             Nenhum script id configurado no app. Verifique
@@ -49,11 +50,15 @@
     <section class="panel">
         <div class="panel-title">
             <h2>Scripts associados na Nuvemshop</h2>
-            <span class="muted" th:text="${#lists.size(diagnostics.scripts)} + ' encontrados'">0</span>
+            <span class="muted" th:if="${diagnostics.error == null}"
+                  th:text="${#lists.size(diagnostics.scripts)} + ' encontrados'">0</span>
         </div>
 
-        <div class="empty" th:if="${#lists.isEmpty(diagnostics.scripts)}">
-            A API nao retornou nenhum script para esta loja.
+        <div class="empty" th:if="${diagnostics.error != null}">
+            Associações pendentes de verificação. Consulte o erro acima.
+        </div>
+        <div class="empty" th:if="${diagnostics.error == null and #lists.isEmpty(diagnostics.scripts)}">
+            Nenhum script associado segundo a Nuvemshop.
         </div>
 
         <table class="table" th:unless="${#lists.isEmpty(diagnostics.scripts)}">

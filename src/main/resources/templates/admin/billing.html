@@ -6,10 +6,11 @@
     <th:block th:replace="~{fragments/analytics :: googleAnalytics}"></th:block>
     <title th:text="#{admin.billing.title} + ' - ' + #{common.app.title}">Planos</title>
     <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
-    <link rel="stylesheet" th:href="@{/styles/merchant.css(v=${assetVersion})}">
+    <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
     <link rel="stylesheet" th:href="@{/styles/billing.css(v=${assetVersion})}">
     <th:block th:replace="~{fragments/local-time :: script}"></th:block>
     <th:block th:replace="~{fragments/analytics :: billingEvents('plans')}"></th:block>
+    <th:block th:replace="~{fragments/merchant-shell :: workspaceStylesheet}"></th:block>
 </head>
 <body class="merchant-page">
 <th:block th:replace="~{fragments/merchant-shell :: navigation('billing')}"></th:block>
@@ -70,7 +71,6 @@
                 <p class="billing-plan-kicker" th:text="#{billing.plan.essential.kicker}"></p>
             <h2 th:text="#{plan.PREMIUM}">Essencial</h2>
                 <p class="billing-plan-description" th:text="#{billing.plan.essential.description}"></p>
-                <div class="billing-plan-usecase"><span th:text="#{billing.plan.example.label}"></span><strong th:text="#{billing.plan.essential.example}"></strong></div>
             </div>
             <div class="billing-plan-price">
             <p class="price" th:if="${billingAvailable}">
@@ -80,9 +80,14 @@
             <p class="price" th:unless="${billingAvailable}" th:text="#{admin.billing.paused}">Em breve</p>
             </div>
             <ul class="feature-list">
+                <li th:text="#{billing.plan.essential.fields}"></li>
+                <li th:text="#{billing.plan.essential.rules}"></li>
+                <li th:text="#{billing.plan.colorNames}"></li>
+                <li th:text="#{billing.plan.orderDetails}"></li>
+                <li th:if="${planDefinitions['PREMIUM'].imageProductLimit != 0}" th:text="${planDefinitions['PREMIUM'].imageProductLimit == -1} ? #{billing.plan.images.unlimited(${planDefinitions['PREMIUM'].imageOptionLimit})} : #{billing.plan.images.limited(${planDefinitions['PREMIUM'].imageProductLimit}, ${planDefinitions['PREMIUM'].imageOptionLimit})}"></li>
+                <li th:text="#{billing.plan.templates}"></li>
                 <li th:text="${planDefinitions['PREMIUM'].productLimit == -1} ? #{admin.billing.catalog.products.unlimited} : #{admin.billing.catalog.products(${planDefinitions['PREMIUM'].productLimit})}">10 produtos personalizados</li>
                 <li th:text="${planDefinitions['PREMIUM'].fieldLimit == -1} ? #{admin.billing.catalog.fields.unlimited} : #{admin.billing.catalog.fields(${planDefinitions['PREMIUM'].fieldLimit})}">3 campos por produto</li>
-                <li th:if="${planDefinitions['PREMIUM'].imageProductLimit != 0}" th:text="${planDefinitions['PREMIUM'].imageProductLimit == -1} ? #{billing.plan.images.unlimited(${planDefinitions['PREMIUM'].imageOptionLimit})} : #{billing.plan.images.limited(${planDefinitions['PREMIUM'].imageProductLimit}, ${planDefinitions['PREMIUM'].imageOptionLimit})}"></li>
             </ul>
             <div class="billing-plan-actions">
             <span class="badge" th:if="${store.effectivePlan.name() == 'PREMIUM' and !store.courtesyPremium}" th:with="planName=#{plan.PREMIUM}" th:text="#{plan.current(${planName})}">Plano atual</span>
@@ -104,7 +109,6 @@
                 <p class="billing-plan-kicker" th:text="#{billing.plan.pro.kicker}"></p>
             <h2 th:text="#{plan.PREMIUM_PLUS}">Pro</h2>
                 <p class="billing-plan-description" th:text="#{billing.plan.pro.description}"></p>
-                <div class="billing-plan-usecase"><span th:text="#{billing.plan.example.label}"></span><strong th:text="#{billing.plan.pro.example}"></strong></div>
             </div>
             <div class="billing-plan-price">
             <p class="price" th:if="${billingAvailable}">
@@ -114,11 +118,13 @@
             <p class="price" th:unless="${billingAvailable}" th:text="#{admin.billing.paused}">Em breve</p>
             </div>
             <ul class="feature-list">
+                <li th:text="#{billing.plan.fieldOrder}"></li>
+                <li th:text="#{billing.plan.imageZoom}"></li>
+                <li th:text="#{billing.plan.quantity.options}"></li>
+                <li><span th:text="#{billing.plan.uploads.pro}"></span></li>
+                <li th:if="${planDefinitions['PREMIUM_PLUS'].imageProductLimit != 0}" th:text="${planDefinitions['PREMIUM_PLUS'].imageProductLimit == -1} ? #{billing.plan.images.unlimited(${planDefinitions['PREMIUM_PLUS'].imageOptionLimit})} : #{billing.plan.images.limited(${planDefinitions['PREMIUM_PLUS'].imageProductLimit}, ${planDefinitions['PREMIUM_PLUS'].imageOptionLimit})}"></li>
                 <li th:text="${planDefinitions['PREMIUM_PLUS'].productLimit == -1} ? #{admin.billing.catalog.products.unlimited} : #{admin.billing.catalog.products(${planDefinitions['PREMIUM_PLUS'].productLimit})}">50 produtos personalizados</li>
                 <li th:text="${planDefinitions['PREMIUM_PLUS'].fieldLimit == -1} ? #{admin.billing.catalog.fields.unlimited} : #{admin.billing.catalog.fields(${planDefinitions['PREMIUM_PLUS'].fieldLimit})}">Campos ilimitados</li>
-                <li th:if="${planDefinitions['PREMIUM_PLUS'].imageProductLimit != 0}" th:text="${planDefinitions['PREMIUM_PLUS'].imageProductLimit == -1} ? #{billing.plan.images.unlimited(${planDefinitions['PREMIUM_PLUS'].imageOptionLimit})} : #{billing.plan.images.limited(${planDefinitions['PREMIUM_PLUS'].imageProductLimit}, ${planDefinitions['PREMIUM_PLUS'].imageOptionLimit})}"></li>
-                <li th:text="#{billing.plan.quantity.options}"></li>
-                <li><span th:text="#{billing.plan.uploads.pro}"></span><small class="billing-beta">Beta</small></li>
             </ul>
             <div class="billing-plan-actions">
             <span class="badge" th:if="${store.effectivePlan.name() == 'PREMIUM_PLUS'}" th:with="planName=#{plan.PREMIUM_PLUS}" th:text="#{plan.current(${planName})}">Plano atual</span>
@@ -140,7 +146,6 @@
                 <p class="billing-plan-kicker" th:text="#{billing.plan.ultra.kicker}"></p>
             <h2 th:text="#{plan.PREMIUM_ULTRA}">Ultra</h2>
                 <p class="billing-plan-description" th:text="#{billing.plan.ultra.description}"></p>
-                <div class="billing-plan-usecase"><span th:text="#{billing.plan.example.label}"></span><strong th:text="#{billing.plan.ultra.example}"></strong></div>
             </div>
             <div class="billing-plan-price">
             <p class="price" th:if="${ultraAvailable}">
@@ -150,12 +155,14 @@
             <p class="price" th:unless="${ultraAvailable}" th:text="#{admin.billing.paused}">Em breve</p>
             </div>
             <ul class="feature-list">
-                <li th:text="${planDefinitions['PREMIUM_ULTRA'].productLimit == -1} ? #{admin.billing.catalog.products.unlimited} : #{admin.billing.catalog.products(${planDefinitions['PREMIUM_ULTRA'].productLimit})}">Produtos personalizados ilimitados</li>
-                <li th:text="${planDefinitions['PREMIUM_ULTRA'].fieldLimit == -1} ? #{admin.billing.catalog.fields.unlimited} : #{admin.billing.catalog.fields(${planDefinitions['PREMIUM_ULTRA'].fieldLimit})}">Campos ilimitados</li>
-                <li th:if="${planDefinitions['PREMIUM_ULTRA'].imageProductLimit != 0}" th:text="${planDefinitions['PREMIUM_ULTRA'].imageProductLimit == -1} ? #{billing.plan.images.unlimited(${planDefinitions['PREMIUM_ULTRA'].imageOptionLimit})} : #{billing.plan.images.limited(${planDefinitions['PREMIUM_ULTRA'].imageProductLimit}, ${planDefinitions['PREMIUM_ULTRA'].imageOptionLimit})}"></li>
+                <li th:text="#{billing.plan.orderDetails}"></li>
+                <li th:text="#{billing.plan.mobileImages}"></li>
                 <li th:text="#{billing.plan.quantity.options}"></li>
-                <li><span th:text="#{billing.plan.uploads.ultra}"></span><small class="billing-beta">Beta</small></li>
                 <li th:text="#{admin.billing.ultra.feature.support}">Atendimento prioritário</li>
+                <li><span th:text="#{billing.plan.uploads.ultra}"></span></li>
+                <li th:if="${planDefinitions['PREMIUM_ULTRA'].imageProductLimit != 0}" th:text="${planDefinitions['PREMIUM_ULTRA'].imageProductLimit == -1} ? #{billing.plan.images.unlimited(${planDefinitions['PREMIUM_ULTRA'].imageOptionLimit})} : #{billing.plan.images.limited(${planDefinitions['PREMIUM_ULTRA'].imageProductLimit}, ${planDefinitions['PREMIUM_ULTRA'].imageOptionLimit})}"></li>
+                <li th:text="${planDefinitions['PREMIUM_ULTRA'].productLimit == -1} ? #{admin.billing.catalog.products.unlimited} : #{admin.billing.catalog.products(${planDefinitions['PREMIUM_ULTRA'].productLimit})}">Produtos personalizados ilimitados</li>
+                <li th:if="${planDefinitions['PREMIUM_ULTRA'].fieldLimit != planDefinitions['PREMIUM_PLUS'].fieldLimit}" th:text="${planDefinitions['PREMIUM_ULTRA'].fieldLimit == -1} ? #{admin.billing.catalog.fields.unlimited} : #{admin.billing.catalog.fields(${planDefinitions['PREMIUM_ULTRA'].fieldLimit})}">Campos ilimitados</li>
             </ul>
             <div class="billing-plan-actions">
             <span class="badge" th:if="${store.effectivePlan.name() == 'PREMIUM_ULTRA'}" th:with="planName=#{plan.PREMIUM_ULTRA}" th:text="#{plan.current(${planName})}">Plano atual</span>
@@ -195,9 +202,10 @@
             </p>
             <p class="notice" th:if="${paymentSubscription != null and paymentSubscription.status.name() == 'CANCELED' and !paymentSubscription.accessActive and !#strings.isEmpty(paymentSubscription.lastError)}"
                th:text="#{admin.billing.retry.ready}">A tentativa anterior foi encerrada. Você já pode tentar novamente.</p>
-            <p class="notice" th:if="${paymentSubscription != null}">
+            <p class="notice" th:if="${store.manualPlanOverride or paymentSubscription != null}">
                 <span th:text="#{admin.billing.subscription.status}">Status da assinatura:</span>
-                <strong th:with="statusName=#{'payment.status.' + ${paymentSubscription.status.name()}}" th:text="${paymentSubscription.status.name() == 'CANCELED' and paymentSubscription.accessActive} ? #{admin.billing.renewal.disabled} : ${statusName}">Pendente</strong>
+                <strong th:if="${store.manualPlanOverride}" th:text="#{payment.status.MANUAL}">Manual</strong>
+                <strong th:unless="${store.manualPlanOverride}" th:with="statusName=#{'payment.status.' + ${paymentSubscription.status.name()}}" th:text="${paymentSubscription.status.name() == 'CANCELED' and paymentSubscription.accessActive} ? #{admin.billing.renewal.disabled} : ${statusName}">Pendente</strong>
             </p>
             <p class="muted" th:if="${paymentSubscription != null and paymentSubscription.provider.name() == 'EFI' and paymentSubscription.status.name() == 'PENDING'}"
                th:text="#{merchant.billing.efi.pending}">Estamos aguardando a confirmação da primeira cobrança pela Efí.</p>

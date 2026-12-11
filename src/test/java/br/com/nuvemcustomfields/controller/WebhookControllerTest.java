@@ -1,6 +1,8 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.dto.WebhookPayload;
 import br.com.nuvemcustomfields.service.LgpdWebhookService;
+import br.com.nuvemcustomfields.service.ProductionItemService;
 import br.com.nuvemcustomfields.service.WebhookLifecycleService;
 import br.com.nuvemcustomfields.service.WebhookSecurityService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,11 +23,15 @@ class WebhookControllerTest {
 
     private final WebhookSecurityService securityService = mock(WebhookSecurityService.class);
     private final LgpdWebhookService lgpdWebhookService = mock(LgpdWebhookService.class);
+    private final WebhookLifecycleService lifecycle = mock(WebhookLifecycleService.class);
+    private final ProductionItemService production = mock(ProductionItemService.class);
     private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new WebhookController(
             new ObjectMapper(),
             securityService,
-            mock(WebhookLifecycleService.class),
-            lgpdWebhookService
+            lifecycle,
+            lgpdWebhookService,
+            production,
+            mock(br.com.nuvemcustomfields.restock.RestockAccess.class)
     )).build();
 
     @Test
@@ -54,6 +60,23 @@ class WebhookControllerTest {
                 .andExpect(status().isUnauthorized());
 
         verifyNoInteractions(lgpdWebhookService);
+    }
+
+    @Test
+    void passesOnlyTheOrderFetchedByTheLifecycleToProduction() throws Exception {
+        String body = "{\"store_id\":123,\"event\":\"order/updated\",\"id\":41}";
+        var payload = new WebhookPayload(123L, "order/updated", 41L);
+        var order = new ObjectMapper().createObjectNode().put("id", 41L);
+        when(securityService.isValid(body, "valid")).thenReturn(true);
+        when(lifecycle.handle(payload)).thenReturn(order);
+
+        mockMvc.perform(post("/webhooks/nuvemshop")
+                        .header("x-linkedstore-hmac-sha256", "valid")
+                        .contentType("application/json")
+                        .content(body))
+                .andExpect(status().isNoContent());
+
+        verify(production).synchronize(123L, order);
     }
 
     private void assertForwarded(String path, String requestType) throws Exception {

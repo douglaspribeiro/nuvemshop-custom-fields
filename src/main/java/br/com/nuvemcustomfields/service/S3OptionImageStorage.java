@@ -37,6 +37,9 @@ public class S3OptionImageStorage implements OptionImageStorage {
         client.putObject(r -> r.bucket(bucket).key(key).contentType("image/jpeg")
                 .cacheControl("private, max-age=60"), RequestBody.fromBytes(image));
     }
+    public java.io.InputStream read(String bucket, String key) {
+        return client.getObject(r -> r.bucket(bucket).key(key));
+    }
     public String readUrl(String bucket, String key) {
         return presigner.presignGetObject(r -> r.signatureDuration(Duration.ofMinutes(15))
                 .getObjectRequest(o -> o.bucket(bucket).key(key))).url().toString();

@@ -1,88 +1,281 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" th:content="#{landing.description}">
-    <title th:text="#{common.app.name} + ' · ' + #{landing.title}">Campos Personalizados</title>
-    <th:block th:replace="~{fragments/analytics :: googleAnalytics}"></th:block>
-    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
-    <link rel="stylesheet" th:href="@{/styles/landing.css(v=${assetVersion})}">
-</head>
-<body class="landing-page">
-<header class="landing-header">
-    <a class="landing-brand" th:href="@{/}" aria-label="Campos Personalizados">
-        <span class="landing-brand-mark" aria-hidden="true">✦</span>
-        <span th:text="#{common.app.name}">Campos Personalizados</span>
-    </a>
-    <nav class="landing-nav" th:aria-label="#{landing.nav.label}">
-        <a th:href="@{/precos/}">Preços</a>
-        <a th:href="@{/support/}" th:text="#{common.support}">Suporte</a>
-        <a class="button small" th:href="@{/install}" th:text="#{landing.install}">Instalar na Nuvemshop</a>
-    </nav>
-</header>
-
-<main>
-    <section class="landing-hero">
-        <div class="landing-hero-copy">
-            <p class="landing-kicker" th:text="#{landing.kicker}">Para lojas Nuvemshop</p>
-            <h1 th:text="#{landing.heading}">Personalizações que vendem junto com o produto.</h1>
-            <p class="landing-lead" th:text="#{landing.lead}">Crie campos claros e flexíveis nas páginas dos seus produtos para receber pedidos do jeito certo.</p>
-            <div class="landing-actions">
-                <a class="landing-cta" th:href="@{/install}">
-                    <span th:text="#{landing.install}">Instalar na Nuvemshop</span><span aria-hidden="true">→</span>
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="description" th:content="#{landing.description}">
+        <title th:text="#{common.app.name} + ' · ' + #{landing.title}">Campos Personalizados</title>
+        <th:block th:replace="~{fragments/analytics :: googleAnalytics}"></th:block>
+        <link rel="stylesheet" th:href="@{/styles/landing-caderno.css(v=${assetVersion})}">
+        <script defer th:src="@{/assets/landing-caderno.js(v=${assetVersion})}"></script>
+    </head>
+    <body>
+        <header>
+            <nav class="wrap" th:aria-label="#{home.nav.label}">
+                <a class="brand" href="#inicio">
+                    <span class="mark" aria-hidden="true">C</span>
+                    Campos Personalizados
                 </a>
-                <a class="landing-secondary" href="#como-funciona" th:text="#{landing.how.cta}">Como funciona</a>
-            </div>
-            <p class="landing-note" th:text="#{landing.install.note}">A instalação só começa ao clicar no botão.</p>
-        </div>
-        <div class="landing-preview" aria-hidden="true">
-            <div class="landing-browser">
-                <div class="landing-browser-bar"><i></i><i></i><i></i><span></span></div>
-                <div class="landing-product">
-                    <div class="landing-product-image"></div>
-                    <div class="landing-product-info">
-                        <span class="landing-product-category"></span>
-                        <strong>Produto especial</strong>
-                        <b>R$ 89,90</b>
-                        <div class="landing-form-field"><small>Nome para personalização</small><span>Ex.: Ana</span></div>
-                        <div class="landing-form-field"><small>Mensagem</small><span>Escreva sua mensagem</span></div>
-                        <div class="landing-add">Adicionar ao carrinho</div>
+                <div class="navlinks">
+                    <a class="example" href="#exemplo">[[#{home.nav.demo}]]</a>
+                    <a class="cta" href="#planos">[[#{home.nav.plans}]]</a>
+                </div>
+            </nav>
+        </header>
+        <main id="inicio">
+            <section class="hero wrap" aria-labelledby="titulo">
+                <div>
+                    <p class="eyebrow">[[#{home.hero.kicker}]]</p>
+                    <h1 id="titulo">
+                        [[#{home.hero.title}]]
+                        <em>[[#{home.hero.emphasis}]]</em>
+                    </h1>
+                    <p class="lead">[[#{home.hero.lead}]]</p>
+                    <div class="actions">
+                        <a class="cta" th:href="@{/install}">
+                            [[#{home.install}]]
+                            <span aria-hidden="true">↗</span>
+                        </a>
+                        <a class="secondary" href="#exemplo">[[#{home.demo.link}]]</a>
                     </div>
                 </div>
+                <figure class="hero-photo">
+                    <img th:src="@{/images/caderno-floral.webp}" th:alt="#{home.photo.alt}">
+                    <figcaption class="figcaption">
+                        <span>Ateliê Aurora</span>
+                        <span>[[#{home.photo.caption}]]</span>
+                    </figcaption>
+                </figure>
+            </section>
+            <section class="demo" id="exemplo" aria-labelledby="demo-title">
+                <div class="wrap">
+                    <div class="intro">
+                        <div>
+                            <p class="eyebrow">[[#{home.demo.kicker}]]</p>
+                            <h2 id="demo-title">[[#{home.demo.title}]]</h2>
+                        </div>
+                        <p>[[#{home.demo.lead}]]</p>
+                    </div>
+                    <div class="flow">
+                        <div>
+                            <p class="panel-label">
+                                <span>01 /</span>
+                                [[#{home.demo.customer}]]
+                            </p>
+                            <form class="card" id="store" th:data-updated="#{home.demo.updated}" th:data-name-required="#{home.demo.required}">
+                                <div class="shop">
+                                    <strong>Ateliê Aurora</strong>
+                                    <span class="subtle">[[#{home.demo.shop}]]</span>
+                                </div>
+                                <div class="product">
+                                    <img class="thumb" th:src="@{/images/caderno-floral.webp}" alt="">
+                                    <div>
+                                        <h3>[[#{home.demo.notebook}]]</h3>
+                                        <p class="subtle">[[#{home.demo.coverPrice}]]</p>
+                                    </div>
+                                </div>
+                                <div class="fields">
+                                    <label>
+                                        [[#{home.demo.name}]]
+                                        <input id="demo-name" required maxlength="32" value="Ana Clara">
+                                    </label>
+                                    <label>
+                                        [[#{home.demo.finish}]]
+                                        <select id="demo-finish">
+                                            <option>[[#{home.demo.gold}]]</option>
+                                            <option>[[#{home.demo.silver}]]</option>
+                                        </select>
+                                    </label>
+                                </div>
+                                <button class="cta" type="submit">
+                                    [[#{home.demo.submit}]]
+                                    <span aria-hidden="true">→</span>
+                                </button>
+                            </form>
+                        </div>
+                        <div>
+                            <p class="panel-label">
+                                <span>02 /</span>
+                                [[#{home.demo.merchant}]]
+                            </p>
+                            <article class="card receipt" id="receipt" tabindex="-1" th:aria-label="#{home.demo.label}">
+                                <div class="receipt-head">
+                                    <strong>Pedido #1042</strong>
+                                    <span class="subtle">[[#{home.demo.order}]]</span>
+                                </div>
+                                <div class="product">
+                                    <img class="thumb" th:src="@{/images/caderno-floral.webp}" alt="">
+                                    <div>
+                                        <h3>[[#{home.demo.notebook}]]</h3>
+                                        <p class="subtle">[[#{home.demo.unit}]]</p>
+                                    </div>
+                                </div>
+                                <dl>
+                                    <div>
+                                        <dt>[[#{home.demo.name}]]</dt>
+                                        <dd id="order-name">Ana Clara</dd>
+                                    </div>
+                                    <div>
+                                        <dt>[[#{home.demo.cover}]]</dt>
+                                        <dd>Floral</dd>
+                                    </div>
+                                    <div>
+                                        <dt>[[#{home.demo.finish}]]</dt>
+                                        <dd id="order-finish">[[#{home.demo.gold}]]</dd>
+                                    </div>
+                                </dl>
+                            </article>
+                            <p class="status" role="status" id="status"></p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <section class="benefits wrap" aria-labelledby="beneficios">
+                <div>
+                    <p class="eyebrow">[[#{home.benefits.kicker}]]</p>
+                    <h2 id="beneficios">[[#{home.benefits.title}]]</h2>
+                </div>
+                <ul>
+                    <li>
+                        <h3>[[#{home.benefits.name}]]</h3>
+                        <p>[[#{home.benefits.nameText}]]</p>
+                    </li>
+                    <li>
+                        <h3>[[#{home.benefits.cover}]]</h3>
+                        <p>[[#{home.benefits.coverText}]]</p>
+                    </li>
+                    <li>
+                        <h3>[[#{home.benefits.reuse}]]</h3>
+                        <p>[[#{home.benefits.reuseText}]]</p>
+                    </li>
+                </ul>
+            </section>
+            <section class="plans" id="planos" aria-labelledby="plan-title">
+                <div class="wrap">
+                    <div class="intro">
+                        <div>
+                            <p class="eyebrow">[[#{home.plans.kicker}]]</p>
+                            <h2 id="plan-title">[[#{home.plans.title}]]</h2>
+                        </div>
+                        <p>[[#{home.plans.lead}]]</p>
+                    </div>
+                    <form class="market" method="get" th:action="@{/#planos}">
+                        <label for="market-country">[[#{home.country}]]</label>
+                        <select name="country" id="market-country">
+                            <option th:each="entry : ${countryOptions}" th:value="${entry.key}" th:text="${entry.value}" th:selected="${entry.key == publicMarket.country}"></option>
+                        </select>
+                        <button type="submit" class="cta">[[#{home.update}]]</button>
+                    </form>
+                    <div class="free">
+                        <h3>Free</h3>
+                        <p>
+                            <strong>[[#{home.free}]]</strong>
+                            [[#{home.free.description}]]
+                        </p>
+                        <a class="secondary" th:href="@{/install}">[[#{home.free.link}]]</a>
+                    </div>
+                    <div class="plan-grid">
+                        <article class="plan">
+                            <h3>[[#{home.essential}]]</h3>
+                            <p>[[#{home.essential.description}]]</p>
+                            <strong class="price">
+                                <span th:text="${publicMarket.essentialPrice}"></span>
+                                <small th:if="${publicMarket.essentialPrice != 'Consulte'}">[[#{home.month}]]</small>
+                            </strong>
+                            <small class="price-estimate" th:if="${publicMarket.essentialEstimate != null}" th:text="|≈ ${publicMarket.essentialEstimate}|"></small>
+                            <ul>
+                                <li>[[#{home.essential.choices}]]</li>
+                                <li>[[#{home.essential.templates}]]</li>
+                                <li th:with="plan=${planDefinitions['PREMIUM']}">
+                                    <span th:text="${plan.productLimit == -1} ? #{admin.billing.catalog.products.unlimited} : #{admin.billing.catalog.products(${plan.productLimit})}"></span>
+                                    ·
+                                    <span th:text="${plan.fieldLimit == -1} ? #{admin.billing.catalog.fields.unlimited} : #{admin.billing.catalog.fields(${plan.fieldLimit})}"></span>
+                                </li>
+                            </ul>
+                        </article>
+                        <article class="plan pro">
+                            <h3>Pro</h3>
+                            <p>[[#{home.pro.description}]]</p>
+                            <strong class="price">
+                                <span th:text="${publicMarket.proPrice}"></span>
+                                <small th:if="${publicMarket.proPrice != 'Consulte'}">[[#{home.month}]]</small>
+                            </strong>
+                            <small class="price-estimate" th:if="${publicMarket.proEstimate != null}" th:text="|≈ ${publicMarket.proEstimate}|"></small>
+                            <ul>
+                                <li>[[#{home.pro.includes}]]</li>
+                                <li>[[#{home.pro.quantity}]]</li>
+                                <li>[[#{home.pro.upload}]]</li>
+                                <li th:with="plan=${planDefinitions['PREMIUM_PLUS']}">
+                                    <span th:text="${plan.productLimit == -1} ? #{admin.billing.catalog.products.unlimited} : #{admin.billing.catalog.products(${plan.productLimit})}"></span>
+                                    ·
+                                    <span th:text="${plan.fieldLimit == -1} ? #{admin.billing.catalog.fields.unlimited} : #{admin.billing.catalog.fields(${plan.fieldLimit})}"></span>
+                                </li>
+                            </ul>
+                        </article>
+                        <article class="plan">
+                            <h3>Ultra</h3>
+                            <p>[[#{home.ultra.description}]]</p>
+                            <strong class="price">
+                                <span th:text="${publicMarket.ultraPrice}"></span>
+                                <small th:if="${publicMarket.ultraPrice != 'Consulte'}">[[#{home.month}]]</small>
+                            </strong>
+                            <small class="price-estimate" th:if="${publicMarket.ultraEstimate != null}" th:text="|≈ ${publicMarket.ultraEstimate}|"></small>
+                            <ul>
+                                <li>[[#{home.ultra.includes}]]</li>
+                                <li>[[#{home.ultra.upload}]]</li>
+                                <li>[[#{home.ultra.storage}]]</li>
+                                <li th:with="plan=${planDefinitions['PREMIUM_ULTRA']}">
+                                    <span th:text="${plan.productLimit == -1} ? #{admin.billing.catalog.products.unlimited} : #{admin.billing.catalog.products(${plan.productLimit})}"></span>
+                                    ·
+                                    <span th:text="${plan.fieldLimit == -1} ? #{admin.billing.catalog.fields.unlimited} : #{admin.billing.catalog.fields(${plan.fieldLimit})}"></span>
+                                </li>
+                                <li>[[#{home.ultra.support}]]</li>
+                            </ul>
+                        </article>
+                    </div>
+                    <p class="market-note" th:if="${publicMarket.estimateDate != null}">
+                        <span th:text="#{home.estimate(${publicMarket.estimateDate},${publicMarket.currency})}"></span>
+                        <a href="https://www.exchangerate-api.com">ExchangeRate-API</a>
+                    </p>
+                    <p class="market-note" th:if="${publicMarket.provider == 'Dodo Payments'}" th:text="#{home.taxes}"></p>
+                    <div class="plan-meta">
+                        <span th:text="#{home.currency(${publicMarket.currency})}"></span>
+                        <a class="secondary" th:href="@{/precos/}">[[#{home.compare}]]</a>
+                    </div>
+                </div>
+            </section>
+            <section class="closing" aria-labelledby="instalar">
+                <div class="wrap">
+                    <div class="closing-copy">
+                        <h2 id="instalar">[[#{home.closing.title}]]</h2>
+                        <p>[[#{home.closing.lead}]]</p>
+                        <a class="cta" th:href="@{/install}">
+                            [[#{home.install}]]
+                            <span aria-hidden="true">↗</span>
+                        </a>
+                    </div>
+                    <div class="detail" aria-hidden="true"></div>
+                </div>
+            </section>
+        </main>
+        <footer>
+            <div class="wrap">
+                <a class="brand" href="#inicio">
+                    <span class="mark" aria-hidden="true">C</span>
+                    Campos Personalizados
+                </a>
+                <div class="footer-links">
+                    <a th:href="@{/support/}">[[#{home.support}]]</a>
+                    <a th:href="@{/termos/}">[[#{home.terms}]]</a>
+                    <a th:href="@{/privacy/}">[[#{home.privacy}]]</a>
+                    <a th:href="@{/contato/}">[[#{home.contact}]]</a>
+                    <a th:href="@{/status/}">[[#{home.status}]]</a>
+                </div>
             </div>
-            <div class="landing-float-card"><span>✓</span><p><b>Pronto para vender</b><br>Campos exibidos no produto</p></div>
-        </div>
-    </section>
-
-    <section id="como-funciona" class="landing-section landing-steps">
-        <div class="landing-section-intro">
-            <p class="landing-kicker" th:text="#{landing.how.eyebrow}">Simples de configurar</p>
-            <h2 th:text="#{landing.how.title}">Da configuração ao pedido, sem complicação.</h2>
-        </div>
-        <div class="landing-step-grid">
-            <article><span>01</span><h3 th:text="#{landing.step.one.title}">Escolha o produto</h3><p th:text="#{landing.step.one.detail}">Defina quais produtos precisam receber informações personalizadas.</p></article>
-            <article><span>02</span><h3 th:text="#{landing.step.two.title}">Crie os campos</h3><p th:text="#{landing.step.two.detail}">Adicione textos, seleções ou instruções para o seu cliente preencher.</p></article>
-            <article><span>03</span><h3 th:text="#{landing.step.three.title}">Receba pedidos completos</h3><p th:text="#{landing.step.three.detail}">As informações acompanham o pedido para sua operação trabalhar com clareza.</p></article>
-        </div>
-    </section>
-
-    <section class="landing-section landing-benefits">
-        <div><p class="landing-kicker" th:text="#{landing.benefits.eyebrow}">Feito para a operação</p><h2 th:text="#{landing.benefits.title}">Uma experiência melhor para quem compra e para quem prepara.</h2></div>
-        <ul>
-            <li><span>✓</span><div><b th:text="#{landing.benefit.one.title}">Campos no lugar certo</b><p th:text="#{landing.benefit.one.detail}">O cliente informa o que você precisa antes de adicionar ao carrinho.</p></div></li>
-            <li><span>✓</span><div><b th:text="#{landing.benefit.two.title}">Visual alinhado à sua loja</b><p th:text="#{landing.benefit.two.detail}">Ajuste a aparência para manter a experiência consistente.</p></div></li>
-            <li><span>✓</span><div><b th:text="#{landing.benefit.three.title}">Cresce com sua operação</b><p th:text="#{landing.benefit.three.detail}">Comece simples e amplie produtos e campos quando precisar.</p></div></li>
-        </ul>
-    </section>
-
-    <section class="landing-section landing-price-callout">
-        <div><p class="landing-kicker">Planos transparentes</p><h2>Comece no seu ritmo.</h2><p>Assinaturas mensais para lojas que precisam vender produtos personalizados com clareza.</p></div>
-        <div class="landing-price-summary"><th:block th:replace="~{fragments/public-market :: selector}"></th:block><span>Essencial</span><strong><span th:text="${publicMarket.essentialPrice}"></span> <small>/mês</small></strong><small class="muted" th:if="${publicMarket.essentialEstimate != null}"><span th:text="|≈ ${publicMarket.essentialEstimate}/mês · estimativa de ${publicMarket.estimateDate}. Cobrança em USD.|">Estimativa</span> <a href="https://www.exchangerate-api.com">Rates By Exchange Rate API</a></small><p>10 produtos personalizados · 3 campos por produto</p><a class="landing-secondary" th:href="@{/precos/}">Ver todos os planos →</a></div>
-    </section>
-
-    <section class="landing-final"><p th:text="#{landing.final.eyebrow}">Campos Personalizados para Nuvemshop</p><h2 th:text="#{landing.final.title}">Deixe cada pedido pronto para produzir.</h2><a class="landing-cta light" th:href="@{/install}"><span th:text="#{landing.install}">Instalar na Nuvemshop</span><span aria-hidden="true">→</span></a></section>
-</main>
-<footer class="landing-footer"><span>© <span th:text="${#dates.year(#dates.createNow())}">2026</span> <span th:text="#{common.app.name}">Campos Personalizados</span></span><span th:if="${!#strings.isEmpty(companyLegalName)}">Responsável pelo serviço: <span th:text="${companyLegalName}">Nome completo</span></span><a th:href="@{/precos/}">Preços</a><a th:href="@{/termos/}">Termos</a><a th:href="@{/privacy/}" th:text="#{landing.privacy}">Privacidade</a><a th:href="@{/contato/}">Contato</a><span class="landing-footer-status"><a th:href="@{/status/}" th:text="#{status.title}">Status do serviço</a><small th:text="#{common.app.version(${assetVersion})}">Versão dev</small></span></footer>
-</body>
+            <div class="wrap legal">
+                <span th:if="${!#strings.isEmpty(companyLegalName)}" th:text="${companyLegalName}"></span>
+                <small th:text="#{common.app.version(${assetVersion})}"></small>
+            </div>
+        </footer>
+    </body>
 </html>
