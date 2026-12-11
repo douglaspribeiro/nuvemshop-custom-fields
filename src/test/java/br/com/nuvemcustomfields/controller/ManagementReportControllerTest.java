@@ -34,7 +34,8 @@ class ManagementReportControllerTest {
 
     private final ManagementReportService management = mock(ManagementReportService.class);
     private final PlanPerformanceReportService performance = mock(PlanPerformanceReportService.class);
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new ManagementReportController(management, performance))
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new ManagementReportController(management, performance,
+                    mock(br.com.nuvemcustomfields.service.BuyerStorageUsageService.class)))
             .addInterceptors(new BackofficeSessionInterceptor()).build();
 
     @Test

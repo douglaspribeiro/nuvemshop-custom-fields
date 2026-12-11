@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.dto.WebhookPayload;
+import br.com.nuvemcustomfields.restock.RestockAccess;
 import br.com.nuvemcustomfields.service.LgpdWebhookService;
 import br.com.nuvemcustomfields.service.WebhookLifecycleService;
 import br.com.nuvemcustomfields.service.WebhookSecurityService;
@@ -24,12 +25,15 @@ public class WebhookController {
     private final WebhookLifecycleService lifecycleService;
     private final LgpdWebhookService lgpdWebhookService;
 
+    private final RestockAccess restock;
+
     public WebhookController(
             ObjectMapper objectMapper,
             WebhookSecurityService securityService,
             WebhookLifecycleService lifecycleService,
-            LgpdWebhookService lgpdWebhookService
+            LgpdWebhookService lgpdWebhookService, RestockAccess restock
     ) {
+        this.restock = restock;
         this.objectMapper = objectMapper;
         this.securityService = securityService;
         this.lifecycleService = lifecycleService;
@@ -49,6 +53,7 @@ public class WebhookController {
         WebhookPayload payload = objectMapper.readValue(body, WebhookPayload.class);
         LOGGER.info("webhook.receive.valid event={} store_id={}", payload.event(), payload.storeId());
         lifecycleService.handle(payload);
+        restock.ncEvent(payload);
         LOGGER.info("webhook.receive.done event={} store_id={}", payload.event(), payload.storeId());
         return ResponseEntity.noContent().build();
     }

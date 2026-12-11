@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.entity.SupportApp;
 import br.com.nuvemcustomfields.properties.SesProperties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,13 +47,15 @@ class SupportEmailNotifierTest {
         byte[] checkout = {4, 5, 6};
         var withImages = new SupportReplyEvent(reply.ticketId(), reply.recipient(), reply.subject(), reply.message(), List.of(
                 new SupportReplyEvent.Attachment("imagem-1.png", "image/png", cart),
-                new SupportReplyEvent.Attachment("imagem-2.png", "image/png", checkout)));
+                new SupportReplyEvent.Attachment("imagem-2.png", "image/png", checkout)), SupportApp.COMPLEMENTS);
         new SupportEmailNotifier(configured, "https://app.example.com", sender).onReply(withImages);
         verify(sender).send(message);
         message.saveChanges();
         Multipart mixed = (Multipart) message.getContent();
         assertThat(mixed.getCount()).isEqualTo(3);
-        assertThat(MailTestSupport.body(message, "text/plain")).contains(reply.message());
+        assertThat(message.getSubject()).contains("Complementos de Produto");
+        assertThat(MailTestSupport.body(message, "text/plain")).contains(reply.message(), "Complementos de Produto",
+                "https://app.example.com/support/tickets/10?app=complements");
         assertThat(mixed.getBodyPart(1).getFileName()).isEqualTo("imagem-1.png");
         assertThat(mixed.getBodyPart(1).getInputStream().readAllBytes()).containsExactly(cart);
         assertThat(mixed.getBodyPart(2).getFileName()).isEqualTo("imagem-2.png");

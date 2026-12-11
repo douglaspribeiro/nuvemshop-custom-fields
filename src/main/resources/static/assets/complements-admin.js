@@ -33,6 +33,9 @@
         const units = quantity.querySelector("[data-preview-units]");
         const subtotal = quantity.querySelector("[data-preview-subtotal]");
         const decrease = quantity.querySelector('[data-preview-step="-1"]');
+        const orderLine = preview.querySelector("[data-order-line]");
+        const orderCalculation = preview.querySelector("[data-order-calculation]");
+        const orderEmpty = preview.querySelector("[data-order-empty]");
         let loaded = false;
         let count = 1;
         let unitPrice;
@@ -58,6 +61,12 @@
             subtotal.textContent = formatter && unitPrice != null
                 ? preview.dataset.total + ": " + formatter.format(unitPrice * count) : "";
             subtotal.hidden = !subtotal.textContent;
+            if (orderLine) {
+                orderLine.hidden = !checkbox.checked || !Number.isFinite(unitPrice);
+                orderEmpty.hidden = checkbox.checked;
+                orderCalculation.textContent = orderLine.hidden ? "" :
+                    count + " × " + formatter.format(unitPrice) + " = " + formatter.format(unitPrice * count);
+            }
         }
 
         for (const row of details.querySelectorAll(".complement-color-input")) {
@@ -80,15 +89,25 @@
         details.addEventListener("toggle", async () => {
             if (!details.open || loaded) return;
             loaded = true;
+            if (orderLine) {
+                status.textContent = orderLine.parentElement.dataset.loading;
+                status.hidden = false;
+            }
             try {
                 const response = await fetch(preview.dataset.url, {headers: {Accept: "application/json"}});
                 if (!response.ok) throw new Error("catalog_preview_unavailable");
                 const data = await response.json();
                 const currency = data.currency && {style: "currency", currency: data.currency};
                 formatter = new Intl.NumberFormat(locale, currency || {});
-                if (data.price) {
+                if (orderLine) {
+                    const raw = String(data.price ?? "").trim();
+                    if (!/^\d+(?:\.\d+)?$/.test(raw) || !Number.isFinite(Number(raw))) {
+                        throw new Error("catalog_price_unavailable");
+                    }
+                }
+                if (data.price || (orderLine && data.price === 0)) {
                     unitPrice = Number(data.price);
-                    price.textContent = formatter.format(unitPrice) + " " + preview.dataset.unit;
+                    price.textContent = "+ " + formatter.format(unitPrice) + " " + preview.dataset.unit;
                 }
                 if (data.image) image.src = data.image;
                 status.hidden = true;

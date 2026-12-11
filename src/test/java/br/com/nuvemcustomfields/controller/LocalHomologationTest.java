@@ -7,7 +7,7 @@ import br.com.nuvemcustomfields.service.NuvemshopApiClient;
 import br.com.nuvemcustomfields.service.LocalNuvemshopApiClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -75,6 +75,44 @@ class LocalHomologationTest {
                 .andExpect(jsonPath("$.redirect").value("/admin/products/900001/fields"));
         mvc.perform(get("/public/stores/"+store.getStoreId()+"/personalization").param("productId","900001"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.fields[0].label").value("Nome"));
+    }
+
+    @Test void temporalTemplateIsSavedAppliedAndPublished() throws Exception {
+        var entry = mvc.perform(post("/local/homologacao").param("accessKey", "local-key-12345678901234567890"))
+                .andExpect(redirectedUrl("/admin")).andReturn();
+        var session = (MockHttpSession) entry.getRequest().getSession();
+        var owner = stores.findByStoreId(LocalHomologationGuard.STORE_ID).orElseThrow();
+        owner.setPlan(PlanType.PREMIUM_ULTRA);
+        stores.saveAndFlush(owner);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        String definitions = """
+            {"name":"Temporal local","fields":[
+              {"label":"Data","fieldType":"DATE","maxLength":40,"required":true,"temporalMin":"2028-02-29","temporalMax":"2028-03-07","temporalDays":"2"},
+              {"label":"Hora","fieldType":"TIME","maxLength":40,"required":true,"temporalMin":"09:00","temporalMax":"18:00"},
+              {"label":"Data e hora","fieldType":"DATE_TIME","maxLength":40,"required":true,"temporalZone":"America/New_York"}
+            ]}
+            """;
+        var created = mvc.perform(post("/admin/templates").session(session).header("X-NCF-Action", "template-write")
+                .contentType("application/json").content(definitions)).andExpect(status().isOk()).andReturn();
+        String key = mapper.readTree(created.getResponse().getContentAsString()).path("key").asText();
+        var review = mvc.perform(get("/admin/templates/review").session(session).param("key", key).param("productId", "900002"))
+                .andExpect(status().isOk()).andReturn();
+        var preview = (br.com.nuvemcustomfields.service.StoreTemplateService.Preview) review.getModelAndView().getModel().get("preview");
+        String body = mapper.writeValueAsString(java.util.Map.of("key", key, "productId", 900002, "mode", "REPLACE",
+                "confirmed", true, "requestId", java.util.UUID.randomUUID().toString(), "reviewToken", preview.reviewToken()));
+        mvc.perform(post("/admin/templates/apply").session(session).header("X-NCF-Action", "template-write")
+                .contentType("application/json").content(body)).andExpect(status().isOk());
+        mvc.perform(get("/public/stores/" + LocalHomologationGuard.STORE_ID + "/personalization").param("productId", "900002"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fields[0].fieldType").value("DATE"))
+                .andExpect(jsonPath("$.fields[0].temporalMin").value("2028-02-29"))
+                .andExpect(jsonPath("$.fields[0].temporalDays").value("2"))
+                .andExpect(jsonPath("$.fields[1].fieldType").value("TIME"))
+                .andExpect(jsonPath("$.fields[1].temporalMax").value("18:00"))
+                .andExpect(jsonPath("$.fields[2].fieldType").value("DATE_TIME"))
+                .andExpect(jsonPath("$.fields[2].temporalZone").value("America/New_York"));
+        owner.setPlan(PlanType.FREE);
+        stores.saveAndFlush(owner);
     }
 
 }

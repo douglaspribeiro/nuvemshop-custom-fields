@@ -6,6 +6,7 @@
 export type Lang = "pt" | "es";
 
 type Dictionary = {
+    personalizeProduct: string;
     personalizationPaused: string;
     quantityInvalid: string;
     quantityMin: (min: number) => string;
@@ -18,12 +19,14 @@ type Dictionary = {
 	required: string;
 	maxLength: (max: number) => string;
 	number: string;
+    temporal: Record<"format" | "range" | "day" | "zone", string>;
 	select: string;
 	pattern: string;
 	checkoutTitle: string;
 };
 
 const PT: Dictionary = {
+    personalizeProduct: "Personalize seu produto",
     quantityRange: (min,max) => max != null ? (min === max ? `Escolha ${max} unidades.` : min > 0 ? `Escolha de ${min} a ${max} unidades.` : `Escolha até ${max} unidades.`) : min > 0 ? `Escolha pelo menos ${min} unidades.` : "",
     quantityInvalid: "Informe quantidades inteiras a partir de zero nas opções disponíveis.",
     quantityMin: min => `Escolha pelo menos ${min} unidades no total.`,
@@ -36,12 +39,19 @@ const PT: Dictionary = {
 	required: "Campo obrigatorio.",
 	maxLength: (max) => `Use no maximo ${max} caracteres.`,
 	number: "Informe um numero valido.",
+    temporal: {
+        format: "Informe uma data ou hora válida no formato indicado.",
+        range: "Informe um valor dentro dos limites permitidos.",
+        day: "Selecione um dia da semana permitido.",
+        zone: "Escolha um horário que ocorra uma única vez no fuso da loja.",
+    },
 	select: "Selecione uma opcao valida.",
 	pattern: "Formato invalido.",
 	checkoutTitle: "Itens Personalizados",
 };
 
 const ES: Dictionary = {
+    personalizeProduct: "Personaliza tu producto",
     quantityRange: (min,max) => max != null ? (min === max ? `Elegí ${max} unidades.` : min > 0 ? `Elegí de ${min} a ${max} unidades.` : `Elegí hasta ${max} unidades.`) : min > 0 ? `Elegí al menos ${min} unidades.` : "",
     quantityInvalid: "Ingresá cantidades enteras desde cero en las opciones disponibles.",
     quantityMin: min => `Elegí al menos ${min} unidades en total.`,
@@ -54,6 +64,12 @@ const ES: Dictionary = {
 	required: "Campo obligatorio.",
 	maxLength: (max) => `Usá como máximo ${max} caracteres.`,
 	number: "Ingresá un número válido.",
+    temporal: {
+        format: "Ingresá una fecha u hora válida en el formato indicado.",
+        range: "Ingresá un valor dentro de los límites permitidos.",
+        day: "Seleccioná un día de la semana permitido.",
+        zone: "Elegí un horario que ocurra una sola vez en la zona horaria de la tienda.",
+    },
 	select: "Seleccioná una opción válida.",
 	pattern: "Formato inválido.",
 	checkoutTitle: "Ítems Personalizados",

@@ -5,7 +5,14 @@ import br.com.nuvemcustomfields.entity.*;
 /** Definitions only. Never serialize entities, buyer values or order/upload records. */
 public record TemplateFieldDefinition(String label,FieldType fieldType,boolean required,Integer maxLength,
         String placeholder,String validationPattern,String optionsText,String imageOptionsJson,
-        boolean showImageZoom,Integer mobileImageColumns,Integer maxFiles,Boolean showColorNames,Integer minSelections,Integer maxSelections,Integer quantityColumns) {
+        boolean showImageZoom,Integer mobileImageColumns,Integer maxFiles,Boolean showColorNames,Integer minSelections,Integer maxSelections,Integer quantityColumns,
+        String temporalMin,String temporalMax,String temporalDays,String temporalZone) {
+    public TemplateFieldDefinition(String label,FieldType fieldType,boolean required,Integer maxLength,
+            String placeholder,String validationPattern,String optionsText,String imageOptionsJson,
+            boolean showImageZoom,Integer mobileImageColumns,Integer maxFiles,Boolean showColorNames,Integer minSelections,Integer maxSelections,Integer quantityColumns) {
+        this(label,fieldType,required,maxLength,placeholder,validationPattern,optionsText,imageOptionsJson,
+                showImageZoom,mobileImageColumns,maxFiles,showColorNames,minSelections,maxSelections,quantityColumns,null,null,null,null);
+    }
     public TemplateFieldDefinition(String label,FieldType fieldType,boolean required,Integer maxLength,
             String placeholder,String validationPattern,String optionsText,String imageOptionsJson,
             boolean showImageZoom,Integer mobileImageColumns,Integer maxFiles,Boolean showColorNames,Integer minSelections,Integer maxSelections) {
@@ -34,16 +41,20 @@ public record TemplateFieldDefinition(String label,FieldType fieldType,boolean r
     public static TemplateFieldDefinition from(PersonalizationField field) {
         return new TemplateFieldDefinition(field.getLabel(),field.getFieldType(),field.isRequired(),field.getMaxLength(),
                 field.getPlaceholder(),field.getValidationPattern(),field.getOptionsText(),field.getImageOptionsJson(),
-                field.isShowImageZoom(),field.getMobileImageColumns(),field.getMaxFiles(),field.isShowColorNames(),field.getMinSelections(),field.getMaxSelections(),field.getQuantityColumns());
+                field.isShowImageZoom(),field.getMobileImageColumns(),field.getMaxFiles(),field.isShowColorNames(),field.getMinSelections(),field.getMaxSelections(),field.getQuantityColumns(),
+                field.getTemporalMin(),field.getTemporalMax(),field.getTemporalDays(),field.getTemporalZone());
     }
     public static TemplateFieldDefinition from(FieldForm field) {
         return new TemplateFieldDefinition(field.getLabel(),field.getFieldType(),field.isRequired(),field.getMaxLength(),
                 field.getPlaceholder(),field.getValidationPattern(),field.getOptionsText(),field.getImageOptionsJson(),
-                field.isShowImageZoom(),field.getMobileImageColumns(),field.getMaxFiles(),field.isShowColorNames(),field.getMinSelections(),field.getMaxSelections(),field.getQuantityColumns());
+                field.isShowImageZoom(),field.getMobileImageColumns(),field.getMaxFiles(),field.isShowColorNames(),field.getMinSelections(),field.getMaxSelections(),field.getQuantityColumns(),
+                field.getTemporalMin(),field.getTemporalMax(),field.getTemporalDays(),field.getTemporalZone());
     }
     public FieldForm toForm(int order) {
         var form=new FieldForm();form.setLabel(label);form.setFieldType(fieldType);form.setRequired(required);
         form.setQuantityColumns(quantityColumns);
+        form.setTemporalMin(temporalMin);form.setTemporalMax(temporalMax);
+        form.setTemporalDays(temporalDays);form.setTemporalZone(temporalZone);
         form.setMinSelections(minSelections);form.setMaxSelections(maxSelections);
         form.setMaxLength(maxLength);form.setPlaceholder(placeholder);form.setValidationPattern(validationPattern);
         form.setOptionsText(optionsText);form.setImageOptionsJson(imageOptionsJson);form.setShowImageZoom(showImageZoom);

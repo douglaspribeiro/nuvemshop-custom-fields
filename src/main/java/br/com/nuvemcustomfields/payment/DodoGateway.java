@@ -104,7 +104,7 @@ public abstract class DodoGateway implements PaymentGateway {
     /** Called only by an authenticated backoffice save. Metadata prevents taking over another discount. */
     public JsonNode synchronizeDiscount(UpgradeCoupon coupon, List<String> productIds) {
         if (!operational() || productIds.isEmpty() || coupon.getEnvironment()!=environment()
-                || coupon.getProvider()!=PaymentProviderType.DODO || coupon.getPurpose()!=UpgradeCoupon.Purpose.FIRST_PAYMENT)
+                || coupon.getProvider()!=PaymentProviderType.DODO || !coupon.getPurpose().appliesToSubscription())
             throw new IllegalArgumentException("Configure o Dodo, o ambiente e os produtos do plano antes de ativar o cupom.");
         return synchronizeManagedDiscount(coupon.getCode(),coupon.getDiscountPercent().movePointRight(2).intValueExact(),
                 coupon.getStartsAt(),coupon.getEndsAt(),coupon.getMaxUses(),Map.of("ncf_coupon_id",coupon.getId().toString()),productIds);

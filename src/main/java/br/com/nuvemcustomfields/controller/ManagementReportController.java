@@ -5,6 +5,7 @@ import br.com.nuvemcustomfields.dto.SubscriptionReportSelection.Axis;
 import br.com.nuvemcustomfields.dto.SubscriptionReportSelection.Period;
 import br.com.nuvemcustomfields.service.ManagementReportService;
 import br.com.nuvemcustomfields.service.PlanPerformanceReportService;
+import br.com.nuvemcustomfields.service.BuyerStorageUsageService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -29,8 +30,12 @@ public class ManagementReportController {
             "Motivo MRR", "Repasse líquido");
     private final ManagementReportService management;
     private final PlanPerformanceReportService performance;
-    public ManagementReportController(ManagementReportService management, PlanPerformanceReportService performance) {
-        this.management = management; this.performance = performance;
+    private final BuyerStorageUsageService uploads;
+    public ManagementReportController(ManagementReportService management, PlanPerformanceReportService performance,
+                                      BuyerStorageUsageService uploads) {
+        this.management = management;
+        this.performance = performance;
+        this.uploads = uploads;
     }
 
     @GetMapping("/backoffice/reports")
@@ -46,6 +51,7 @@ public class ManagementReportController {
         response.setHeader("Cache-Control", "no-store");
         model.addAttribute("report", report);
         model.addAttribute("performance", performance.report(range[0], range[1]));
+        model.addAttribute("uploads", uploads.report());
         model.addAttribute("subscriptionSelection", SubscriptionReportSelection.from(report.subscriptions(), period));
         model.addAttribute("subscriptionAxes", Axis.values());
         return "backoffice/reports";

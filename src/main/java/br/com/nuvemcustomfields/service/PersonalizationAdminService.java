@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class PersonalizationAdminService {
@@ -79,24 +80,55 @@ public class PersonalizationAdminService {
 
     @Transactional(readOnly = true)
     public PersonalizationRule requireRuleWithFields(Long storeId, Long productId) {
-        PersonalizationRule rule = ruleRepository.findWithFieldsByStoreIdAndProductId(storeId, productId)
+        return findRuleWithFields(storeId, productId)
                 .orElseThrow(() -> new IllegalArgumentException("Regra de personalizacao nao encontrada."));
-        rule.getFields().sort(Comparator.comparing(PersonalizationField::getSortOrder).thenComparing(PersonalizationField::getId));
-        return rule;
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<PersonalizationRule> findRuleWithFields(Long storeId, Long productId) {
+        return ruleRepository.findWithFieldsByStoreIdAndProductId(storeId, productId).map(rule -> {
+            rule.getFields().sort(Comparator.comparing(PersonalizationField::getSortOrder).thenComparing(PersonalizationField::getId));
+            return rule;
+        });
     }
 
     @Transactional
     public void addField(Long storeId, Long productId, FieldForm form) {
+        addField(storeId, productId, form, null);
+    }
+
+    @Transactional
+    public void addField(Long storeId, Long productId, FieldForm form, Long duplicateFieldId) {
+        addField(storeId, productId, form, duplicateFieldId, null);
+    }
+
+    @Transactional
+    public void addField(Long storeId, Long productId, FieldForm form, Long duplicateFieldId, Long variantId) {
         images.lockStore(storeId);
         PersonalizationRule rule = ruleRepository.findByStoreIdAndProductId(storeId, productId)
                 .orElseThrow(() -> new IllegalArgumentException("Regra de personalizacao nao encontrada."));
+        if (rule.usesIndependentVariants() != (variantId != null)) {
+            throw new IllegalArgumentException("variant.selection.invalid");
+        }
+        var scoped = rule.fieldsForVariant(variantId);
+        if (duplicateFieldId != null || variantId != null) {
+            var store = stores.findActiveByStoreId(storeId)
+                    .orElseThrow(() -> new IllegalArgumentException("editor.duplicate.unavailable"));
+            long limit = limits.fieldLimit(store.getEffectivePlan());
+            if (limit >= 0 && scoped.size() >= limit) throw new IllegalArgumentException("flash.field.limit");
+            if (duplicateFieldId != null && scoped.stream().noneMatch(field -> field.getId().equals(duplicateFieldId))) {
+                throw new IllegalArgumentException("editor.duplicate.unavailable");
+            }
+        }
         PersonalizationField field = new PersonalizationField();
         validateImagePlan(storeId, productId, form);
         applyForm(field, form);
         field.setRule(rule);
+        field.setVariantId(variantId);
         fieldRepository.saveAndFlush(field);
+        rule.getFields().add(field);
         remember(field);
-        images.bind(field, field.imageOptions());
+        images.bind(field, field.imageOptions(), duplicateFieldId);
     }
 
     @Transactional
@@ -187,6 +219,7 @@ public class PersonalizationAdminService {
     }
 
     void applyForm(PersonalizationField field, FieldForm form) {
+        if (!form.isTemporalConfigurationValid()) throw new IllegalArgumentException("temporal.configuration.invalid");
         if (!form.isCheckboxSelectionsValid()) throw new IllegalArgumentException(
                 form.getFieldType() == FieldType.QUANTITY_SELECT ? "quantity.limits.invalid" : "checkbox.selections.invalid");
         if (!form.isColorOptionsValid()) throw new IllegalArgumentException("color.options.invalid");
@@ -220,6 +253,18 @@ public class PersonalizationAdminService {
             field.setMaxLength(100);
             field.setValidationPattern(null);
         }
+        boolean temporal = form.getFieldType().isTemporal();
+        field.setTemporalMin(temporal ? TemporalFieldConfiguration.optional(form.getTemporalMin()) : null);
+        field.setTemporalMax(temporal ? TemporalFieldConfiguration.optional(form.getTemporalMax()) : null);
+        field.setTemporalDays(temporal && form.getFieldType() != FieldType.TIME
+                ? TemporalFieldConfiguration.normalizeDays(form.getTemporalDays()) : null);
+        field.setTemporalZone(form.getFieldType() == FieldType.DATE_TIME
+                ? TemporalFieldConfiguration.optional(form.getTemporalZone()) : null);
+        if (temporal) {
+            field.setOptionsText(null);
+            field.setPlaceholder(null);
+            field.setValidationPattern(null);
+        }
         field.setSortOrder(form.getSortOrder() == null ? 0 : form.getSortOrder());
         if (form.getFieldType() == FieldType.COLOR_SELECT) {
             field.setOptionsText(ColorOptions.normalize(form.getOptionsText()));
@@ -229,8 +274,13 @@ public class PersonalizationAdminService {
 
     @Transactional
     public void reorderFields(Long storeId, Long productId, List<Long> ids) {
+        reorderFields(storeId, productId, ids, null);
+    }
+
+    @Transactional
+    public void reorderFields(Long storeId, Long productId, List<Long> ids, Long variantId) {
         images.lockStore(storeId);
-        var current = requireRuleWithFields(storeId, productId).getFields();
+        var current = requireRuleWithFields(storeId, productId).fieldsForVariant(variantId);
         var expected = current.stream().map(PersonalizationField::getId).collect(java.util.stream.Collectors.toSet());
         if (ids == null || ids.size() != expected.size() || !expected.equals(new java.util.HashSet<>(ids)))
             throw new IllegalArgumentException("fields.order.invalid");
