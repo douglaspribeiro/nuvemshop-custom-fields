@@ -427,3 +427,34 @@ it("blocks legacy submit with visible alert when cart already has same variant w
     expect(ev.defaultPrevented).toBe(true);
     expect(form.querySelector(".ncf-cart-conflict")?.textContent).toContain("já está no carrinho com outros dados");
 });
+
+it("renders distinct fields and clears answers between two configured combinations", async () => {
+    dom = new JSDOM(`<head><script src="https://campos-personalizados.wzhub.pro/assets/nuvemshop-personalizer.js?store=123"></script></head>
+        <body><form id="product_form" data-product-id="456"><input name="variant_id" value="101"><button type="submit">Comprar</button></form></body>`,
+        { url: "https://store.test/products/test", runScripts: "outside-only" });
+    const name = { label: "Nome", propertyName: "Nome", fieldType: "TEXT", required: true };
+    Object.assign(dom.window, { fetch: vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+        enabled: true, variantRestricted: true, variantIds: [101, 102], fields: [], style: {},
+        variantFields: { 101: [name], 102: [name, { ...name, label: "Número", propertyName: "Número" }] }
+    }) }) });
+    Object.defineProperty(dom.window.document, "readyState", { value: "complete", configurable: true });
+    dom.window.eval(source);
+    const form = dom.window.document.querySelector("form")!;
+    const field = (key: string) => form.querySelector<HTMLInputElement>(`[name="properties[${key}]"]`);
+    const change = (id: string) => {
+        const input = form.querySelector<HTMLInputElement>('[name="variant_id"]')!;
+        input.value = id;
+        input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    };
+    await vi.waitFor(() => expect(field("Nome"), form.outerHTML).not.toBeNull());
+    field("Nome")!.value = "Ana";
+    expect(field("Número")).toBeNull();
+    change("102");
+    expect(field("Nome")?.value).toBe("");
+    expect(field("Número")).not.toBeNull();
+    change("103");
+    expect(field("Nome")).toBeNull();
+    change("101");
+    expect(field("Nome")?.value).toBe("");
+    expect(field("Número")).toBeNull();
+});

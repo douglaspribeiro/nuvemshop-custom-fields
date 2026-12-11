@@ -75,6 +75,13 @@
     installQuickBuyFields();
     ready(initialize);
 
+    function normalizeVariantFields(config) {
+        if (!config?.variantFields) return config;
+        const fields = Object.entries(config.variantFields).flatMap(([id, list]) =>
+            list.map(field => ({ ...field, variantId: Number(id) })));
+        return { ...config, fields, independentVariants: true };
+    }
+
     function installQuickBuyFields() {
         const policies = new Map();
         const replaying = new WeakSet();
@@ -95,7 +102,7 @@
                     if (typeof config?.enabled !== "boolean" || (config.enabled && !Array.isArray(config.fields))) {
                         throw new Error("quick_buy_policy_invalid");
                     }
-                    return config;
+                    return normalizeVariantFields(config);
                 }).catch(() => {
                     // Sem política, a página do produto é o caminho para conferir os campos.
                     policies.delete(productId);
@@ -212,6 +219,7 @@
 
         track("load_config", { storeId: storeId, productId: productId });
         loadConfig(productId, async function (config) {
+            config = normalizeVariantFields(config);
             const catalog = config?.complements ? await loadComplements(productId) : null;
             if (!form.isConnected) return;
             if (config && config.paused === true) {
@@ -769,17 +777,17 @@
         const container = document.createElement("div");
         container.className = "ncf-personalization";
         applyProductTextColor(container, style);
-        if (fields.length > 1) {
-            const heading = document.createElement("h3");
-            heading.className = "ncf-fields-title";
-            heading.textContent = String(locale || document.documentElement.lang).toLowerCase().startsWith("es")
-                ? "Personaliza tu producto" : "Personalize seu produto";
-            container.appendChild(heading);
-        }
-
         const locale = config?.locale || style?.locale || document.documentElement.lang || "";
-        function populate() {
-            container.replaceChildren(...fields.map(field => renderField(field, locale, !config?.variantRestricted)));
+        function populate(activeFields = fields) {
+            const nodes = activeFields.map(field => renderField(field, locale, !config?.variantRestricted));
+            if (activeFields.length > 1) {
+                const heading = document.createElement("h3");
+                heading.className = "ncf-fields-title";
+                heading.textContent = locale.toLowerCase().startsWith("es")
+                    ? "Personaliza tu producto" : "Personalize seu produto";
+                nodes.unshift(heading);
+            }
+            container.replaceChildren(...nodes);
         }
 
         insertBeforePurchase(targetForm, container);
@@ -795,13 +803,14 @@
             const allowed = config.variantIds?.includes(selected) === true;
             const conflictNotice = targetForm.querySelector(".ncf-cart-conflict");
             if (conflictNotice) conflictNotice.remove();
-            if (previous !== allowed) {
+            const scope = config.independentVariants ? selected : allowed;
+            if (!Object.is(previous, scope)) {
                 container.querySelectorAll(".ncf-field").forEach(widget =>
                     widget.dispatchEvent(new Event("ncf-upload-consumed")));
                 container.replaceChildren();
                 container.hidden = !allowed;
-                previous = allowed;
-                if (allowed) populate();
+                previous = scope;
+                if (allowed) populate(config.independentVariants ? fields.filter(field => field.variantId === selected) : fields);
             }
             return allowed;
         };
@@ -975,7 +984,10 @@
         }
 
         const validateFields = (event) => {
-            const currentFields = targetForm.ncfSyncVariant?.() === false ? [] : fields;
+            const allowed = targetForm.ncfSyncVariant?.() !== false;
+            const selected = Number(formVariantId(targetForm));
+            const currentFields = !allowed ? [] : targetForm.ncfVariantConfig?.independentVariants
+                ? fields.filter(field => field.variantId === selected) : fields;
             const staleConflict = targetForm.querySelector(".ncf-cart-conflict");
             if (staleConflict) staleConflict.remove();
             for (const field of currentFields) {

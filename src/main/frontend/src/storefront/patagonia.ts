@@ -1,5 +1,5 @@
 import { colorChoices } from './color-options';
-import { personalizationAllowed, eventVariant, conflictsWithCart } from "../shared/variants";
+import { changesFieldScope, personalizationAllowed, eventVariant, conflictsWithCart, fieldsForVariant } from "../shared/variants";
 import { imageChoices } from "./image-options";
 import { buyerUploadControl } from "./buyer-upload-dom";
 import { createBuyerUploads } from "./buyer-uploads";
@@ -98,11 +98,11 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		variantId = null;
 	}
     function updateVariant(next: number | null) {
-        const wasAllowed = config && personalizationAllowed(config, variantId);
+        const changed = config && changesFieldScope(config, variantId, next);
         if (next !== variantId) clearCartConflict();
         variantId = next;
         const allowed = config && personalizationAllowed(config, variantId);
-        if (wasAllowed !== allowed) {
+        if (changed) {
             draftGeneration++;
             for (const element of container?.querySelectorAll(".ncf-field") ?? []) element.dispatchEvent(new Event("ncf-upload-consumed"));
             container?.remove(); container = null; controls.clear(); checkboxGroups.clear(); quantityGroups.clear();
@@ -136,6 +136,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		if (!config || (!config.paused && (!config.enabled || !config.fields.length))) return;
         if (variantId == null) variantId = variantFromControls(runtime.getState());
         if (!personalizationAllowed(config, variantId)) return;
+        const activeFields = fieldsForVariant(config, variantId);
 		const slot = document.querySelector(SLOT);
         if (config.paused && slot?.textContent?.includes(messages(config.locale).personalizationPaused)) {
             container?.remove(); container = null; return;
@@ -170,13 +171,13 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		container.append(style);
 		const color = normalizedColor(config.style?.productTextColor);
 		if (color) container.style.color = color;
-		if (config.fields.length > 1) {
+		if (activeFields.length > 1) {
             const heading = document.createElement("h3");
             heading.style.cssText = "margin:0;color:inherit;font-family:inherit;font-size:1.125em;line-height:1.35;font-weight:600";
             heading.textContent = messages(config.locale).personalizeProduct;
             container.append(heading);
         }
-		config.fields.forEach((field, index) => {
+		activeFields.forEach((field, index) => {
             const key = keyOf(field);
             if (field.fieldType === "FILE_UPLOAD") {
                 const upload=buyerUploadControl(runtime.getState().store.id,productId!,field,!config?.variantRestricted);
@@ -332,9 +333,10 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		event.stopImmediatePropagation();
 		if (pending || verifyingUploads) return;
         const checkedVariant = variantId, checkedDraft = draftGeneration;
+        const activeFields = fieldsForVariant(config, checkedVariant);
         const values = readValues();
 		for (const input of controls.values()) input.setCustomValidity("");
-		const errors = validate(config.fields, values, config.locale);
+		const errors = validate(activeFields, values, config.locale);
 		for (const error of errors) controls.get(error.propertyName)?.setCustomValidity(error.message);
 		if (errors.length) {
 			const input = controls.get(errors[0].propertyName);
@@ -342,12 +344,12 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 			input?.reportValidity();
 			return;
 		}
-        if(config.fields.some(field=>field.fieldType === "FILE_UPLOAD")) {
+        if(activeFields.some(field=>field.fieldType === "FILE_UPLOAD")) {
             verifyingUploads=true;
             const checkedProduct=productId;
             try {
                 const client=createBuyerUploads(state.store.id,productId!);
-                await Promise.all(config.fields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>client.ensure(String(values[keyOf(field)] || ""))));
+                await Promise.all(activeFields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>client.ensure(String(values[keyOf(field)] || ""))));
             } catch(error) {status(error instanceof Error?error.message:"Reenvie o arquivo para continuar.");return;}
             finally{verifyingUploads=false;}
             if(productId!==checkedProduct || disposed || variantId!==checkedVariant || draftGeneration!==checkedDraft)return;
@@ -359,7 +361,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		const quantityInput = root.querySelector<HTMLInputElement>('input[name="quantity"]');
 		const quantity = quantityInput ? Number(quantityInput.value) : 1;
 		if (!Number.isSafeInteger(quantity) || quantity < 1) { status(strings().quantity); return; }
-		const item = { product_id: productId, variant_id: variantId, quantity, properties: toCartProperties(config.fields, values) };
+		const item = { product_id: productId, variant_id: variantId, quantity, properties: toCartProperties(activeFields, values) };
         if (config.variantRestricted && conflictsWithCart(state, productId, variantId, item.properties)) {
             status(strings().conflict);
             return;

@@ -26,7 +26,7 @@
     <p class="notice error" th:if="${error}" th:text="${error}">Erro</p>
 
     <p class="notice warning" th:if="${planPausedProductIds != null and planPausedProductIds.contains(rule.productId)}" th:text="#{plan.pause.detail}">Configuração pausada pelo plano.</p>
-    <section class="panel merchant-ftue-banner" th:if="${#lists.isEmpty(rule.fields)}">
+    <section class="panel merchant-ftue-banner" th:if="${#lists.isEmpty(editorFields)}">
         <span class="merchant-step-number" aria-hidden="true">2</span>
         <div><strong th:text="#{merchant.ftue.create}">Crie o primeiro campo</strong>
             <p th:text="#{merchant.ftue.fields.detail}">Dê um nome ao campo, escolha o tipo e salve. Você poderá editar depois.</p></div>
@@ -37,7 +37,7 @@
             <nav class="panel field-jump-card" th:aria-label="#{editor.navigation}">
                 <h2 th:text="#{admin.fields.list.title}"></h2>
                 <ul>
-                    <li th:each="field : ${rule.fields}"><a data-field-jump th:href="${'#configured-field-' + field.id}" th:text="${field.label}"></a></li>
+                    <li th:each="field : ${editorFields}"><a data-field-jump th:href="${'#configured-field-' + field.id}" th:text="${field.label}"></a></li>
                     <li th:if="${canAddField}"><a class="field-jump-add" data-field-jump href="#new-field"><span aria-hidden="true">＋ </span><span th:text="#{editor.add}"></span></a></li>
                     <li th:unless="${canAddField}"><a class="field-jump-add" href="#field-limit" th:text="#{editor.add}"></a></li>
                 </ul>
@@ -63,22 +63,22 @@
         <div class="field-editor-main">
 
 
-        <div class="panel" th:unless="${#lists.isEmpty(rule.fields)}">
+        <div class="panel" th:unless="${#lists.isEmpty(editorFields)}">
             <div class="panel-title">
                 <h2 th:text="${canAddField} ? #{admin.fields.list.title} : #{merchant.fields.edit.title}">Editar campos existentes</h2>
-                <span class="muted" th:text="#{admin.fields.list.count(${#lists.size(rule.fields)})}">0 campos</span>
+                <span class="muted" th:text="#{admin.fields.list.count(${#lists.size(editorFields)})}">0 campos</span>
             </div>
             <p class="muted" th:unless="${canAddField}" th:text="#{merchant.fields.edit.description}">Você pode editar e salvar os campos atuais normalmente.</p>
 
-            <div class="empty" th:if="${#lists.isEmpty(rule.fields)}" th:text="#{admin.fields.list.empty}">
+            <div class="empty" th:if="${#lists.isEmpty(editorFields)}" th:text="#{admin.fields.list.empty}">
                 Este produto ainda nao tem campos.
             </div>
 
             <div class="field-list">
-                <details class="field-item" th:id="${'configured-field-' + field.id}" th:each="field, position : ${rule.fields}" th:open="${position.first or (editedFieldId != null and editedFieldId == field.id)}" th:with="draft=${editedFieldId != null and editedFieldId == field.id ? editedFieldForm : field}">
+                <details class="field-item" th:id="${'configured-field-' + field.id}" th:each="field, position : ${editorFields}" th:open="${position.first or (editedFieldId != null and editedFieldId == field.id)}" th:with="draft=${editedFieldId != null and editedFieldId == field.id ? editedFieldForm : field}">
                     <summary class="field-summary"><span><strong th:text="${draft.label}"></strong><small th:text="#{'field.type.' + ${draft.fieldType}}"></small></span><span class="field-edit-label" th:text="#{editor.edit}"></span></summary>
                     <form class="form field-editor-form image-options-form"
-                          th:action="@{/admin/products/{productId}/fields/{fieldId}(productId=${rule.productId},fieldId=${field.id})}"
+                          th:action="@{/admin/products/{productId}/fields/{fieldId}(productId=${rule.productId},fieldId=${field.id},variantId=${selectedVariant})}"
                           method="post">
                         <label>
                             <span th:text="#{admin.fields.label}">Label</span>
@@ -166,7 +166,7 @@
                             <button class="button primary small" type="submit" th:text="#{common.save}">Salvar</button>
                         </div>
                     </form>
-                    <form th:action="@{/admin/products/{productId}/fields/{fieldId}/delete(productId=${rule.productId},fieldId=${field.id})}"
+                    <form th:action="@{/admin/products/{productId}/fields/{fieldId}/delete(productId=${rule.productId},fieldId=${field.id},variantId=${selectedVariant})}"
                           method="post">
                         <button class="button danger small" type="submit" th:text="#{admin.fields.delete}">Excluir campo</button>
                     </form>
@@ -174,10 +174,10 @@
             </div>
         </div>
 
-        <details id="new-field" class="panel field-create-panel" th:if="${canAddField}" th:open="${#lists.isEmpty(rule.fields) or (error != null and editedFieldId == null)}">
+        <details id="new-field" class="panel field-create-panel" th:if="${canAddField}" th:open="${#lists.isEmpty(editorFields) or (error != null and editedFieldId == null)}">
             <summary class="field-create-summary"><span th:text="#{editor.add}">Adicionar novo campo</span><small th:text="#{editor.add.help}"></small></summary>
             <p class="field-help" th:text="#{editor.new.help}"></p>
-            <form class="form field-editor-form preview-source image-options-form" th:action="@{/admin/products/{productId}/fields(productId=${rule.productId})}"
+            <form class="form field-editor-form preview-source image-options-form" th:action="@{/admin/products/{productId}/fields(productId=${rule.productId},variantId=${selectedVariant})}"
                   th:object="${fieldForm}" method="post">
                 <label>
                     <span th:text="#{admin.fields.label}">Label</span>
@@ -273,7 +273,7 @@
     <section class="panel field-template-save-panel">
         <h2 th:text="#{template.save.product}">Salvar como template</h2>
         <p class="muted" th:text="#{template.save.product.help}"></p>
-        <button type="button" class="button" data-save-product-template th:attr="data-product-id=${rule.productId},data-name=${rule.productName}" th:text="#{template.save.product}"></button>
+        <button type="button" class="button" data-save-product-template th:unless="${rule.usesIndependentVariants()}" th:attr="data-product-id=${rule.productId},data-name=${rule.productName}" th:text="#{template.save.product}"></button>
         <p id="template-status" role="status" aria-live="polite"></p>
     </section>
 </main>

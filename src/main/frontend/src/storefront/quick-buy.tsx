@@ -1,4 +1,4 @@
-import { conflictsWithCart, personalizationAllowed } from "../shared/variants";
+import { changesFieldScope, conflictsWithCart, fieldsForVariant, personalizationAllowed } from "../shared/variants";
 import { Button, Column, NumberField, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import { fetchConfigRequired, safeState, storeId, type PersonalizationConfig } from "../shared/config";
@@ -76,7 +76,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         nube.render(current.slot, <Column gap={8} width={current.slot === "modal_content" ? "420px" : undefined}
             style={current.slot === "modal_content" ? {maxWidth:"90vw",backgroundColor:"#fff",color:"#111",paddingTop:"20px",paddingBottom:"20px",paddingLeft:"20px",paddingRight:"20px"} : undefined}>
             {current.slot === "modal_content" ? <Text modifiers={["bold"]}>{typeof current.product.name === "string" ? current.product.name : current.product.name?.[es ? "es" : "pt"] || ""}</Text> : <Column gap={0} />}
-            {allowed ? <PersonalizationFields markerId="ncf-sdk-quickbuy-fields" namePrefix={`ncf-quickbuy-${current.product.id}-`} fields={current.config.fields} errors={current.errors}
+            {allowed ? <PersonalizationFields markerId="ncf-sdk-quickbuy-fields" namePrefix={`ncf-quickbuy-${current.product.id}-`} fields={fieldsForVariant(current.config, current.variant)} errors={current.errors}
                 color={normalizedColor(current.config.style?.productTextColor)} values={current.values} locale={current.config.locale}
                 onValueChange={(key,value,refresh = true) => {
                     if (draft !== current || current.pending || revision !== (current.fieldRevision ?? 0)) return;
@@ -100,7 +100,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         </Column>);
     }
     function selectVariant(current: Draft, variant: number | null) {
-        if (personalizationAllowed(current.config, current.variant) !== personalizationAllowed(current.config, variant)) {
+        if (changesFieldScope(current.config, current.variant, variant)) {
             current.values = {};
             current.errors = [];
             current.fieldRevision = (current.fieldRevision ?? 0) + 1;
@@ -120,7 +120,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
             render();return;
         }
         selectVariant(current, variant);
-        const fields = personalizationAllowed(current.config, variant) ? current.config.fields : [];
+        const fields = fieldsForVariant(current.config, variant);
         current.errors = validate(fields, current.values, current.config.locale);
         if (current.errors.length) {render();return;}
         const properties=toCartProperties(fields,current.values);
@@ -194,7 +194,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
             // A quantity edit without an open quick-buy draft keeps its persisted answers.
             const existing=(state.cart?.items ?? []).filter(item=>item.product_id===id && (!payload.item?.variant_id || item.variant_id===payload.item.variant_id));
             const saved=existing.length===1 ? Object.fromEntries(normalizeProperties(existing[0].properties).map(p=>[p.name,p.value])) : {};
-            if(!active && (payload.item?.previous_quantity ?? 0)>0 && Object.keys(saved).length && !validate(config.fields,saved,config.locale).length){answer(true);return;}
+            if(!active && (payload.item?.previous_quantity ?? 0)>0 && Object.keys(saved).length && !validate(fieldsForVariant(config, payload.item?.variant_id ?? existing[0]?.variant_id),saved,config.locale).length){answer(true);return;}
             answer(false,"personalization_requires_product_page");redirect(state,id);
         },()=>{answer(false,"personalization_policy_unavailable");if(safeState(nube)?.location.url===origin && ownGeneration===generation)redirect(state,id);});
         return true;

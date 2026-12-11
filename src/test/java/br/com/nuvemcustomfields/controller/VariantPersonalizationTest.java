@@ -62,4 +62,57 @@ class VariantPersonalizationTest {
             .andExpect(flash().attributeExists("error"));
         assertThat(admin.requireRuleWithFields(store.getStoreId(),456L).getVariantIds()).containsExactly(102L);
     }
+
+    @Test void editsExactCombinationsIndependentlyAndPreservesSharedFields() throws Exception {
+        var store = new Store();
+        store.setStoreId(99002022L);
+        store.setStoreCountryCode("BR");
+        store.setPlan(PlanType.PREMIUM_PLUS);
+        stores.saveAndFlush(store);
+        admin.ensureRule(store.getStoreId(), 456L, "Chuteira");
+        var field = new FieldForm();
+        field.setLabel("Nome compartilhado");
+        admin.addField(store.getStoreId(), 456L, field);
+        var session = new MockHttpSession();
+        session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, store.getStoreId());
+        when(api.listProductVariants(any(Store.class), eq(456L))).thenReturn(List.of(
+                new NuvemshopApiClient.ProductVariant(101L, "Pink / 38", "50.00"),
+                new NuvemshopApiClient.ProductVariant(102L, "Pink / 39", "50.00"),
+                new NuvemshopApiClient.ProductVariant(103L, "Amarelo / 38", "50.00")));
+        mvc.perform(post("/admin/products/456/variants").session(session)
+                        .param("restricted", "true").param("variantIds", "101"))
+                .andExpect(flash().attributeExists("message"));
+        mvc.perform(post("/admin/products/456/variants").session(session)
+                        .param("restricted", "true").param("independent", "true"))
+                .andExpect(flash().attributeExists("message"));
+
+        mvc.perform(post("/admin/products/456/fields").session(session)
+                        .param("variantId", "101").param("label", "Nome Pink").param("fieldType", "TEXT"))
+                .andExpect(redirectedUrl("/admin/products/456/fields?variantId=101"));
+        var pink = mvc.perform(get("/admin/products/456/fields").session(session).param("variantId", "101"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(pink).contains("Nome Pink");
+        var otherSize = mvc.perform(get("/admin/products/456/fields").session(session).param("variantId", "102"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(otherSize).doesNotContain("Nome Pink");
+        mvc.perform(post("/admin/products/456/fields").session(session)
+                        .param("variantId", "103").param("label", "Nome Amarelo").param("fieldType", "TEXT"))
+                .andExpect(redirectedUrl("/admin/products/456/fields?variantId=103"));
+        em.flush();
+        em.clear();
+        mvc.perform(get("/public/stores/99002022/personalization").param("productId", "456"))
+                .andExpect(jsonPath("$.fields").isEmpty())
+                .andExpect(jsonPath("$.variantFields.101[0].label").value("Nome Pink"))
+                .andExpect(jsonPath("$.variantFields.102").doesNotExist())
+                .andExpect(jsonPath("$.variantFields.103[0].label").value("Nome Amarelo"));
+
+        long pinkField = admin.requireRuleWithFields(store.getStoreId(), 456L).fieldsForVariant(101L).getFirst().getId();
+        mvc.perform(post("/admin/products/456/fields/" + pinkField + "/delete").session(session)
+                        .param("variantId", "103")).andExpect(status().isNotFound());
+        mvc.perform(post("/admin/products/456/variants").session(session).param("independent", "true"))
+                .andExpect(flash().attributeExists("message"));
+        var rule = admin.requireRuleWithFields(store.getStoreId(), 456L);
+        assertThat(rule.activeFields()).extracting(PersonalizationField::getLabel).containsExactly("Nome compartilhado");
+        assertThat(rule.fieldsForVariant(103L)).extracting(PersonalizationField::getLabel).containsExactly("Nome Amarelo");
+    }
 }

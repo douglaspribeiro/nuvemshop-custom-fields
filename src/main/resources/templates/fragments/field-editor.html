@@ -64,30 +64,30 @@
     <div class="field-preview-control"></div>
 </section>
 <th:block th:fragment="variants">
-<details class="panel variant-panel" th:if="${hasProductVariants == true}" th:open="${!#lists.isEmpty(missingVariantIds)}">
+<details class="panel variant-panel" th:if="${hasProductVariants == true}" th:open="${rule.variantRestricted}">
     <summary><span th:text="#{variant.title}"></span>
-        <small th:text="${rule.variantRestricted} ? #{variant.saved.selection(${#lists.size(rule.variantIds)})} : #{variant.all}"></small>
+        <small th:text="${rule.variantRestricted} ? #{variant.independent} : #{variant.all}"></small>
     </summary>
-    <form th:unless="${variantLoadFailed}" method="post" th:action="@{/admin/products/{id}/variants(id=${rule.productId})}">
+    <form method="post" th:action="@{/admin/products/{id}/variants(id=${rule.productId})}">
+        <input type="hidden" name="independent" value="true">
         <fieldset class="variant-scope">
             <legend th:text="#{variant.scope}"></legend>
             <div class="variant-modes">
                 <label><input type="radio" name="restricted" value="false" th:checked="${!rule.variantRestricted}"><span th:text="#{variant.all}"></span></label>
-                <label><input type="radio" name="restricted" value="true" th:checked="${rule.variantRestricted}"><span th:text="#{variant.some}"></span></label>
+                <label><input type="radio" name="restricted" value="true" th:checked="${rule.variantRestricted}"><span th:text="#{variant.independent}"></span></label>
             </div>
         </fieldset>
-        <p class="notice error" th:if="${missingVariantIds != null and !#lists.isEmpty(missingVariantIds)}" th:text="#{variant.missing(${missingVariantIds})}"></p>
-        <fieldset class="variant-options">
-            <legend th:text="#{variant.pick}"></legend>
-            <label class="variant-option" th:each="variant : ${productVariants}">
-                <input type="checkbox" name="variantIds" th:value="${variant.id}" th:checked="${#lists.contains(rule.variantIds, variant.id)}">
-                <span class="variant-description"><strong th:text="${#strings.isEmpty(variant.name)} ? #{variant.unnamed} : ${variant.name}"></strong><small th:if="${#strings.isEmpty(variant.name)}" th:text="|ID ${variant.id}|"></small></span>
-                <span class="variant-price" th:if="${!#strings.isEmpty(variant.price)}" th:text="${#strings.replace(variant.price, '.', ',')}"></span>
-            </label>
-            <p th:if="${#lists.isEmpty(productVariants)}" th:text="#{variant.empty}"></p>
-        </fieldset>
-        <div class="variant-actions"><button type="submit" class="button primary" th:text="#{variant.save}"></button>
-        </div>
+        <p class="notice error" th:if="${!#lists.isEmpty(missingVariantIds)}" th:text="#{variant.missing(${missingVariantIds})}"></p>
+        <button type="submit" class="button" th:text="#{variant.save}"></button>
+    </form>
+    <form method="get" th:if="${rule.usesIndependentVariants()}" th:action="@{/admin/products/{id}/fields(id=${rule.productId})}">
+        <label><span th:text="#{variant.edit.combination}"></span>
+            <select name="variantId" data-variant-editor>
+                <option th:each="variant : ${productVariants}" th:value="${variant.id}" th:selected="${variant.id == selectedVariant}"
+                        th:text="${#strings.isEmpty(variant.name)} ? |#{variant.unnamed} · ${variant.id}| : ${variant.name}"></option>
+            </select>
+        </label>
+        <button type="submit" class="button" th:text="#{editor.edit}"></button>
     </form>
 </details>
 <form class="panel" th:if="${hasProductVariants != true and rule.variantRestricted and variantLoadFailed != true}"
