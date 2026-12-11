@@ -14,6 +14,8 @@
     const handlers = [];
     let connected = false;
     let lastSyncedPath = null;
+    const lastPageKey = "ncf.nexo.last-page";
+    const startupSyncWindowMs = 1500;
 
     function log(message, payload) {
         if (debug) {
@@ -86,6 +88,11 @@
 
     function syncCurrentPath() {
         lastSyncedPath = currentPath();
+        if (mode === "page") {
+            try {
+                window.sessionStorage.setItem(lastPageKey, lastSyncedPath);
+            } catch (error) { /* O iframe pode bloquear storage. */ }
+        }
         dispatch("app/navigate/sync", { pathname: lastSyncedPath });
     }
 
@@ -100,16 +107,25 @@
         }
     }
 
-    function bindRouteSync() {
-        // O Admin ainda pode anunciar a rota anterior ao receber o ready de uma
-        // página aberta por um link do app. Aguarde o reconhecimento da rota nova.
-        let previousPage = null;
-        if (mode === "page" && document.referrer) {
-            const referrer = new URL(document.referrer);
-            if (referrer.origin === window.location.origin && !samePage(referrer, currentPath())) {
-                previousPage = referrer;
+    function previousAppPage() {
+        if (mode !== "page") return null;
+        let storedPath;
+        try {
+            storedPath = window.sessionStorage.getItem(lastPageKey);
+        } catch (error) { /* O Referer ainda pode identificar a página anterior. */ }
+        for (const candidate of [document.referrer, storedPath]) {
+            if (!candidate) continue;
+            const page = new URL(candidate, window.location.origin);
+            if (page.origin === window.location.origin && !samePage(page, currentPath())) {
+                return page;
             }
         }
+        return null;
+    }
+
+    function bindRouteSync(previousPage) {
+        const startupUntil = Date.now() + startupSyncWindowMs;
+        let republished = false;
         subscribe("app/navigate/sync", function (payload) {
             const rawPath = payload.path || payload.pathname;
             if (typeof rawPath !== "string" || !rawPath) return;
@@ -120,12 +136,16 @@
                 return;
             }
             if (path.origin !== window.location.origin) return;
-            if (samePage(path, currentPath())) {
-                previousPage = null;
-                return;
-            }
-            if (previousPage && samePage(path, previousPage)) {
-                // Uma resposta ao ready pode chegar antes do eco do sync que publicamos.
+            if (samePage(path, currentPath())) return;
+            // O ready pode gerar um eco da rota anterior mesmo depois da confirmação
+            // da rota atual. O bloqueio vale só para essa rota e durante o início.
+            const echoesPrevious = previousPage && (samePage(path, previousPage)
+                || (path.pathname === previousPage.pathname && path.pathname !== window.location.pathname));
+            if (echoesPrevious && Date.now() < startupUntil) {
+                if (!republished) {
+                    republished = true;
+                    syncCurrentPath();
+                }
                 return;
             }
             previousPage = null;
@@ -138,9 +158,11 @@
     }
 
     function ready() {
-        bindRouteSync();
+        const previousPage = previousAppPage();
+        bindRouteSync(previousPage);
+        if (previousPage) syncCurrentPath();
         dispatch("app/ready");
-        syncCurrentPath();
+        if (!previousPage) syncCurrentPath();
     }
 
     function showBootstrapError(message) {
