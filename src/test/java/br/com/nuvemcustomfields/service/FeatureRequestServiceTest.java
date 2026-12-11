@@ -114,8 +114,8 @@ class FeatureRequestServiceTest {
         String page=mvc.perform(get("/backoffice/suggestions").session(staff)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(page).contains("Responder ou atualizar status", "Publicar atualização");
         String csrf=(String)staff.getAttribute("featureRequestResponseCsrf"),token=UUID.randomUUID().toString();
-        mvc.perform(post(path).session(staff).param("status","AVAILABLE").param("revision","0").param("submissionToken",token).param("csrfToken","wrong")).andExpect(status().isForbidden());
-        for(int i=0;i<2;i++)mvc.perform(post(path).session(staff).param("status","AVAILABLE").param("message","Disponível <script>alert(1)</script>").param("revision","0").param("submissionToken",token).param("csrfToken",csrf))
+        mvc.perform(post(path).header("Origin", "http://localhost").session(staff).param("status","AVAILABLE").param("revision","0").param("submissionToken",token).param("csrfToken","wrong")).andExpect(status().isForbidden());
+        for(int i=0;i<2;i++)mvc.perform(post(path).header("Origin", "http://localhost").session(staff).param("status","AVAILABLE").param("message","Disponível <script>alert(1)</script>").param("revision","0").param("submissionToken",token).param("csrfToken",csrf))
                 .andExpect(redirectedUrl("/backoffice/suggestions#suggestion-"+request.getId()));
         assertThat(service.forStore(storeId).getFirst().getUpdates()).hasSize(1);
         String history=mvc.perform(get("/admin/suggestions").session(session)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

@@ -10,6 +10,10 @@ spring:
     url: jdbc:h2:mem:${random.uuid};MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
     username: sa
     password:
+  test:
+    database:
+      # JPA slices also need MySQL mode for the backoffice schema bootstrap.
+      replace: none
   sql:
     init:
       schema-locations: classpath:db/migration/V109__backoffice_operators.sql

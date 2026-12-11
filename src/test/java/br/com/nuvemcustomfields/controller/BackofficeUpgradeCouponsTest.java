@@ -76,7 +76,7 @@ class BackofficeUpgradeCouponsTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(html).contains("Qualquer plano pago");
         String token = (String) session.getAttribute(BackofficeUpgradeCouponsController.TOKEN_KEY);
-        mvc.perform(post("/backoffice/payments/coupons").session(session).param("actionToken", token)
+        mvc.perform(post("/backoffice/payments/coupons").header("Origin", "http://localhost").session(session).param("actionToken", token)
                 .param("code", "TODOS30").param("discountPercent", "30").param("environment", "SANDBOX")
                 .param("targetPlan", "ALL_PAID").param("purpose", "ANY_SUBSCRIPTION").param("enabled", "true"))
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));

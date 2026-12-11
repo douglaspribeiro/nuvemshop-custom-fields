@@ -226,7 +226,7 @@ class EmailDispatchGuardIntegrationTest {
     }
 
     @Test
-    void v99MigrationBackfillsExistingHistoricalSendsWithoutDuplicates() {
+    void emailDispatchGuardMigrationBackfillsExistingHistoricalSendsWithoutDuplicates() {
         var ds = new DriverManagerDataSource(
                 "jdbc:h2:mem:nc61_v99_" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
                 "sa", "");
@@ -263,7 +263,7 @@ class EmailDispatchGuardIntegrationTest {
 
         // Apply V99 migration
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
-                new org.springframework.core.io.ClassPathResource("db/migration/V99__email_dispatch_once_guard.sql")
+                new org.springframework.core.io.ClassPathResource("db/migration/V111__email_dispatch_once_guard.sql")
         ).execute(ds);
 
         var backfilled = db.queryForList("select email_type from email_dispatch_once_guard where store_id=1001 order by email_type", String.class);

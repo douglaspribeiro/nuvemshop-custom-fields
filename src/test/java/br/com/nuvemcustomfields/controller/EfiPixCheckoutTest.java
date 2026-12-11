@@ -338,7 +338,12 @@ class EfiPixCheckoutTest {
         var features = new br.com.nuvemcustomfields.properties.FeatureAccessProperties("91771:scheduled-pix");
         var unconfiguredGw = mock(EfiScheduledPixGateway.class);
         when(unconfiguredGw.configured()).thenReturn(false);
-        var advice = new FeatureAppsMenuModelAdvice(features, unconfiguredGw);
+        var store = new Store();
+        store.setStoreId(91771L);
+        store.setStoreCountryCode("BR");
+        var merchantStores = mock(StoreRepository.class);
+        when(merchantStores.findByStoreId(91771L)).thenReturn(Optional.of(store));
+        var advice = new FeatureAppsMenuModelAdvice(features, unconfiguredGw, merchantStores, null);
         var req = new org.springframework.mock.web.MockHttpServletRequest();
         req.getSession(true).setAttribute("storeId", 91771L);
         assertThat(advice.scheduledPixVisible(req)).isFalse();

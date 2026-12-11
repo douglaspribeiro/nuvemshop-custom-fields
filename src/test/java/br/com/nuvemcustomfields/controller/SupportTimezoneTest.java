@@ -56,6 +56,7 @@ class SupportTimezoneTest {
         mvc.perform(multipart(url)
                         .file(new MockMultipartFile("attachments", "carrito.png", "image/png", png))
                         .file(new MockMultipartFile("attachments", "checkout.png", "image/png", png))
+                        .header("Origin", "http://localhost")
                         .param("message", "Capturas adjuntas").session(session))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("message", "Resposta registrada."));
