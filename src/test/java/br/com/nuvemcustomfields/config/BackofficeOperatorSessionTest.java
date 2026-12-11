@@ -113,6 +113,33 @@ class BackofficeOperatorSessionTest {
     }
 
     @Test
+    void expiredStoreModeLetsNexoOpenTabValidateItsOwnRequest() throws Exception {
+        var session = new MockHttpSession();
+        BackofficeSessionInterceptor.establish(session, ADMIN, Instant.now().minus(31, ChronoUnit.MINUTES));
+        BackofficeSessionInterceptor.enterStoreMode(session, 20L);
+        var response = new MockHttpServletResponse();
+
+        assertThat(guard.preHandle(request("POST", "/admin/nexo/open-tab", session), response, handler())).isTrue();
+        assertThat(response.getRedirectedUrl()).isNull();
+        assertThat(session.getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY)).isNull();
+        assertThat(session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY)).isNull();
+    }
+
+    @Test
+    void revokedOperatorLetsNexoOpenTabProceedWithPriorMerchantContext() throws Exception {
+        var session = session(ADMIN);
+        session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, 11L);
+        BackofficeSessionInterceptor.enterStoreMode(session, 20L);
+        when(accounts.current(ADMIN.id())).thenReturn(new Operator(1, ADMIN.username(), Role.ADMIN, false, 3));
+        var response = new MockHttpServletResponse();
+
+        assertThat(guard.preHandle(request("POST", "/admin/nexo/open-tab", session), response, handler())).isTrue();
+        assertThat(response.getRedirectedUrl()).isNull();
+        assertThat(session.getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY)).isNull();
+        assertThat(session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY)).isEqualTo(11L);
+    }
+
+    @Test
     void recordsReadOutcomeAgainstTicketWithoutUrlOrQuery() throws Exception {
         when(accounts.current(SUPPORT.id())).thenReturn(SUPPORT);
         var request = request("GET", "/backoffice/support/{ticketId}", session(SUPPORT));

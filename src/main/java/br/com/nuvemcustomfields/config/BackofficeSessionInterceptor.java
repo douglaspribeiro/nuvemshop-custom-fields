@@ -69,7 +69,7 @@ public class BackofficeSessionInterceptor implements HandlerInterceptor {
         if (mode && (operator == null || operator.role() != Role.ADMIN || !validStoreMode(session))) {
             if (operator == null) clearOperator(session);
             else clearStoreMode(session, true);
-            if (!backoffice && !independentMerchantEntry(path)) {
+            if (!backoffice && !independentMerchantEntry(path, request.getMethod())) {
                 response.sendRedirect(request.getContextPath() + "/admin/embedded");
                 return false;
             }
@@ -189,8 +189,9 @@ public class BackofficeSessionInterceptor implements HandlerInterceptor {
         return path.equals("/backoffice") || path.startsWith("/backoffice/");
     }
 
-    private static boolean independentMerchantEntry(String path) {
-        return path.equals("/oauth/callback") || path.equals("/admin/embedded") || path.equals("/admin/nexo/session");
+    private static boolean independentMerchantEntry(String path, String method) {
+        return path.equals("/oauth/callback") || path.equals("/admin/embedded") || path.equals("/admin/nexo/session")
+                || path.equals("/admin/nexo/open-tab") && "POST".equals(method);
     }
 
     public static void usePersistedFlagTarget(HttpServletRequest request, String persistedKey) {
