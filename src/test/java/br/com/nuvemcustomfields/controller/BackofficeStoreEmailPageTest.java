@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -57,7 +59,7 @@ class BackofficeStoreEmailPageTest {
         String path = "/backoffice/stores/987654322";
         mvc.perform(post(path + "/payment/renewal-failure-email").param("actionToken", "bad").param("fingerprint", "bad"))
             .andExpect(redirectedUrl("/backoffice/login"));
-        var session = new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        var session = new MockHttpSession(); backofficeAdmin(session);
         mvc.perform(get(path).session(session)).andExpect(status().isOk())
             .andExpect(content().string(containsString("Enviar aviso de renovação falhou")))
             .andExpect(content().string(containsString("Reativar meu plano Ultra")))
@@ -77,11 +79,11 @@ class BackofficeStoreEmailPageTest {
         assertNoEmailSent();
         var notice = renewalEmails.preview(store.getStoreId());
         String token = BackofficeRenewalFailureEmailController.token(session, store.getStoreId(), notice.fingerprint());
-        mvc.perform(post(path + "/payment/renewal-failure-email").session(session)
+        mvc.perform(post(path + "/payment/renewal-failure-email").header("Origin", "http://localhost").session(session)
             .param("actionToken", token).param("fingerprint", notice.fingerprint()).param("recipient", "other@example.com"))
             .andExpect(redirectedUrl(path + "#renewal-failure-email")).andExpect(flash().attributeExists("message"));
         verify(emails).sendAction(eq(store.getStoreId()), eq(notice.subject()), eq(notice.body()), eq(notice.actionLabel()), eq(notice.actionUrl()), eq("RENEWAL_FAILURE"), any());
-        mvc.perform(post(path + "/payment/renewal-failure-email").session(session)
+        mvc.perform(post(path + "/payment/renewal-failure-email").header("Origin", "http://localhost").session(session)
             .param("actionToken", token).param("fingerprint", notice.fingerprint())).andExpect(status().isForbidden());
     }
 
@@ -96,15 +98,15 @@ class BackofficeStoreEmailPageTest {
                 .param("subject", "Aviso").param("body", "Olá"))
                 .andExpect(redirectedUrl("/backoffice/login"));
         var session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
         mvc.perform(get(path).session(session)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("owner@example.com")))
                 .andExpect(content().string(containsString("name=\"subject\"")))
                 .andExpect(model().attributeExists("storeEmailToken"));
-        mvc.perform(post(path + "/email").session(session).param("actionToken", "bad")
+        mvc.perform(post(path + "/email").header("Origin", "http://localhost").session(session).param("actionToken", "bad")
                 .param("subject", "Aviso").param("body", "Olá")).andExpect(status().isForbidden());
         assertNoEmailSent();
-        mvc.perform(post(path + "/email").session(session)
+        mvc.perform(post(path + "/email").header("Origin", "http://localhost").session(session)
                 .param("actionToken", BackofficeStoreEmailController.token(session))
                 .param("subject", "Aviso").param("body", "Olá")
                 .param("recipient", "other@example.com"))
@@ -120,7 +122,7 @@ class BackofficeStoreEmailPageTest {
         sub.setCountryCode("BR");sub.setCurrency("USD");sub.setAmountValue(java.math.BigDecimal.TEN);
         sub.setExternalReference("manual-view");sub.setProviderSubscriptionId("sub_manual_view");
         sub.setStatus(br.com.nuvemcustomfields.entity.PaymentSubscriptionStatus.CANCELED);sub.setProviderStatus("canceled");subscriptions.saveAndFlush(sub);
-        var session=new MockHttpSession();session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        var session=new MockHttpSession();backofficeAdmin(session);
         String html=mvc.perform(get("/backoffice/stores/987654329").session(session)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         int start=html.indexOf("<h2>Assinatura externa</h2>");String card=html.substring(start,html.indexOf("</section>",start));
         org.assertj.core.api.Assertions.assertThat(card).contains("Status: <strong>Manual</strong>").doesNotContain("CANCELED","remoto:");
