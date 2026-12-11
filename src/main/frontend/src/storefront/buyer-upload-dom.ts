@@ -7,16 +7,21 @@ export function buyerUploadControl(store: number, product: number, field: Person
     const wrapper=document.createElement("div");wrapper.className="ncf-field";
     const title=document.createElement("label");title.textContent=field.label+(field.required?" *":"");
     const picker=document.createElement("input");picker.type="file";picker.multiple=(field.maxFiles ?? 1)>1;
-    picker.accept=(field.options.length?field.options:["JPEG","PNG","PDF"]).map(f=>f==="JPEG"?".jpg,.jpeg":`.${f.toLowerCase()}`).join(",");
+    const formats=field.options.length?field.options:["JPEG","PNG","PDF","HEIC","SVG","WEBP"];
+    picker.accept=formats.map(f=>f==="JPEG"?".jpg,.jpeg":f==="HEIC"?".heic,.heif":`.${f.toLowerCase()}`).join(",");
     title.append(picker);
     const value=document.createElement("input");value.type="hidden";
     value.name=`properties[${field.propertyName || field.label}]`;value.required=field.required;
     value.setAttribute("aria-label",field.label);value.style.cssText="width:100%;overflow:hidden;text-overflow:ellipsis";
     const display=document.createElement("input");display.type="hidden";display.name=`properties[${field.label.replace(/\[/g,"(").replace(/\]/g,")").trim()}]`;
+    const displayFormats=formats.map(f=>f==="JPEG"?"JPG":f);
+    const formatList=displayFormats.length>1
+        ? `${displayFormats.slice(0,-1).join(", ")} ${t("ou","o")} ${displayFormats[displayFormats.length-1]}`
+        : displayFormats[0];
     const help=document.createElement("p");
     const status=document.createElement("p");status.setAttribute("role","status");status.setAttribute("aria-live","polite");
     help.className="ncf-upload-help";
-    help.textContent=t(`JPG, PNG ou PDF · até ${(field.maxFileBytes ?? 20_000_000)/1_000_000} MB por arquivo${(field.maxFiles ?? 1)>1 ? ` · até ${field.maxFiles} arquivos` : ""}`,`JPG, PNG o PDF · hasta ${(field.maxFileBytes ?? 20_000_000)/1_000_000} MB por archivo${(field.maxFiles ?? 1)>1 ? ` · hasta ${field.maxFiles} archivos` : ""}`);
+    help.textContent=t(`${formatList} · até ${(field.maxFileBytes ?? 20_000_000)/1_000_000} MB por arquivo${(field.maxFiles ?? 1)>1 ? ` · até ${field.maxFiles} arquivos` : ""}`,`${formatList} · hasta ${(field.maxFileBytes ?? 20_000_000)/1_000_000} MB por archivo${(field.maxFiles ?? 1)>1 ? ` · hasta ${field.maxFiles} archivos` : ""}`);
     const remove=document.createElement("button");remove.type="button";remove.textContent=(field.maxFiles ?? 1)>1 ? t("Remover todos os arquivos","Eliminar todos los archivos") : t("Remover arquivo","Eliminar archivo");
     const list=document.createElement("ul");
     const client=createBuyerUploads(store,product,undefined,restore);
