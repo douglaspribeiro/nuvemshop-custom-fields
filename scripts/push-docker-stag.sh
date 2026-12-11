@@ -38,7 +38,7 @@ docker buildx build --builder "${NC_STAG_BUILDER:-multi-arch-builder}" \
     --build-arg "APP_VERSION=$tag" --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
     --label "org.opencontainers.image.revision=$commit" \
     --label "org.opencontainers.image.version=$tag" \
-    --tag "$image:$tag" --push --metadata-file build-metadata.json .
+    --tag "$image:$tag" --tag "$image:latest" --push --metadata-file build-metadata.json .
 
 digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' build-metadata.json)
 reference="$image@$digest"
