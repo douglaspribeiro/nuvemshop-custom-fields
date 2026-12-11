@@ -103,9 +103,10 @@
                 <details class="field-item" th:id="${'configured-field-' + field.id}" th:each="field, position : ${editorFields}" th:open="${editedFieldId != null and editedFieldId == field.id}" th:with="draft=${editedFieldId != null and editedFieldId == field.id ? editedFieldForm : field}">
                     <summary class="field-summary"><span><strong th:text="${draft.label}"></strong><small th:text="#{'field.type.' + ${draft.fieldType}}"></small></span><span class="field-meta"><small class="field-requirement" th:text="${draft.required} ? #{template.required} : #{template.optional}"></small><span class="field-edit-label" th:text="#{editor.edit}"></span></span></summary>
                     <form class="form field-editor-form image-options-form"
-                          th:action="@{/admin/products/{productId}/fields/{fieldId}(productId=${rule.productId},fieldId=${field.id},variantId=${selectedVariant})}"
+                          th:action="@{/admin/products/{productId}/fields/{fieldId}(productId=${rule.productId},fieldId=${field.id})}"
                           th:attr="data-initial-dirty=${editedFieldId != null and editedFieldId == field.id} ? 'true' : null"
                           method="post">
+                        <input type="hidden" name="variantId" th:if="${selectedVariant != null}" th:value="${selectedVariant}">
                     <div class="field-editor-controls">
                         <label>
                             <span th:text="#{admin.fields.label}">Label</span>
@@ -192,11 +193,14 @@
                     <th:block th:replace="~{fragments/field-editor :: preview}"></th:block>
                         <div class="row-actions">
                             <button class="button primary small" type="submit" th:text="#{common.save}">Salvar</button>
-                            <a class="button small" th:if="${canAddField}" th:href="@{/admin/products/{productId}/fields#new-field(productId=${rule.productId},duplicateFieldId=${field.id},variantId=${selectedVariant})}" th:text="#{editor.duplicate}">Duplicar campo</a>
+                            <a class="button small" th:if="${canAddField}" th:href="${selectedVariant == null}
+                                    ? @{/admin/products/{productId}/fields#new-field(productId=${rule.productId},duplicateFieldId=${field.id})}
+                                    : @{/admin/products/{productId}/fields#new-field(productId=${rule.productId},duplicateFieldId=${field.id},variantId=${selectedVariant})}" th:text="#{editor.duplicate}">Duplicar campo</a>
                         </div>
                     </form>
-                    <form th:action="@{/admin/products/{productId}/fields/{fieldId}/delete(productId=${rule.productId},fieldId=${field.id},variantId=${selectedVariant})}"
+                    <form th:action="@{/admin/products/{productId}/fields/{fieldId}/delete(productId=${rule.productId},fieldId=${field.id})}"
                           method="post">
+                        <input type="hidden" name="variantId" th:if="${selectedVariant != null}" th:value="${selectedVariant}">
                         <button class="button danger small" type="submit" th:text="#{admin.fields.delete}">Excluir campo</button>
                     </form>
                 </details>
@@ -214,8 +218,9 @@
                     <button type="button" data-example-type="TEXTAREA" th:attr="data-example-label=#{editor.examples.message},data-example-placeholder=#{editor.examples.message.hint}"><b th:text="#{editor.examples.message}"></b><small th:text="#{field.type.TEXTAREA}"></small></button>
                 </div>
             </section>
-            <form class="form field-editor-form preview-source image-options-form" th:attr="data-initial-dirty=${initialDraft == true} ? 'true' : null" th:action="@{/admin/products/{productId}/fields(productId=${rule.productId},variantId=${selectedVariant})}"
+            <form class="form field-editor-form preview-source image-options-form" th:attr="data-initial-dirty=${initialDraft == true} ? 'true' : null" th:action="@{/admin/products/{productId}/fields(productId=${rule.productId})}"
                   th:object="${fieldForm}" method="post">
+                    <input type="hidden" name="variantId" th:if="${selectedVariant != null}" th:value="${selectedVariant}">
                     <input type="hidden" name="duplicateFieldId" th:if="${duplicateFieldId != null}" th:value="${duplicateFieldId}">
                     <div class="field-editor-controls">
                 <label>

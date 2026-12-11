@@ -78,8 +78,9 @@
                 <details class="field-item" th:id="${'configured-field-' + field.id}" th:each="field, position : ${editorFields}" th:open="${position.first or (editedFieldId != null and editedFieldId == field.id)}" th:with="draft=${editedFieldId != null and editedFieldId == field.id ? editedFieldForm : field}">
                     <summary class="field-summary"><span><strong th:text="${draft.label}"></strong><small th:text="#{'field.type.' + ${draft.fieldType}}"></small></span><span class="field-edit-label" th:text="#{editor.edit}"></span></summary>
                     <form class="form field-editor-form image-options-form"
-                          th:action="@{/admin/products/{productId}/fields/{fieldId}(productId=${rule.productId},fieldId=${field.id},variantId=${selectedVariant})}"
+                          th:action="@{/admin/products/{productId}/fields/{fieldId}(productId=${rule.productId},fieldId=${field.id})}"
                           method="post">
+                        <input type="hidden" name="variantId" th:if="${selectedVariant != null}" th:value="${selectedVariant}">
                         <label>
                             <span th:text="#{admin.fields.label}">Label</span>
                     <small class="field-help" th:text="#{editor.label.help}"></small>
@@ -166,8 +167,9 @@
                             <button class="button primary small" type="submit" th:text="#{common.save}">Salvar</button>
                         </div>
                     </form>
-                    <form th:action="@{/admin/products/{productId}/fields/{fieldId}/delete(productId=${rule.productId},fieldId=${field.id},variantId=${selectedVariant})}"
+                    <form th:action="@{/admin/products/{productId}/fields/{fieldId}/delete(productId=${rule.productId},fieldId=${field.id})}"
                           method="post">
+                        <input type="hidden" name="variantId" th:if="${selectedVariant != null}" th:value="${selectedVariant}">
                         <button class="button danger small" type="submit" th:text="#{admin.fields.delete}">Excluir campo</button>
                     </form>
                 </details>
@@ -177,8 +179,9 @@
         <details id="new-field" class="panel field-create-panel" th:if="${canAddField}" th:open="${#lists.isEmpty(editorFields) or (error != null and editedFieldId == null)}">
             <summary class="field-create-summary"><span th:text="#{editor.add}">Adicionar novo campo</span><small th:text="#{editor.add.help}"></small></summary>
             <p class="field-help" th:text="#{editor.new.help}"></p>
-            <form class="form field-editor-form preview-source image-options-form" th:action="@{/admin/products/{productId}/fields(productId=${rule.productId},variantId=${selectedVariant})}"
+            <form class="form field-editor-form preview-source image-options-form" th:action="@{/admin/products/{productId}/fields(productId=${rule.productId})}"
                   th:object="${fieldForm}" method="post">
+                    <input type="hidden" name="variantId" th:if="${selectedVariant != null}" th:value="${selectedVariant}">
                 <label>
                     <span th:text="#{admin.fields.label}">Label</span>
                     <small class="field-help" th:text="#{editor.label.help}"></small>
