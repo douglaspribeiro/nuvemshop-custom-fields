@@ -16,6 +16,9 @@
         <div class="merchant-overview-actions" th:classappend="${merchantUiInvite == true and merchantUiCsrf != null} ? 'merchant-interface-actions'">
             <a class="button primary" th:href="@{/admin/products}" th:text="#{admin.index.action.products}">Configurar produtos</a>
             <th:block th:replace="~{fragments/nexo :: openTab}"></th:block>
+            <th:block th:if="${merchantUiEligible == true and merchantUiCsrf != null and merchantUiInvite != true}">
+                <th:block th:replace="~{fragments/merchant-shell :: interfaceForm('preview', #{merchant.interface.try}, 'merchant-interface-accept')}"></th:block>
+            </th:block>
             <aside class="merchant-interface-invite" th:if="${merchantUiInvite == true and merchantUiCsrf != null}" aria-labelledby="merchant-interface-title">
                 <h2 id="merchant-interface-title" th:text="#{merchant.interface.title}">Conheça o novo painel</h2>
                 <p th:text="#{merchant.interface.detail}"></p>

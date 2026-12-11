@@ -134,7 +134,7 @@
     <button type="submit" class="button small" name="choice" th:value="${choice}" th:text="${label}"></button>
 </form>
 <footer th:fragment="footer" class="shell merchant-footer">
-    <th:block th:if="${newMerchantUi != true and merchantUiEligible == true and merchantUiCsrf != null and merchantUiInvite != true}">
+    <th:block th:if="${newMerchantUi != true and merchantUiEligible == true and merchantUiCsrf != null and merchantUiInvite != true and merchantUiOverview != true}">
         <th:block th:replace="~{fragments/merchant-shell :: interfaceForm('preview', #{merchant.interface.try}, 'merchant-interface-entry')}"></th:block>
     </th:block>
     <a th:href="@{/status/}" th:text="#{status.title}">Status do serviço</a>

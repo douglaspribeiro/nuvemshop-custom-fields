@@ -69,7 +69,13 @@ class MerchantInterfaceTest {
         mvc.perform(choose(session, "classic").param("csrf", csrf)).andExpect(redirectedUrl("/admin"));
         assertThat(preferences.getChoice(storeId)).contains(Choice.CLASSIC);
         assertThat(stores.findByStoreId(storeId).orElseThrow().getLayoutVersion()).isEqualTo(1);
-        overview(nextSession, true, false, false);
+        String html = overview(nextSession, true, false, false).andReturn().getResponse().getContentAsString();
+        assertThat(html.substring(html.indexOf("<main"), html.indexOf("</main>")))
+                .contains("Experimentar o novo painel", "name=\"choice\" value=\"preview\"");
+
+        mvc.perform(choose(nextSession, "preview").param("csrf", (String) nextSession.getAttribute(CSRF)))
+                .andExpect(redirectedUrl("/admin"));
+        overview(nextSession, true, true, false);
     }
 
     @Test void revokingGrantUsesClassicWithoutChangingTheRecordedChoice() throws Exception {

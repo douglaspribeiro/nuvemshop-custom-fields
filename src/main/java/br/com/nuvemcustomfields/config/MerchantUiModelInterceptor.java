@@ -49,6 +49,7 @@ public class MerchantUiModelInterceptor implements HandlerInterceptor {
         view.addObject("merchantUiEligible", eligible);
         view.addObject("newMerchantUi", eligible && choice == Choice.PREVIEW);
         view.addObject("merchantUiInvite", canChoose && choice == null);
+        view.addObject("merchantUiOverview", name.equals("admin/index") || name.equals("admin/classic/index"));
         if (canChoose) view.addObject(CSRF, issueToken(session, storeId));
     }
 
