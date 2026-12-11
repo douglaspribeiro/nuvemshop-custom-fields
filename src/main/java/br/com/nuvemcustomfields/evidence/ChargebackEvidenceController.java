@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.evidence;
 
+import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Operator;
+import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Role;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.PaymentEnvironment;
 import br.com.nuvemcustomfields.entity.PaymentProviderType;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
@@ -41,9 +44,10 @@ public class ChargebackEvidenceController {
     }
 
     @ModelAttribute
-    void prepare(HttpSession session, HttpServletResponse response, Model model) {
+    void prepare(@RequestAttribute(name = BackofficeSessionInterceptor.OPERATOR_ATTRIBUTE, required = false) Operator operator,
+                 HttpSession session, HttpServletResponse response, Model model) {
         response.setHeader("Cache-Control", "no-store");
-        if (!Boolean.TRUE.equals(session.getAttribute(BackofficeSessionInterceptor.SESSION_KEY))
+        if (operator == null || operator.role() != Role.ADMIN
                 || Boolean.TRUE.equals(session.getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
