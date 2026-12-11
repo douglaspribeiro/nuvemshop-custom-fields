@@ -26,6 +26,18 @@ public class SupportTicket {
     @Column(name = "plan_at_open", length = 30)
     private PlanType planAtOpen;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private SupportApp app = SupportApp.CUSTOM_FIELDS;
+
+    public SupportApp getApp() {
+        return app;
+    }
+
+    public void setApp(SupportApp app) {
+        this.app = app;
+    }
+
     @Column(nullable = false, length = 160)
     private String subject;
 

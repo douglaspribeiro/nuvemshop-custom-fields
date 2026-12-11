@@ -38,7 +38,7 @@ public class BackofficeUpgradeCouponsController {
     }
     @PostMapping("/backoffice/payments/coupons")
     public String save(@RequestParam String actionToken,@RequestParam(required=false) Long id,@RequestParam String code,
-            @RequestParam BigDecimal discountPercent,@RequestParam PaymentEnvironment environment,@RequestParam PlanType targetPlan,
+            @RequestParam BigDecimal discountPercent,@RequestParam PaymentEnvironment environment,@RequestParam String targetPlan,
             @RequestParam(defaultValue="false") boolean enabled,@RequestParam(defaultValue="") String startsAt,
             @RequestParam(defaultValue="") String endsAt,@RequestParam(required=false) Integer maxUses,
             @RequestParam(defaultValue="1") int maxUsesPerStore,
@@ -46,7 +46,8 @@ public class BackofficeUpgradeCouponsController {
             @RequestParam(defaultValue="EFI") PaymentProviderType provider,HttpSession session,RedirectAttributes flash){
         validate(session,actionToken);
         try{
-            var saved=coupons.save(id,code,discountPercent,environment,targetPlan,provider==PaymentProviderType.DODO?false:enabled,
+            PlanType plan = "ALL_PAID".equals(targetPlan) ? null : PlanType.valueOf(targetPlan);
+            var saved=coupons.save(id,code,discountPercent,environment,plan,provider==PaymentProviderType.DODO?false:enabled,
                     date(startsAt),date(endsAt),maxUses,maxUsesPerStore,purpose,provider);
             if (provider==PaymentProviderType.DODO) dodoCoupons.synchronize(saved,enabled);
             flash.addFlashAttribute("message","Cupom salvo. O desconto vale somente na finalidade escolhida; as mensalidades seguintes mantêm o valor integral.");

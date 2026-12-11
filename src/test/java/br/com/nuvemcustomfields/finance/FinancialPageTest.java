@@ -4,7 +4,7 @@ import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,7 +34,11 @@ class FinancialPageTest {
         mvc.perform(get("/backoffice/finance").session(s)).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Sem previsão")));
         mvc.perform(get("/backoffice/finance").param("view","week").param("stage","PAYMENT").session(s)).andExpect(status().isOk());
         mvc.perform(get("/backoffice/finance/"+p.key()).session(s)).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Histórico auditável")));
-        mvc.perform(get("/backoffice/finance/export.csv").param("stage","PAYMENT").session(s)).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("p1")));
+        String paymentDate = p.date().toString();
+        mvc.perform(get("/backoffice/finance/export.csv").param("stage", "PAYMENT")
+                .param("from", paymentDate).param("until", paymentDate).session(s))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("p1")));
     }
     @Test void importRequiresOperatorAuthenticationCsrfAndReviewThenCommitsOnce()throws Exception{
         mvc.perform(get("/backoffice/finance")).andExpect(status().is3xxRedirection());

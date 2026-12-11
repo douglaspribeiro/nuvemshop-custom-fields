@@ -17,7 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
@@ -311,7 +311,7 @@ class EfiPixCheckoutTest {
             return "efi-card-1";
         });
         var paidNode = json.createObjectNode().put("charge_id", "chg-1").put("status", "paid");
-        when(card.pay(eq("efi-card-1"), any(), anyString())).thenReturn(paidNode);
+        when(card.pay(eq("efi-card-1"), any(), anyString(), nullable(String.class))).thenReturn(paidNode);
         when(card.getSubscription("efi-card-1")).thenAnswer(inv -> new GatewaySubscription(
                 "efi-card-1", null, refHolder.get(), "active", "BRL", amount, Instant.now().plus(30, ChronoUnit.DAYS)));
         when(card.getLatestInvoice("efi-card-1")).thenReturn(Optional.of(new GatewayInvoice("chg-1", "efi-card-1", "chg-1", "paid")));

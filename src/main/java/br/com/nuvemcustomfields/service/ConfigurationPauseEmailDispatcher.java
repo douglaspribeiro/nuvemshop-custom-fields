@@ -90,7 +90,7 @@ public class ConfigurationPauseEmailDispatcher {
         var configured=rules.findWithFieldsByStoreIdOrderByCreatedAtAscIdAsc(store.getStoreId());
         var allowed=policy.evaluate(store, configured).allowedProducts();
         var original=new HashSet<>(Arrays.asList(event.getPausedProducts().split(",")));
-        long paused=configured.stream().filter(r -> r.isEnabled() && r.isPlanPaused()
+        long paused=configured.stream().filter(r -> r.isEnabled() && r.isPlanPaused() && !r.activeFields().isEmpty()
                 && r.getPlanPausedAt()!=null && !r.getPlanPausedAt().isAfter(event.getCreatedAt())
                 && !allowed.contains(r.getProductId()) && original.contains(r.getProductId().toString())).count();
         if (paused==0) return null; // Recovered, deleted or manually disabled since the transition.

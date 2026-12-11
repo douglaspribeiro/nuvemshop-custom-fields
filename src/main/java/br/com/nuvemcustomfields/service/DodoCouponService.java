@@ -50,7 +50,7 @@ public class DodoCouponService {
         var products=products(coupon);
         if (products.isEmpty()) throw new IllegalArgumentException("Cadastre e valide os produtos Dodo do plano antes de ativar o cupom.");
         JsonNode remote=gateway.synchronizeDiscount(coupon, products);
-        validateRemote(remote,coupon,products.getFirst(),false);
+        validateRemote(remote,coupon,products,false);
         transaction.executeWithoutResult(status->{
             var current=coupons.findLocked(coupon.getId()).orElseThrow();
             entityManager.refresh(current,jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
@@ -63,7 +63,7 @@ public class DodoCouponService {
     private List<String> products(UpgradeCoupon coupon) {
         var provider=coupon.getEnvironment()==PaymentEnvironment.SANDBOX?PaymentProviderType.DODO_TEST:PaymentProviderType.DODO;
         return prices.findAll().stream().filter(p->p.getProvider()==provider && p.getEnvironment()==coupon.getEnvironment()
-                && p.getPlan()==coupon.getTargetPlan() && p.isEnabled() && p.isRecurring() && p.isValidated())
+                && coupon.appliesToPlan(p.getPlan()) && p.isEnabled() && p.isRecurring() && p.isValidated())
                 .map(PaymentCatalogPrice::getProviderPriceId).distinct().sorted().toList();
     }
 
@@ -73,31 +73,34 @@ public class DodoCouponService {
         BigDecimal regular=gateway.amount(store,plan);
         if ((code==null || code.isBlank()) && winback!=null) code=winback.automaticCode(store,gateway);
         if (code==null || code.isBlank()) return new Quote(null,null,null,plan,gateway.environment(),gateway.currency(store),regular,regular);
-        requireFirstPayment(store);
+        requireCouponCheckout(store);
         if (winback!=null && winback.isCode(code)) return winback.quote(store,plan,code,gateway);
-        var coupon=catalog.dodoEligible(code,store.getStoreId(),gateway.environment(),plan);
+        var coupon=catalog.dodoEligible(code,store.getStoreId(),gateway.environment(),plan,
+                history.hasPaidHistory(store.getStoreId()));
         var remote=gateway.discountByCode(coupon.getCode()).orElseThrow(()->new IllegalArgumentException("Cupom não encontrado no Dodo."));
-        validateRemote(remote,coupon,gateway.priceId(store,plan),true);
+        validateRemote(remote,coupon,List.of(gateway.priceId(store,plan)),true);
         if (!coupon.getNativeDiscountId().equals(DodoGateway.required(remote,"discount_id")))
             throw new IllegalArgumentException("O vínculo do cupom Dodo mudou. Contate o suporte.");
         BigDecimal first=gateway.previewFirstAmount(store,plan,coupon.getCode());
         // Detach the definition snapshot from the entity later refreshed under a reservation lock.
         var snapshot=new UpgradeCoupon(); snapshot.setCode(coupon.getCode()); snapshot.setDiscountPercent(coupon.getDiscountPercent());
-        snapshot.setTargetPlan(coupon.getTargetPlan()); snapshot.setEnvironment(coupon.getEnvironment());
+        snapshot.setTargetPlan(plan); snapshot.setEnvironment(coupon.getEnvironment());
+        snapshot.setPurpose(coupon.getPurpose());
         return new Quote(coupon.getId(),snapshot,coupon.getNativeDiscountId(),plan,gateway.environment(),gateway.currency(store),first,regular);
     }
 
-    public void requireFirstPayment(Store store) {
-        if (!store.isActive() || store.isErasurePending() || store.getAccessBlockedAt()!=null || history.hasPaidHistory(store.getStoreId()))
-            throw new IllegalArgumentException("O cupom Dodo está disponível somente no primeiro pagamento da loja.");
+    private void requireCouponCheckout(Store store) {
+        if (!store.isActive() || store.isErasurePending() || store.getAccessBlockedAt()!=null)
+            throw new IllegalArgumentException("Cupom Dodo indisponível para esta loja.");
     }
 
     public void reserve(Quote quote, Store store, String reference) {
         if (!quote.discounted()) return;
-        requireFirstPayment(store);
+        requireCouponCheckout(store);
         if (quote.winbackCode()!=null && winback!=null) {winback.reserve(quote,store,reference,gateway(store));return;}
         // The locked definition must match the immutable preview snapshot, not a refreshed entity alias.
-        catalog.reserveDodo(quote.couponId(), quote.definition(),store.getStoreId(),reference,quote.regular(),quote.first(),quote.nativeId(),quote.environment());
+        catalog.reserveDodo(quote.couponId(), quote.definition(),store.getStoreId(),reference,quote.regular(),quote.first(),quote.nativeId(),quote.environment(),
+                history.hasPaidHistory(store.getStoreId()));
     }
 
     public String reservedCode(String reference) {
@@ -122,12 +125,12 @@ public class DodoCouponService {
         }
     }
 
-    private void validateRemote(JsonNode remote, UpgradeCoupon coupon, String productId, boolean checkUsage) {
+    private void validateRemote(JsonNode remote, UpgradeCoupon coupon, List<String> requiredProducts, boolean checkUsage) {
         var restricted=remote.path("restricted_to"); var allowed=products(coupon);
-        boolean validProducts=restricted.isArray() && !restricted.isEmpty(); boolean contains=false;
-        for (var product:restricted) {
-            validProducts &= allowed.contains(product.asText()); contains |= productId.equals(product.asText());
-        }
+        Set<String> remoteProducts = new HashSet<>();
+        restricted.forEach(product -> remoteProducts.add(product.asText()));
+        boolean validProducts = restricted.isArray() && allowed.containsAll(remoteProducts)
+                && remoteProducts.containsAll(requiredProducts);
         if (!coupon.getCode().equals(DodoGateway.text(remote,"code")) || !"percentage".equals(DodoGateway.text(remote,"type"))
                 || remote.path("amount").asInt(-1)!=coupon.getDiscountPercent().movePointRight(2).intValueExact()
                 || remote.path("subscription_cycles").asInt(-1)!=1
@@ -135,7 +138,7 @@ public class DodoCouponService {
                 || !"any".equals(DodoGateway.text(remote,"customer_eligibility"))
                 || !remote.path("preserve_on_plan_change").isBoolean() || remote.path("preserve_on_plan_change").asBoolean()
                 || !coupon.getId().toString().equals(DodoGateway.text(remote.path("metadata"),"ncf_coupon_id"))
-                || !validProducts || !contains || !sameDate(remote,"starts_at",coupon.getStartsAt()) || !sameDate(remote,"expires_at",coupon.getEndsAt())
+                || !validProducts || !sameDate(remote,"starts_at",coupon.getStartsAt()) || !sameDate(remote,"expires_at",coupon.getEndsAt())
                 || (coupon.getMaxUses()==null ? !remote.path("usage_limit").isNull() && !remote.path("usage_limit").isMissingNode()
                     : remote.path("usage_limit").asInt(-1)!=coupon.getMaxUses()))
             throw new IllegalArgumentException("O cupom Dodo diverge do cadastro ou não está limitado à primeira mensalidade. Salve-o novamente no backoffice.");
@@ -148,7 +151,7 @@ public class DodoCouponService {
         catch (java.time.format.DateTimeParseException ex) { return false; }
     }
     private static String fingerprint(UpgradeCoupon c) {
-        return List.of(c.getCode(),c.getProvider(),c.getEnvironment(),c.getTargetPlan(),c.getPurpose(),c.getDiscountPercent().stripTrailingZeros().toPlainString(),
+        return List.of(c.getCode(),c.getProvider(),c.getEnvironment(),String.valueOf(c.getTargetPlan()),c.getPurpose(),c.getDiscountPercent().stripTrailingZeros().toPlainString(),
                 String.valueOf(c.getStartsAt()),String.valueOf(c.getEndsAt()),String.valueOf(c.getMaxUses())).toString();
     }
     public record Quote(Long couponId, UpgradeCoupon definition, String nativeId, PlanType plan,

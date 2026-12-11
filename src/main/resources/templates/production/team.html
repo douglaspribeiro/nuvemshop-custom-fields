@@ -1,0 +1,25 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{production/fragments :: head(#{production.access.team})}"></head>
+<body class="merchant-page">
+<main class="shell">
+    <header th:replace="~{production/fragments :: navigation}"></header>
+    <h1 th:text="#{production.access.team}"></h1>
+    <p role="status" class="notice success" th:if="${saved}" th:text="#{production.access.revoked}"></p>
+    <form class="production-filters" method="post" th:action="@{/production/team/invite}">
+        <input type="hidden" name="csrf" th:value="${csrf}">
+        <label><span th:text="#{production.access.name}"></span><input name="name" maxlength="80" required></label>
+        <button class="button primary" type="submit" th:text="#{production.access.invite}"></button>
+    </form>
+    <section class="panel" th:each="account : ${members}">
+        <h2 th:text="${account.name()}"></h2>
+        <p th:text="${#messages.msg('production.access.role.' + account.role().name())}"></p>
+        <p th:text="${#messages.msg(account.active() ? 'production.access.active' : (account.pending() ? 'production.access.pending' : 'production.access.expired'))}"></p>
+        <form th:if="${account.role().name() == 'OPERATOR'}" method="post" th:action="@{/production/team/{id}/revoke(id=${account.id()})}">
+            <input type="hidden" name="csrf" th:value="${csrf}">
+            <button class="button" type="submit" th:text="#{production.access.revoke}"></button>
+        </form>
+    </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,12 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{production/fragments :: head(#{production.access.title})}"></head>
+<body class="merchant-page">
+<main class="shell">
+    <h1 th:text="#{production.access.title}"></h1>
+    <p role="alert" class="notice error" th:text="${error}"></p>
+    <a class="button primary" th:href="${signIn ? '/production/login' : '/production'}"
+       th:text="${#messages.msg(signIn ? 'production.access.signIn' : 'production.item.queue')}"></a>
+</main>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title}">Produção</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css}">
+    <link rel="stylesheet" th:href="@{/styles/merchant.css}">
+</head>
+<body>
+<header th:fragment="navigation" class="page-header">
+    <a class="button" th:href="@{/production}" th:text="#{production.item.queue}"></a>
+    <div class="production-filter-actions">
+        <a class="button small" th:if="${member.role().name() == 'MANAGER'}" th:href="@{/production/team}" th:text="#{production.access.team}"></a>
+        <form method="post" th:action="@{/production/logout}">
+            <input type="hidden" name="csrf" th:value="${csrf}">
+            <button class="button small" type="submit" th:text="#{production.access.logout}"></button>
+        </form>
+    </div>
+</header>
+<th:block th:fragment="filterFields(window,filter)">
+    <input type="hidden" name="from" th:value="${window.from()}">
+    <input type="hidden" name="to" th:value="${window.to()}">
+    <input type="hidden" name="order" th:value="${filter.order()}">
+    <input type="hidden" name="product" th:value="${filter.product()}">
+    <input type="hidden" name="variant" th:value="${filter.variant()}">
+</th:block>
+<section th:fragment="snapshot(snapshot)" class="production-item-snapshot">
+    <img th:if="${snapshot.imageUrl() != null}" th:src="${snapshot.imageUrl()}" alt="" loading="lazy" referrerpolicy="no-referrer" width="96" height="96">
+    <h3 th:text="${snapshot.name()}"></h3>
+    <p th:text="#{production.item.productRef(${snapshot.productId()},${snapshot.variantId()},${snapshot.quantity()})}"></p>
+    <p th:if="${!snapshot.variant().isEmpty()}" th:text="${#strings.listJoin(snapshot.variant(), ' · ')}"></p>
+    <dl th:each="field : ${snapshot.fields()}">
+        <dt th:text="${field.label()}"></dt>
+        <dd class="production-item-text" th:text="${field.value()}"></dd>
+    </dl>
+</section>
+<div th:fragment="images(snapshot,item,imagesAvailable)">
+        <h2 th:text="#{production.item.images}"></h2>
+        <p th:if="${snapshot.images().isEmpty() or !imagesAvailable}" th:text="#{production.item.imagesUnavailable}"></p>
+        <figure th:if="${imagesAvailable}" th:each="choice : ${snapshot.images()}">
+            <img th:if="${choice.imageId() != null}" th:src="@{/production/orders/{order}/items/{item}/images/{image}(order=${item.key().orderId()},item=${item.key().itemId()},image=${choice.imageId()})}"
+                 th:alt="${choice.label()}" width="128" height="128" loading="lazy">
+            <figcaption th:text="${choice.field() + ' · ' + choice.label()}"></figcaption>
+            <p th:if="${choice.imageId() == null}" th:text="#{production.item.imagesUnavailable}"></p>
+        </figure>
+</div>
+</body>
+</html>

@@ -28,12 +28,12 @@ public class DiscordSupportWebhookClient {
 
     public void sendNewTicket(Store store, SupportTicket ticket) {
         send(priorityPrefix(ticket) + "📩 Novo chamado\nLoja: " + storeLabel(store) + "\nPlano: " + planLabel(ticket, store) + "\nTicket: #" + ticket.getId()
-                + "\nAssunto: " + ticket.getSubject());
+                + "\nAplicativo: " + ticket.getApp().getDisplayName() + "\nAssunto: " + ticket.getSubject());
     }
 
     public void sendStoreReply(Store store, SupportTicket ticket) {
         send(priorityPrefix(ticket) + "💬 Nova resposta de loja\nLoja: " + storeLabel(store) + "\nPlano: " + planLabel(ticket, store) + "\nTicket: #" + ticket.getId()
-                + "\nAssunto: " + ticket.getSubject());
+                + "\nAplicativo: " + ticket.getApp().getDisplayName() + "\nAssunto: " + ticket.getSubject());
     }
 
     public void sendFeatureRequest(Store store,br.com.nuvemcustomfields.entity.FeatureRequest request){

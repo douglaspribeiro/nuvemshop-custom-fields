@@ -2,6 +2,7 @@ package br.com.nuvemcustomfields.dto;
 
 import br.com.nuvemcustomfields.entity.FieldType;
 import br.com.nuvemcustomfields.entity.PersonalizationField;
+import br.com.nuvemcustomfields.service.TemporalFieldConfiguration;
 
 import java.util.List;
 
@@ -30,6 +31,15 @@ public record FieldResponse(
         String temporalDays,
         String temporalZone
 ) {
+    // Resolve relative limits when serving the response, including on cache hits.
+    public String temporalMin() {
+        return TemporalFieldConfiguration.resolveBound(fieldType, temporalMin, temporalZone, false);
+    }
+
+    public String temporalMax() {
+        return TemporalFieldConfiguration.resolveBound(fieldType, temporalMax, temporalZone, true);
+    }
+
     public FieldResponse(String label, FieldType type, boolean required, Integer maxLength, String placeholder,
             String pattern, String property, List<String> options, List<ImageOptionResponse> images, boolean zoom, Integer columns,
             Long id, int maxFiles, long maxFileBytes) {
@@ -45,6 +55,11 @@ public record FieldResponse(
         return from(field, imageOptionLimit, br.com.nuvemcustomfields.entity.PlanType.PREMIUM_PLUS);
     }
     public static FieldResponse from(PersonalizationField field, int imageOptionLimit, br.com.nuvemcustomfields.entity.PlanType plan) {
+        return from(field, imageOptionLimit, plan, (image, option) -> option);
+    }
+
+    public static FieldResponse from(PersonalizationField field, int imageOptionLimit, br.com.nuvemcustomfields.entity.PlanType plan,
+            java.util.function.BiFunction<ImageOption, ImageOptionResponse, ImageOptionResponse> imageResponse) {
         var images = field.getFieldType() == FieldType.IMAGE_SELECT ? field.imageOptions().stream().limit(imageOptionLimit).toList() : List.<ImageOption>of();
         return new FieldResponse(
                 field.getLabel(),
@@ -58,7 +73,7 @@ public record FieldResponse(
                         : (field.getFieldType() == FieldType.CHECKBOX || field.getFieldType() == FieldType.QUANTITY_SELECT) ? field.options().stream().distinct().toList() : field.options(),
                 field.getFieldType() == FieldType.IMAGE_SELECT ? images.stream().map(option -> {
                     String url = "/public/stores/" + field.getRule().getStoreId() + "/images/" + option.id();
-                    return new ImageOptionResponse(option.label(), url + "?size=thumbnail", url);
+                    return imageResponse.apply(option, new ImageOptionResponse(option.label(), url + "?size=thumbnail", url));
                 }).toList() : List.of(),
                 field.isShowImageZoom(),
                 field.getMobileImageColumns(),
@@ -77,7 +92,17 @@ public record FieldResponse(
         );
     }
 
-    public record ImageOptionResponse(String label, String thumbnailUrl, String imageUrl) {}
+    public record ImageOptionResponse(String label, String thumbnailUrl, String imageUrl,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String productionRef,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY) java.util.Map<Long, String> productionVariantRefs) {
+        public ImageOptionResponse(String label, String thumbnailUrl, String imageUrl) {
+            this(label, thumbnailUrl, imageUrl, null, java.util.Map.of());
+        }
+
+        public ImageOptionResponse withProductionReference(String reference, java.util.Map<Long, String> variants) {
+            return new ImageOptionResponse(label, thumbnailUrl, imageUrl, reference, java.util.Map.copyOf(variants));
+        }
+    }
 
     private static String propertyName(String label) {
         return label.replace('[', '(').replace(']', ')').strip();

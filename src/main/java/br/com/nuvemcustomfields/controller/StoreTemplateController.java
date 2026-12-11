@@ -29,8 +29,12 @@ public class StoreTemplateController {
         this.templates=templates;this.stores=stores;this.api=api;this.images=images;this.limits=limits;this.messages=messages;
     }
     @GetMapping("/admin/templates")
-    public String library(HttpSession session,Model model) {
+    public String library(HttpSession session, Model model, @RequestParam(required = false) Long productId) {
         var store=stores.requireCurrentStore(session);model.addAttribute("store",store);
+        if (productId != null) {
+            if (productId <= 0) throw new StoreTemplateService.Invalid("template.product.invalid");
+            model.addAttribute("targetProduct", product(store, productId));
+        }
         model.addAttribute("ownTemplates",templates.list(store.getStoreId()));model.addAttribute("initialTemplates",templates.initial());
         return "admin/templates-library";
     }

@@ -83,17 +83,17 @@ public class WinbackDiscountService {
                 throw new IllegalArgumentException("O cupom não está disponível para esta loja. Confira o prazo e a reinstalação.");
             return new Quote(normalized, half(regular), regular);
         }
-        requireFirstPaymentEligibility(store);
-        var coupon = firstPaymentCoupons.firstPaymentEligible(normalized, store.getStoreId(), efi.environment(), plan);
+        requireEfiCouponCheckout(store);
+        var coupon = firstPaymentCoupons.firstPaymentEligible(normalized, store.getStoreId(), efi.environment(), plan,
+                hasPaidHistory(store.getStoreId()));
         return new Quote(coupon.getCode(), UpgradeCouponService.firstAmount(regular, coupon.getDiscountPercent()), regular);
     }
 
-    private void requireFirstPaymentEligibility(Store store) {
+    private void requireEfiCouponCheckout(Store store) {
         if (firstPaymentCoupons == null || !store.isActive() || store.isErasurePending()
                 || !efi.configured() || !efi.supports(store)
-                || !router.forStore(store).map(g -> g.provider() == PaymentProviderType.EFI).orElse(false)
-                || hasPaidHistory(store.getStoreId()))
-            throw new IllegalArgumentException("Este cupom está disponível somente no primeiro pagamento da loja pela Efí.");
+                || !router.forStore(store).map(g -> g.provider() == PaymentProviderType.EFI).orElse(false))
+            throw new IllegalArgumentException("Cupom indisponível para esta loja pela Efí.");
     }
 
     private boolean eligible(WinbackCoupon coupon, Store store) {
@@ -111,8 +111,9 @@ public class WinbackDiscountService {
         String normalized = code.strip().toUpperCase(java.util.Locale.ROOT);
         var winback = coupons.findById(normalized);
         if (winback.isEmpty()) {
-            requireFirstPaymentEligibility(store);
-            var use = firstPaymentCoupons.reserveFirstPayment(normalized, store.getStoreId(), efi.environment(), plan, reference, regular);
+            requireEfiCouponCheckout(store);
+            var use = firstPaymentCoupons.reserveFirstPayment(normalized, store.getStoreId(), efi.environment(), plan, reference, regular,
+                    hasPaidHistory(store.getStoreId()));
             return new Quote(use.getCouponCode(), use.getFirstAmount(), regular);
         }
         var coupon = winback.get();

@@ -168,6 +168,7 @@ public class EfiPixCheckoutController {
                         effectiveToken.toString(),store.getStoreId(),plan.name(),gateway.environment().name(),amount,first,EfiRecurringPixClient.MONTHLY_DEBITS,"pendente",fingerprint);
                 sub.setStoreId(store.getStoreId()); sub.setProvider(gateway.provider()); sub.setProviderEnvironment(gateway.environment());
                 sub.setExternalReference(effectiveToken.toString()); sub.setProviderSubscriptionId(effectiveToken.toString());
+                sub.setPayerName(null);
                 sub.setProviderCheckoutId(null); sub.setProviderPriceId(null); sub.setNextPaymentAt(null);
                 sub.setCancellationEffectiveAt(null); sub.setCancellationPending(false); sub.setCurrentPeriodEnd(null);
                 sub.setLastPaymentId(null); sub.setLastPaymentStatus(null); sub.applyWinbackCoupon(null,null,null);

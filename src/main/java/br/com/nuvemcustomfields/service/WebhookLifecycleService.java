@@ -5,6 +5,7 @@ import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.repository.StoreRepository;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -55,13 +56,15 @@ public class WebhookLifecycleService {
     }
 
     @Transactional
-    public void handle(WebhookPayload payload) {
+    public JsonNode handle(WebhookPayload payload) {
         if (payload == null || payload.event() == null) {
-            return;
+            return null;
         }
         switch (payload.event()) {
             case "order/created", "order/updated", "order/paid" -> {
-                if(payload.storeId()!=null && payload.id()!=null) buyerUploadOrders.order(payload.storeId(),payload.id());
+                if (payload.storeId() != null && payload.id() != null) {
+                    return buyerUploadOrders.order(payload.storeId(), payload.id());
+                }
             }
             case "app/uninstalled" -> handleUninstalled(payload.storeId());
             case "product/deleted" -> handleProductDeleted(payload.storeId(), payload.id());
@@ -71,6 +74,7 @@ public class WebhookLifecycleService {
             default -> {
             }
         }
+        return null;
     }
 
     private void handleUninstalled(Long storeId) {
