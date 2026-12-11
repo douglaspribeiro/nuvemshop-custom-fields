@@ -34,10 +34,13 @@ class VariantPersonalizationTest {
         var store=new Store();store.setStoreId(99002021L);store.setStoreCountryCode("BR");store.setPlan(PlanType.PREMIUM_PLUS);
         stores.saveAndFlush(store);admin.ensureRule(store.getStoreId(),456L,"Camiseta");
         var field=new FieldForm();field.setLabel("Nome");field.setRequired(true);admin.addField(store.getStoreId(),456L,field);
+        var session=new MockHttpSession();session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY,store.getStoreId());
+        when(api.listProductVariants(any(Store.class),eq(456L))).thenReturn(List.of(new NuvemshopApiClient.ProductVariant(101L,"","50.00")));
+        mvc.perform(get("/admin/products/456/fields").session(session)).andExpect(status().isOk())
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("variant-panel"))));
         when(api.listProductVariants(any(Store.class),eq(456L))).thenReturn(List.of(
             new NuvemshopApiClient.ProductVariant(101L,"P / Sem personalização","50.00"),
             new NuvemshopApiClient.ProductVariant(102L,"P / Com personalização","60.00")));
-        var session=new MockHttpSession();session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY,store.getStoreId());
         mvc.perform(post("/admin/products/456/variants").session(session).param("restricted","true").param("variantIds","102"))
             .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
         em.flush();em.clear();
@@ -54,7 +57,7 @@ class VariantPersonalizationTest {
             .andExpect(content().string(org.hamcrest.Matchers.containsString("Variantes selecionadas foram removidas")));
         when(api.listProductVariants(any(Store.class),eq(456L))).thenReturn(List.of(new NuvemshopApiClient.ProductVariant(101L,"","50.00")));
         var singleHtml=mvc.perform(get("/admin/products/456/fields").session(session)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(singleHtml).contains("50.00 · ", "ID <span>101</span>").doesNotContain("> · ");
+        assertThat(singleHtml).contains("Remover condição").doesNotContain("Escolher variantes", "variant-panel");
         mvc.perform(post("/admin/products/456/variants").session(session).param("restricted","true").param("variantIds","102"))
             .andExpect(flash().attributeExists("error"));
         assertThat(admin.requireRuleWithFields(store.getStoreId(),456L).getVariantIds()).containsExactly(102L);

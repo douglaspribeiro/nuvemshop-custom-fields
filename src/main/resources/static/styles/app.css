@@ -666,3 +666,25 @@ input[type="color"] {
     .store-detail-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .store-detail .row-actions { align-items: flex-start; }
 }
+
+.variant-panel summary { cursor: pointer; font-weight: 700; }
+.variant-panel summary small { display: block; margin: 4px 0 0 1.1em; font-weight: 400; color: #52645b; }
+.variant-panel[open] summary { margin-bottom: 14px; }
+.variant-panel form { display: grid; gap: 14px; }
+.variant-panel fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.variant-panel legend { padding: 0 0 8px; font-size: .9rem; }
+.variant-modes { display: grid; gap: 4px; }
+.variant-panel .variant-modes label, .variant-panel .variant-option {
+    display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer;
+}
+.variant-modes label { padding: 0 8px; border: 1px solid transparent; border-radius: 6px; }
+.variant-modes label:has(:checked) { border-color: #267257; background: #eef7f2; }
+.variant-panel input:is([type=radio], [type=checkbox]) {
+    flex: none; width: 17px; height: 17px; min-height: 0; margin: 0; padding: 0; accent-color: #18664f;
+}
+.variant-panel form:has([name=restricted][value=false]:checked) .variant-options { display: none; }
+.variant-panel .variant-options { max-width: 42rem; }
+.variant-panel .variant-option { padding: 6px 10px; border-bottom: 1px solid #dae3dd; }
+.variant-description { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.variant-description small { color: #52645b; font-weight: 400; }
+.variant-price { margin-left: auto; font-variant-numeric: tabular-nums; }

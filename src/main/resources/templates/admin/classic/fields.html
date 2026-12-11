@@ -32,8 +32,6 @@
             <p th:text="#{merchant.ftue.fields.detail}">Dê um nome ao campo, escolha o tipo e salve. Você poderá editar depois.</p></div>
     </section>
 
-    <th:block th:replace="~{fragments/field-editor :: variants}"></th:block>
-
     <section class="field-editor-layout" th:classappend="${!canAddField} ? ' fields-edit-only'">
         <aside class="field-editor-sidebar" th:classappend="${planNeedsAttention} ? 'field-sidebar-attention'">
             <nav class="panel field-jump-card" th:aria-label="#{editor.navigation}">
@@ -44,6 +42,7 @@
                     <li th:unless="${canAddField}"><a class="field-jump-add" href="#field-limit" th:text="#{editor.add}"></a></li>
                 </ul>
             </nav>
+            <th:block th:replace="~{fragments/field-editor :: variants}"></th:block>
             <section class="panel field-plan-summary" th:classappend="${planNeedsAttention} ? 'field-plan-attention'">
                     <div>
                         <h2 th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="#{plan.title(${planName})}">Plano FREE</h2>

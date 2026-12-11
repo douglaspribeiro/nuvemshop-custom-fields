@@ -1,4 +1,14 @@
 (() => {
+    const variantForm = document.querySelector('.variant-panel form');
+    if (variantForm) {
+        const updateSelection = () => {
+            const restricted = variantForm.querySelector('[name="restricted"]:checked')?.value === 'true';
+            const selected = variantForm.querySelector('[name="variantIds"]:checked');
+            variantForm.querySelector('[type="submit"]').disabled = restricted && !selected;
+        };
+        variantForm.addEventListener('change', updateSelection);
+        updateSelection();
+    }
     const productPreview = document.querySelector('[data-product-preview]');
     const productControls = productPreview?.querySelector('[data-product-preview-fields]');
     const productEmpty = productPreview?.querySelector('[data-product-preview-empty]');

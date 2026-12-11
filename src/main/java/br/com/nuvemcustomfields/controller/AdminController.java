@@ -858,6 +858,8 @@ public class AdminController {
         try {
             var variants = apiClient.listProductVariants(store, productId);
             model.addAttribute("productVariants", variants);
+            model.addAttribute("hasProductVariants", variants.size() > 1
+                    || variants.stream().anyMatch(variant -> !variant.name().isBlank()));
             var available = variants.stream().map(NuvemshopApiClient.ProductVariant::id).collect(java.util.stream.Collectors.toSet());
             model.addAttribute("missingVariantIds", rule.getVariantIds().stream().filter(id -> !available.contains(id)).toList());
         } catch (RuntimeException ex) {
