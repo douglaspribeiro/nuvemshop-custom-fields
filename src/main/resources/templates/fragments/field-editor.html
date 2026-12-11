@@ -14,9 +14,19 @@
     <span th:each="restriction : ${unavailableFieldTypes}" style="display:block"
           th:text="|#{'field.type.' + ${restriction.key}}: ${restriction.value}|"></span>
 </small>
-<section th:fragment="temporal(field)" class="field-temporal" hidden>
-    <label><span th:text="#{temporal.min}"></span><input name="temporalMin" th:value="${field?.temporalMin}" disabled></label>
-    <label><span th:text="#{temporal.max}"></span><input name="temporalMax" th:value="${field?.temporalMax}" disabled></label>
+<details th:fragment="temporal(field)" class="field-temporal" hidden th:attr="data-invalid=#{temporal.configuration.invalid}">
+    <summary th:text="#{temporal.restrictions}"></summary>
+    <p class="field-help" th:text="#{temporal.empty.bounds}"></p>
+    <div data-temporal-bound>
+        <label><span th:text="#{temporal.min}"></span><input type="text" inputmode="numeric" data-temporal-mask disabled></label>
+        <input type="hidden" name="temporalMin" th:value="${field?.temporalMin}" disabled>
+        <label class="checkbox" data-temporal-date><input type="checkbox" data-temporal-today disabled><span th:text="#{temporal.today}"></span></label>
+    </div>
+    <div data-temporal-bound>
+        <label><span th:text="#{temporal.max}"></span><input type="text" inputmode="numeric" data-temporal-mask disabled></label>
+        <input type="hidden" name="temporalMax" th:value="${field?.temporalMax}" disabled>
+        <label class="checkbox" data-temporal-date><input type="checkbox" data-temporal-today disabled><span th:text="#{temporal.today}"></span></label>
+    </div>
     <label data-temporal-date><span th:text="#{temporal.days}"></span>
         <input name="temporalDays" maxlength="20" th:value="${field?.temporalDays}" disabled>
         <small class="field-help" th:text="#{temporal.days.help}"></small>
@@ -25,7 +35,7 @@
         <input name="temporalZone" maxlength="80" placeholder="America/Sao_Paulo" th:value="${field?.temporalZone}" disabled>
         <small class="field-help" th:text="#{temporal.zone.help}"></small>
     </label>
-</section>
+</details>
 <section th:fragment="validation" class="field-validation">
     <label>
         <span th:text="#{editor.format}"></span>
@@ -53,5 +63,40 @@
     <p class="field-help" th:text="#{editor.preview.help}"></p>
     <div class="field-preview-control"></div>
 </section>
+<th:block th:fragment="variants">
+<details class="panel variant-panel" th:if="${hasProductVariants == true}" th:open="${rule.variantRestricted}">
+    <summary><span th:text="#{variant.title}"></span>
+        <small th:text="${rule.variantRestricted} ? #{variant.independent} : #{variant.all}"></small>
+    </summary>
+    <form method="post" th:action="@{/admin/products/{id}/variants(id=${rule.productId})}">
+        <input type="hidden" name="independent" value="true">
+        <fieldset class="variant-scope">
+            <legend th:text="#{variant.scope}"></legend>
+            <div class="variant-modes">
+                <label><input type="radio" name="restricted" value="false" th:checked="${!rule.variantRestricted}"><span th:text="#{variant.all}"></span></label>
+                <label><input type="radio" name="restricted" value="true" th:checked="${rule.variantRestricted}"><span th:text="#{variant.independent}"></span></label>
+            </div>
+        </fieldset>
+        <p class="notice error" th:if="${!#lists.isEmpty(missingVariantIds)}" th:text="#{variant.missing(${missingVariantIds})}"></p>
+        <label class="variant-combination" th:with="editing=${rule.usesIndependentVariants()}">
+            <span th:text="${editing} ? #{variant.edit.combination} : #{variant.start.combination}"></span>
+            <select name="variantId" th:attr="data-variant-editor=${editing} ? @{/admin/products/{id}/fields(id=${rule.productId})} : null,
+                                               aria-describedby=${editing} ? null : 'variant-start-help'">
+                <option th:each="variant : ${productVariants}" th:value="${variant.id}" th:selected="${variant.id == selectedVariant}"
+                        th:text="${#strings.isEmpty(variant.name)} ? |#{variant.unnamed} · ${variant.id}| : ${variant.name}"></option>
+            </select>
+            <span class="field-help" id="variant-start-help" th:unless="${editing}" th:text="#{variant.start.help}"></span>
+        </label>
+        <button type="submit" class="button" th:text="#{variant.save}"></button>
+    </form>
+</details>
+<form class="panel" th:if="${hasProductVariants != true and rule.variantRestricted and variantLoadFailed != true}"
+      method="post" th:action="@{/admin/products/{id}/variants(id=${rule.productId})}">
+    <p th:text="#{variant.obsolete}"></p>
+    <input type="hidden" name="restricted" value="false">
+    <button class="button small" type="submit" th:text="#{variant.clear}"></button>
+</form>
+<p class="notice error" th:if="${variantLoadFailed}" th:text="#{variant.load.failed}"></p>
+</th:block>
 </body>
 </html>

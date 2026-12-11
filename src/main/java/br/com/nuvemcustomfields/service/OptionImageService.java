@@ -79,19 +79,34 @@ public class OptionImageService {
         return new Uploaded(id,url+"?size=thumbnail",url);
     }
     /** Joins the owner's transaction. Image content is immutable; owners have independent option definitions. */
-    public void bind(PersonalizationField field, List<ImageOption> options) { bind(field,options,false); }
-    public void bindShared(PersonalizationField field,List<ImageOption> options) { bind(field,options,true); }
-    private void bind(PersonalizationField field,List<ImageOption> options,boolean shared) {
+    public void bind(PersonalizationField field, List<ImageOption> options) {
+        bind(field, options, null);
+    }
+    public void bind(PersonalizationField field, List<ImageOption> options, Long duplicateFieldId) {
+        bind(field, options, false, duplicateFieldId);
+    }
+    public void bindShared(PersonalizationField field,List<ImageOption> options) { bind(field,options,true,null); }
+    private void bind(PersonalizationField field,List<ImageOption> options,boolean shared,Long duplicateFieldId) {
         Long store=field.getRule().getStoreId(), product=field.getRule().getProductId();
         Set<String> previous=new HashSet<>(jdbc.queryForList("select image_id from personalization_image_references where store_id=? and owner_type='FIELD' and owner_id=?",String.class,store,field.getId()));
+        Set<String> sourceImages = duplicateFieldId == null ? Set.of() : new HashSet<>(jdbc.queryForList(
+                "select image_id from personalization_image_references where store_id=? and product_id=? and owner_type='FIELD' and owner_id=?",
+                String.class, store, product, duplicateFieldId));
         for(var option:options) {
             var rows=jdbc.queryForList("select field_id,product_id from personalization_images where id=? and store_id=? and state='READY' for update",option.id(),store);
             if(rows.isEmpty())throw new IllegalArgumentException("image.options.invalid");
             var row=rows.getFirst();Object current=row.get("field_id");
-            if(!shared && !previous.contains(option.id()) && (((Number)row.get("product_id")).longValue()!=product
-                    || current!=null && ((Number)current).longValue()!=field.getId()))throw new IllegalArgumentException("image.options.invalid");
+            boolean sameProduct = ((Number) row.get("product_id")).longValue() == product;
+            if (!shared && !previous.contains(option.id()) && !sourceImages.contains(option.id())) {
+                boolean unboundUpload = sameProduct && current == null && jdbc.queryForList(
+                        "select id from personalization_image_references where image_id=?", option.id()).isEmpty();
+                if (!unboundUpload && !(sameProduct && current instanceof Number owner
+                        && owner.longValue() == field.getId())) {
+                    throw new IllegalArgumentException("image.options.invalid");
+                }
+            }
             reference(store,option.id(),"FIELD",field.getId(),product);
-            if(current==null && ((Number)row.get("product_id")).longValue()==product)
+            if(current==null && sameProduct && !sourceImages.contains(option.id()))
                 jdbc.update("update personalization_images set field_id=?,updated_at=? where id=?",field.getId(),ts(Instant.now()),option.id());
         }
         Set<String> keep=new HashSet<>();options.forEach(o->keep.add(o.id()));
@@ -132,8 +147,14 @@ public class OptionImageService {
         ids.forEach(this::queueIfUnused);
     }
     private void queueIfUnused(String id) {
-        jdbc.update("update personalization_images set state='DELETING',field_id=null,retry_at=?,updated_at=? where id=? "
-                +"and not exists (select 1 from personalization_image_references x where x.image_id=personalization_images.id)",ts(Instant.now().plusSeconds(300)),ts(Instant.now()),id);
+        Instant now = Instant.now();
+        jdbc.update("""
+                update personalization_images
+                set state=case when production_retain_until>? then 'READY' else 'DELETING' end,
+                    field_id=null,retry_at=greatest(?,coalesce(production_retain_until,?)),updated_at=?
+                where id=? and state in ('PENDING','READY')
+                and not exists (select 1 from personalization_image_references x where x.image_id=personalization_images.id)
+                """, ts(now), ts(now.plusSeconds(300)), ts(now), ts(now), id);
     }
     public String readUrl(Long store,String id,boolean thumbnail) {
         if(!enabled())return null;
@@ -163,7 +184,7 @@ public class OptionImageService {
         if (!enabled()) return;
         // Reconcile detached owners before collecting assets. Template pins survive product removal.
         jdbc.update("delete from personalization_image_references where (owner_type='FIELD' and not exists (select 1 from personalization_fields f where f.id=owner_id)) or (owner_type='TEMPLATE' and not exists (select 1 from store_templates t where t.id=owner_id))");
-        jdbc.update("update personalization_images set state='DELETING',field_id=null,retry_at=?,updated_at=? where state in ('PENDING','READY') and not exists (select 1 from personalization_image_references x where x.image_id=personalization_images.id) and ((field_id is null and retry_at<=?) or (field_id is not null and not exists (select 1 from personalization_fields f where f.id=personalization_images.field_id)))",
+        jdbc.update("update personalization_images set state='DELETING',field_id=null,retry_at=?,updated_at=? where state in ('PENDING','READY') and not exists (select 1 from personalization_image_references x where x.image_id=personalization_images.id) and (production_retain_until is null or production_retain_until<=current_timestamp(6)) and ((field_id is null and retry_at<=?) or (field_id is not null and not exists (select 1 from personalization_fields f where f.id=personalization_images.field_id)))",
                 ts(Instant.now().plusSeconds(300)),ts(Instant.now()),ts(Instant.now()));
         var rows=jdbc.queryForList("select id,bucket,preview_key,thumbnail_key from personalization_images where state='DELETING' and retry_at<=? order by retry_at limit 50",ts(Instant.now()));
         for(var row:rows) {

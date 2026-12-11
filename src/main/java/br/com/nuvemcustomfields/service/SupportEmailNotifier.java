@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.entity.SupportApp;
 import br.com.nuvemcustomfields.properties.SesProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,12 +46,14 @@ public class SupportEmailNotifier {
             return;
         }
         try {
-            String subject = "Resposta ao chamado #" + event.ticketId() + " — "
+            String subject = event.app().getDisplayName() + " | Resposta ao chamado #" + event.ticketId() + " — "
                     + event.subject().replace('\r', ' ').replace('\n', ' ');
             String body = "Você recebeu uma resposta da nossa equipe de suporte.\n\n"
+                    + "Aplicativo: " + event.app().getDisplayName() + "\n"
                     + "Chamado #" + event.ticketId() + ": " + event.subject() + "\n\n"
                     + event.message();
-            String action = baseUrl + "/support/tickets/" + event.ticketId();
+            String action = baseUrl + "/support/tickets/" + event.ticketId()
+                    + (event.app() == SupportApp.COMPLEMENTS ? "?app=complements" : event.app() == SupportApp.RESTOCK ? "?app=restock" : "");
             var rendered = design.render(subject, body, "Acompanhar chamado", action,
                     "Responda pelo chamado no aplicativo. Este e-mail é uma notificação automática.");
             var mail = sender.createMimeMessage();

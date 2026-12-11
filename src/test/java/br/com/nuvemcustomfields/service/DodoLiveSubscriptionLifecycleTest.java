@@ -91,6 +91,43 @@ class DodoLiveSubscriptionLifecycleTest {
         assertThat(local.isAccessActive()).isTrue(); assertThat(local.getStatus()).isEqualTo(PaymentSubscriptionStatus.CANCELED);
         assertThat(local.getNextPaymentAt()).isEqualTo(end);
     }
+    @Test void closesAnUnpaidPendingContractEvenIfCancellationWasAlreadyScheduled() {
+        local.setStatus(PaymentSubscriptionStatus.PAUSED);
+        Instant past = Instant.now().minusSeconds(86400);
+        var pending = new GatewaySubscription("sub_1", null, "ncf_ref", "pending", "USD", new BigDecimal("9.99"),
+                past, "cust_1", "prod_1", past, past, past);
+        when(gateway.getSubscription("sub_1")).thenReturn(pending, remote("cancelled", "prod_1", "9.99", null));
+        when(gateway.getLatestInvoice("sub_1")).thenReturn(Optional.of(invoice("tran_unpaid", "requires_payment_method")));
+
+        service.cancel(42L);
+
+        verify(gateway).cancelImmediately("sub_1");
+        verify(gateway, never()).cancel("sub_1");
+        assertThat(local.getStatus()).isEqualTo(PaymentSubscriptionStatus.CANCELED);
+        assertThat(local.isCancellationPending()).isFalse();
+    }
+    @Test void keepsCancellationPendingUntilDodoConfirmsImmediateCancellation() {
+        var pending = remote("pending", "prod_1", "9.99", end);
+        when(gateway.getSubscription("sub_1")).thenReturn(pending);
+        when(gateway.getLatestInvoice("sub_1")).thenReturn(Optional.of(invoice("tran_unpaid", "requires_payment_method")));
+
+        assertThatThrownBy(() -> service.cancel(42L))
+                .isInstanceOf(PaymentGatewayException.class).hasMessageContaining("Aguardando a confirmação");
+        verify(gateway).cancelImmediately("sub_1");
+        assertThat(local.isCancellationPending()).isTrue();
+        assertThat(local.getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
+    }
+    @Test void schedulesCancellationForAPendingContractWithAnApprovedPayment() {
+        when(gateway.getSubscription("sub_1")).thenReturn(
+                remote("pending", "prod_1", "9.99", null), remote("pending", "prod_1", "9.99", end));
+
+        service.cancel(42L);
+
+        verify(gateway).cancel("sub_1");
+        verify(gateway, never()).cancelImmediately(anyString());
+        assertThat(local.isAccessActive()).isTrue();
+        assertThat(local.getNextPaymentAt()).isEqualTo(end);
+    }
     @Test void fullRefundWaitsOneHourAndPartialRefundPreservesAccess() {
         active(); when(gateway.getLatestInvoice("sub_1")).thenReturn(Optional.of(invoice("tran_1","partialRefund")));
         service.synchronizeFromSubscription(PaymentProviderType.DODO,"sub_1"); assertThat(local.isAccessActive()).isTrue();

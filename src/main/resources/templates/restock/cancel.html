@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Cancelar aviso · Avise-me</title><link rel="stylesheet" href="/avise-me/app.css"></head>
+<body><main><h1>Cancelar aviso de reposição</h1><form th:unless="${done}" action="/avise-me/cancelar" method="post"><p>Cancelar os avisos pendentes deste pedido por e-mail e navegador?</p><input type="hidden" name="token" th:value="${token}"><button>Cancelar aviso</button></form>
+<p th:if="${done}" role="status">O cancelamento foi registrado.</p></main></body></html>

@@ -54,6 +54,12 @@ public record FinancialEntry(String key,
     public FinancialEntry withDocumentedPaymentDate(LocalDate value){
         return new FinancialEntry(key,provider,account,environment,resourceId,installment,stage,parentKey,storeId,subscriptionId,country,method,currency,gross,fee,tax,net,value,value,paidAt,status,certainty,source,evidence,observedAt,effectiveAt,ruleId,capturedAt,postedDate,exchangeRate,Certainty.CONFIRMED,amountCertainty);
     }
+    public FinancialEntry withProviderReferenceDate(LocalDate value) {
+        return new FinancialEntry(key, provider, account, environment, resourceId, installment, stage, parentKey, storeId,
+                subscriptionId, country, method, currency, gross, fee, tax, net, value, paidDate, paidAt, status,
+                certainty, source, evidence, observedAt, effectiveAt, ruleId, capturedAt, postedDate, exchangeRate,
+                Certainty.PROVIDER, amountCertainty);
+    }
     public String identity(){return provider+":"+account+":"+environment+":"+stage+":"+resourceId+":"+installment;}
     public BigDecimal amount(){return stage==Stage.PAYMENT?gross:net;}
     public boolean overdue(){return date!=null && date.isBefore(LocalDate.now(ZoneId.of("America/Sao_Paulo")))
