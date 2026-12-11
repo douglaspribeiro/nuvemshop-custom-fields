@@ -14,6 +14,7 @@ import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
+import br.com.nuvemcustomfields.service.LivePreviewAccess;
 import br.com.nuvemcustomfields.service.PlanLimitService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -37,6 +38,7 @@ public class PublicPersonalizationController {
     private final java.util.concurrent.atomic.LongAdder suppressedEvents = new java.util.concurrent.atomic.LongAdder();
     private final StorefrontCache cache;
     private final FeatureAccessProperties features;
+    private final LivePreviewAccess livePreviewAccess;
     private final StoreRepository storeRepository;
     private final PersonalizationRuleRepository ruleRepository;
     private final PlanLimitService planLimitService;
@@ -48,10 +50,12 @@ public class PublicPersonalizationController {
             PlanLimitService planLimitService,
             IntegrationLogService integrationLogService,
             StorefrontCache cache,
-            FeatureAccessProperties features
+            FeatureAccessProperties features,
+            LivePreviewAccess livePreviewAccess
     ) {
         this.cache = cache;
         this.features = features;
+        this.livePreviewAccess = livePreviewAccess;
         this.storeRepository = storeRepository;
         this.ruleRepository = ruleRepository;
         this.planLimitService = planLimitService;
@@ -161,7 +165,7 @@ public class PublicPersonalizationController {
                 variantFields, null
         );
         var preview = rule.getLivePreview();
-        if (!rule.usesIndependentVariants() && features.allows(storeId, FeatureAccessProperties.Feature.LIVE_PREVIEW) && preview != null && preview.valid()
+        if (!rule.usesIndependentVariants() && livePreviewAccess.allows(storeId) && preview != null && preview.valid()
                 && fields.stream().anyMatch(field -> preview.fieldId().equals(field.id()) && field.fieldType() == FieldType.TEXT)) {
             response = response.withLivePreview(preview);
         }

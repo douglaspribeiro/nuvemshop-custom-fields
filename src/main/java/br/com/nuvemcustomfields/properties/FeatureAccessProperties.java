@@ -2,18 +2,10 @@ package br.com.nuvemcustomfields.properties;
 
 import java.util.Arrays;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /** Store-specific feature grants. Configuration errors deny every grant rather than widening access. */
 @ConfigurationProperties(prefix = "features")
-public record FeatureAccessProperties(String allowed, boolean livePreviewHomologation) {
-    @ConstructorBinding
-    public FeatureAccessProperties {}
-
-    public FeatureAccessProperties(String allowed) {
-        this(allowed, false);
-    }
-
+public record FeatureAccessProperties(String allowed) {
     public enum Feature {
         APPS_MENU("apps-menu"),
         RESTOCK("restock"),
@@ -29,7 +21,6 @@ public record FeatureAccessProperties(String allowed, boolean livePreviewHomolog
 
     public boolean allows(Long storeId, Feature feature) {
         if (storeId == null || storeId <= 0 || feature == null) return false;
-        if (feature == Feature.LIVE_PREVIEW && !livePreviewHomologation) return false;
         String value = normalized();
         if (value.isEmpty()) return false;
         String[] grants = value.split(",", -1);
