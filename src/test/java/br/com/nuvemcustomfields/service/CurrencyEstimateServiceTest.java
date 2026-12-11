@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -12,7 +13,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 class CurrencyEstimateServiceTest {
-    final RestClient.Builder builder = RestClient.builder();
+    final RestClient.Builder builder = TestRestClients.jackson2Builder();
     final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     final Clock clock = mock(Clock.class);
     final Instant now = Instant.parse("2026-10-15T12:00:00Z");

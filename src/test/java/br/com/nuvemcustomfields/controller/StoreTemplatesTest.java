@@ -9,7 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.mock.web.*;
@@ -242,6 +242,14 @@ class StoreTemplatesTest {
                 .andExpect(content().contentTypeCompatibleWith("text/html"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Não foi possível verificar o produto")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Caderno")));
+    }
+
+    @Test void productShortcutMakesTheLibraryReviewTemplatesForTheSelectedProduct() throws Exception {
+        model("Nome");
+        var html = mvc.perform(get("/admin/templates").session(session).param("productId", "123"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("Produto selecionado: Caderno", "/admin/templates/review?key=", "productId=123")
+                .doesNotContain("/admin/templates/choose?key=");
     }
     @Test void libraryEditorPreviewAndStorefrontRenderWithCopiedDefinitions() throws Exception {
         var model=model("Nome");apply(model,123,StoreTemplateService.Mode.APPEND);

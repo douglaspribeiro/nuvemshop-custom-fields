@@ -6,6 +6,7 @@
 export type Lang = "pt" | "es";
 
 type Dictionary = {
+    personalizeProduct: string;
     personalizationPaused: string;
     livePreviewTitle: string;
     livePreviewImage: string;
@@ -31,6 +32,7 @@ type Dictionary = {
 };
 
 const PT: Dictionary = {
+    personalizeProduct: "Personalize seu produto",
     livePreviewTitle: "Prévia da personalização",
     livePreviewImage: "Imagem-base da prévia",
     livePreviewGuide: "A prévia é ilustrativa.",
@@ -61,6 +63,7 @@ const PT: Dictionary = {
 };
 
 const ES: Dictionary = {
+    personalizeProduct: "Personaliza tu producto",
     livePreviewTitle: "Vista previa de la personalización",
     livePreviewImage: "Imagen base de la vista previa",
     livePreviewGuide: "La vista previa es ilustrativa.",

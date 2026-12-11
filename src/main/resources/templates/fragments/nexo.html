@@ -1,8 +1,13 @@
 <!doctype html>
 <html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
 <body>
+<th:block th:fragment="openTab" th:unless="${backofficeStoreMode}">
+    <button type="button" class="button" hidden th:attr="data-nexo-open-tab=@{/admin/nexo/open-tab}"
+            th:text="#{merchant.open.tab}"></button>
+    <small hidden role="alert" data-nexo-open-tab-error th:text="#{merchant.open.tab.error}"></small>
+</th:block>
 <th:block th:fragment="adminBridge">
-    <script defer th:src="@{/assets/nuvemshop-admin-nexo.js}"
+    <script defer th:src="@{/assets/nuvemshop-admin-nexo.js(v=${assetVersion})}"
             th:attr="data-client-id=${nuvemshopClientId},data-mode='page'"></script>
 </th:block>
 </body>
