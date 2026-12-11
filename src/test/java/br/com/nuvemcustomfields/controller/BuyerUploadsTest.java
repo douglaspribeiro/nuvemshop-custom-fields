@@ -198,6 +198,7 @@ class BuyerUploadsTest {
         var name=new FieldForm();name.setLabel("Nome na camisa");name.setFieldType(FieldType.TEXT);admin.addField(store,123L,name);
         properties.put("Nome na camisa","Pedro");
         when(api.listRecentOrders(any())).thenReturn(json.createArrayNode().add(order));
+        when(api.listOrdersForSales(any(),eq(1),anyInt(),any(),any(),isNull(),isNull())).thenReturn(json.createArrayNode().add(order));
         var rendered=mvc.perform(get("/admin/dashboard").session(session)).andExpect(status().isOk()).andReturn();
         var summary=(br.com.nuvemcustomfields.dto.DashboardSummary)rendered.getModelAndView().getModel().get("summary");
         var groups=summary.personalizedOrders().getFirst().items().getFirst().fieldGroups();
