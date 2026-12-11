@@ -21,10 +21,12 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Component
 public class NuvemshopApiClient {
@@ -138,6 +140,28 @@ public class NuvemshopApiClient {
             }
         }
         return selected;
+    }
+
+    public Map<Long, String> productImages(Store store, List<Long> productIds) {
+        if (productIds.isEmpty()) return Map.of();
+        String ids = productIds.stream().map(String::valueOf).collect(Collectors.joining(","));
+        URI uri = UriComponentsBuilder.fromUriString(properties.apiBaseUrl())
+                .path("/2025-03/{storeId}/products")
+                .queryParam("ids", ids)
+                .queryParam("fields", "id,images")
+                .encode().buildAndExpand(store.getStoreId()).toUri();
+        JsonNode products = arrayBody(restClient.get().uri(uri)
+                .header("Authentication", "bearer " + store.getAccessToken())
+                .retrieve().body(JsonNode.class));
+        if (products == null) return Map.of();
+
+        Map<Long, String> images = new HashMap<>();
+        for (JsonNode product : products) {
+            long id = product.path("id").asLong();
+            String image = productImageUrl(product);
+            if (image != null && productIds.contains(id)) images.put(id, image);
+        }
+        return Map.copyOf(images);
     }
 
     public String getStoreName(Store store) {

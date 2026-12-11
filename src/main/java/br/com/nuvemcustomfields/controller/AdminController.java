@@ -16,6 +16,7 @@ import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.payment.EfiGateway;
 import br.com.nuvemcustomfields.payment.PaymentGatewayException;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
+import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.service.AdminStoreService;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
 import br.com.nuvemcustomfields.service.PaymentSubscriptionService;
@@ -45,6 +46,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.text.NumberFormat;
@@ -80,6 +82,7 @@ public class AdminController {
     private final PaymentSubscriptionService paymentSubscriptionService;
     private final Messages messages;
     private final MerchantNewsService merchantNews;
+    private final FeatureAccessProperties featureAccess;
 
     public AdminController(
             AdminStoreService adminStoreService,
@@ -92,7 +95,8 @@ public class AdminController {
             NuvemshopProperties nuvemshopProperties,
             PaymentSubscriptionService paymentSubscriptionService,
             Messages messages,
-            MerchantNewsService merchantNews
+            MerchantNewsService merchantNews,
+            FeatureAccessProperties featureAccess
     ) {
         this.adminStoreService = adminStoreService;
         this.integrationLogService = integrationLogService;
@@ -105,6 +109,7 @@ public class AdminController {
         this.paymentSubscriptionService = paymentSubscriptionService;
         this.messages = messages;
         this.merchantNews = merchantNews;
+        this.featureAccess = featureAccess;
     }
 
     @ModelAttribute("nuvemshopClientId")
@@ -131,16 +136,31 @@ public class AdminController {
         }
         LOGGER.debug("admin.index.open store_id={}", store.getStoreId());
         var rules = personalizationAdminService.listRules(store.getStoreId());
+        var configuredFields = personalizationAdminService.countFields(store.getStoreId());
+        var homeProducts = rules.stream().limit(3).toList();
         model.addAttribute("store", store);
         model.addAttribute("rules", rules);
         model.addAttribute("merchantNews", merchantNews.forStore(store));
-        model.addAttribute("configuredFields", personalizationAdminService.countFields(store.getStoreId()));
+        model.addAttribute("configuredFields", configuredFields);
         model.addAttribute("setupRule", rules.isEmpty() ? null : rules.get(0));
-        model.addAttribute("homeProducts", rules.stream().limit(3).toList());
+        model.addAttribute("homeProducts", homeProducts);
+        model.addAttribute("homeProductImages", configuredFields > 0 && store.getLayoutVersion() == 2
+                && featureAccess.allows(store.getStoreId(), FeatureAccessProperties.Feature.MERCHANT_INTERFACE_PREVIEW)
+                ? homeProductImages(store, homeProducts) : Map.of());
         model.addAttribute("usage", planLimitService.usage(store, 0));
         model.addAttribute("backofficeStoreMode", Boolean.TRUE.equals(session.getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY)));
         LOGGER.debug("admin.index.loaded store_id={} rules_count={}", store.getStoreId(), rules.size());
         return "admin/index";
+    }
+
+    private Map<Long, String> homeProductImages(Store store, List<PersonalizationRule> products) {
+        try {
+            return apiClient.productImages(store, products.stream().map(PersonalizationRule::getProductId).toList());
+        } catch (RestClientException ex) {
+            LOGGER.debug("admin.index.product_images.unavailable store_id={} error={}",
+                    store.getStoreId(), ex.getClass().getSimpleName());
+            return Map.of();
+        }
     }
 
     @GetMapping("/admin/settings/style")

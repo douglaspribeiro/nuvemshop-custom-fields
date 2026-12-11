@@ -5,6 +5,7 @@ import br.com.nuvemcustomfields.dto.ProductSummary;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -23,6 +24,29 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 
 class NuvemshopApiClientTest {
+
+    @Test
+    void loadsMainImagesForOnlyTheRequestedProductsInOneRequest() {
+        var builder = TestRestClients.jackson2Builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new NuvemshopApiClient(properties(), builder);
+        server.expect(requestTo("https://api.example.com/2025-03/123/products?ids=101,102,103&fields=id,images"))
+                .andExpect(method(GET))
+                .andExpect(header("Authentication", "bearer store-token"))
+                .andRespond(withSuccess("""
+                        [
+                          {"id":101,"images":[{"position":2,"src":"https://cdn.example.com/second.png"},
+                                              {"position":1,"src":"http://cdn.example.com/first.png"}]},
+                          {"id":102,"images":[]},
+                          {"id":999,"images":[{"src":"https://cdn.example.com/other.png"}]}
+                        ]
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThat(client.productImages(store(), List.of(101L, 102L, 103L)))
+                .hasSize(1)
+                .containsEntry(101L, "https://cdn.example.com/first.png");
+        server.verify();
+    }
 
     @Test
     void orderSearchUsesStoreCredentialsAndReturnsOnlyExactNumber() {

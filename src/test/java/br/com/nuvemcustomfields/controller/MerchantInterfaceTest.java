@@ -3,11 +3,17 @@ package br.com.nuvemcustomfields.controller;
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.MerchantInterfacePreference.Choice;
+import br.com.nuvemcustomfields.entity.PersonalizationField;
+import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
+import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.MerchantInterfaceService;
+import br.com.nuvemcustomfields.service.NuvemshopApiClient;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,11 +24,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.client.ResourceAccessException;
 
 import static br.com.nuvemcustomfields.properties.FeatureAccessProperties.Feature.MERCHANT_INTERFACE_PREVIEW;
 import static br.com.nuvemcustomfields.properties.FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -39,8 +48,38 @@ class MerchantInterfaceTest {
 
     @Autowired MockMvc mvc;
     @Autowired StoreRepository stores;
+    @Autowired PersonalizationRuleRepository rules;
     @Autowired MerchantInterfaceService preferences;
     @MockitoBean FeatureAccessProperties features;
+    @MockitoBean NuvemshopApiClient api;
+
+    @Test void previewHomeShowsCatalogImageAndKeepsProductLinkWhenCatalogFails() throws Exception {
+        long storeId = createStore();
+        when(features.allows(storeId, MERCHANT_INTERFACE_PREVIEW)).thenReturn(true);
+        assertThat(preferences.choose(storeId, Choice.PREVIEW)).isTrue();
+        var rule = new PersonalizationRule();
+        rule.setStoreId(storeId);
+        rule.setProductId(101L);
+        rule.setProductName("Caneca");
+        var field = new PersonalizationField();
+        field.setRule(rule);
+        field.setLabel("Seu nome");
+        rule.getFields().add(field);
+        rules.saveAndFlush(rule);
+
+        String image = "https://cdn.example.com/caneca.png";
+        when(api.productImages(any(Store.class), eq(List.of(101L))))
+                .thenReturn(Map.of(101L, image))
+                .thenThrow(new ResourceAccessException("catalog unavailable"));
+
+        String html = overview(session(storeId), true, true, false).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("Personalizações por produto", "/admin/products/101/fields",
+                "Caneca", "src=\"" + image + "\"");
+
+        String fallback = overview(session(storeId), true, true, false).andReturn().getResponse().getContentAsString();
+        assertThat(fallback).contains("/admin/products/101/fields", "Caneca", "merchant-product-thumbnail")
+                .doesNotContain(image);
+    }
 
     @Test void eligibleMerchantCanDeclineThenOptInAndReturnToClassic() throws Exception {
         long storeId = createStore();

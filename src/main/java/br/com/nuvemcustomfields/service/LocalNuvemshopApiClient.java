@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 @Component
 @Primary
@@ -34,6 +35,10 @@ public class LocalNuvemshopApiClient extends NuvemshopApiClient {
         return listProducts(store,1,200,null).items().stream()
                 .filter(product -> product.id()==productId).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("template.product.invalid"));
+    }
+    @Override public Map<Long, String> productImages(Store store, List<Long> productIds) {
+        check(store);
+        return Map.of();
     }
     @Override public JsonNode getCatalogProduct(Store store, long productId) {
         var product = getProduct(store, productId);
