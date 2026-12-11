@@ -7,7 +7,7 @@
     <small hidden role="alert" data-nexo-open-tab-error th:text="#{merchant.open.tab.error}"></small>
 </th:block>
 <th:block th:fragment="adminBridge">
-    <script defer th:src="@{/assets/nuvemshop-admin-nexo.js}"
+    <script defer th:src="@{/assets/nuvemshop-admin-nexo.js(v=${assetVersion})}"
             th:attr="data-client-id=${nuvemshopClientId},data-mode='page'"></script>
 </th:block>
 </body>

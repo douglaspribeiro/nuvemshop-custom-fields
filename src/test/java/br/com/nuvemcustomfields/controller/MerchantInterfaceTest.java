@@ -22,9 +22,11 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import static br.com.nuvemcustomfields.properties.FeatureAccessProperties.Feature.MERCHANT_INTERFACE_PREVIEW;
 import static br.com.nuvemcustomfields.properties.FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -129,6 +131,7 @@ class MerchantInterfaceTest {
     private ResultActions overview(MockHttpSession session, boolean eligible, boolean preview, boolean invite) throws Exception {
         return mvc.perform(get("/admin").session(session))
                 .andExpect(status().isOk())
+                .andExpect(content().string(containsString("/assets/nuvemshop-admin-nexo.js?v=")))
                 .andExpect(model().attribute("merchantUiEligible", eligible))
                 .andExpect(model().attribute("newMerchantUi", preview))
                 .andExpect(model().attribute("merchantUiInvite", invite));

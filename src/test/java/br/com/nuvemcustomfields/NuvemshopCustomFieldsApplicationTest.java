@@ -71,6 +71,7 @@ class NuvemshopCustomFieldsApplicationTest {
     void embeddedAdminBootstrapIsAvailableWithoutSession() throws Exception {
         mockMvc.perform(get("/admin/embedded"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(containsString("/assets/nuvemshop-admin-nexo.js?v=")))
                 .andExpect(content().string(containsString("data-mode=\"bootstrap\"")));
     }
 
