@@ -30,7 +30,7 @@ public class ConfigurationPlanModelAdvice {
         var session=request.getSession(false);
         if (session==null || !(session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY) instanceof Long id)) return null;
         var store=stores.findActiveByStoreId(id).orElse(null);
-        if (store==null) return null;
+        if (store==null || store.isManualPlanOverride()) return null;
         var sub=subscriptions.findByStoreId(id).orElse(null);
         String kind=null;
         java.time.Instant grace=null;
@@ -57,7 +57,7 @@ public class ConfigurationPlanModelAdvice {
         if (store==null) return Set.of();
         var configured=rules.findWithFieldsByStoreIdOrderByCreatedAtAscIdAsc(id);
         var allowed=policy.evaluate(store, configured).allowedProducts();
-        return configured.stream().filter(r -> r.isEnabled() && !r.getFields().isEmpty() && !allowed.contains(r.getProductId()))
+        return configured.stream().filter(r -> r.isEnabled() && !r.activeFields().isEmpty() && !allowed.contains(r.getProductId()))
                 .map(r -> r.getProductId()).collect(Collectors.toSet());
     }
 }

@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.payment;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.properties.MercadoPagoProperties;
@@ -26,7 +27,7 @@ class MercadoPagoGatewayTest {
 
     @Test
     void createsCreditCardSubscriptionPlanWithoutPayerEmail() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo("https://api.example.com/preapproval_plan"))
                 .andExpect(method(HttpMethod.POST))
@@ -56,7 +57,7 @@ class MercadoPagoGatewayTest {
 
     @Test
     void readsPlanIdFromCreatedSubscription() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo("https://api.example.com/preapproval/sub-1"))
                 .andExpect(method(HttpMethod.GET))
@@ -74,7 +75,7 @@ class MercadoPagoGatewayTest {
 
     @Test
     void cancelsUnusedCheckoutPlan() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo("https://api.example.com/preapproval_plan/plan-1"))
                 .andExpect(method(HttpMethod.PUT))
@@ -88,7 +89,7 @@ class MercadoPagoGatewayTest {
 
     @Test
     void cancelsLegacyPendingSubscriptionWithMercadoPagoStatusSpelling() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo("https://api.example.com/preapproval/sub-1"))
                 .andExpect(method(HttpMethod.PUT))
@@ -102,7 +103,7 @@ class MercadoPagoGatewayTest {
 
     @Test
     void validatesOfficialWebhookManifestAndRejectsTampering() throws Exception {
-        MercadoPagoGateway gateway = gateway(RestClient.builder());
+        MercadoPagoGateway gateway = gateway(TestRestClients.jackson2Builder());
         String dataId = "SUB-123";
         String requestId = "req-456";
         String timestamp = "1758660000";
@@ -122,7 +123,7 @@ class MercadoPagoGatewayTest {
 
     @Test
     void capturesPhoneFromAuthenticatedPaymentWithoutChangingInvoiceStatus() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo("https://api.example.com/authorized_payments/invoice-1"))
                 .andRespond(withSuccess("""
@@ -141,7 +142,7 @@ class MercadoPagoGatewayTest {
 
     @Test
     void contactLookupFailureDoesNotBlockApprovedPayment() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo("https://api.example.com/authorized_payments/invoice-1"))
                 .andRespond(withSuccess("""

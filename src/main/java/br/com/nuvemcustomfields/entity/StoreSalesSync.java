@@ -11,6 +11,21 @@ import java.time.Instant;
 @Table(name = "store_sales_sync")
 public class StoreSalesSync {
 
+    public static final String RETRY_PENDING = "RETRY_PENDING";
+
+    public enum AccessIssue {
+        AUTH_REQUIRED, PLATFORM_BLOCKED, PERMISSION_REQUIRED;
+
+        public static AccessIssue fromStatus(int status) {
+            return switch (status) {
+                case 401 -> AUTH_REQUIRED;
+                case 402 -> PLATFORM_BLOCKED;
+                case 403 -> PERMISSION_REQUIRED;
+                default -> null;
+            };
+        }
+    }
+
     @Id
     private Long storeId;
 
@@ -26,13 +41,28 @@ public class StoreSalesSync {
     public void setHistoricalThrough(Instant value) { historicalThrough = value; }
 
     public String issueLabel() {
+        return issueLabel(lastError);
+    }
+
+    public static String issueLabel(String lastError) {
         if (lastError == null) return null;
         return switch (lastError) {
-            case "AUTH_REQUIRED", "Unauthorized" -> "Reconectar loja: token inválido ou expirado";
-            case "PLATFORM_BLOCKED" -> "Acesso ao app bloqueado pela Nuvemshop (402)";
+            case "AUTH_REQUIRED", "Unauthorized" -> "Reconectar loja: token recusado pela Nuvemshop";
+            case "PLATFORM_BLOCKED", "Payment Required" -> "Acesso ao app bloqueado pela Nuvemshop (402)";
             case "PERMISSION_REQUIRED", "Forbidden" -> "Permissão de leitura de pedidos recusada";
+            case RETRY_PENDING -> "Acesso restabelecido; aguardando sincronização";
             case "RATE_LIMITED" -> "Limite de consultas da Nuvemshop; nova tentativa automática";
             default -> "Falha na consulta de pedidos; verificar integração";
+        };
+    }
+
+    public AccessIssue accessIssue() {
+        if (lastError == null) return null;
+        return switch (lastError) {
+            case "AUTH_REQUIRED", "Unauthorized" -> AccessIssue.AUTH_REQUIRED;
+            case "PLATFORM_BLOCKED", "Payment Required" -> AccessIssue.PLATFORM_BLOCKED;
+            case "PERMISSION_REQUIRED", "Forbidden" -> AccessIssue.PERMISSION_REQUIRED;
+            default -> null;
         };
     }
 

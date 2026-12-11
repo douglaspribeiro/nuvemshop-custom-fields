@@ -21,10 +21,12 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Component
 public class NuvemshopApiClient {
@@ -140,6 +142,28 @@ public class NuvemshopApiClient {
         return selected;
     }
 
+    public Map<Long, String> productImages(Store store, List<Long> productIds) {
+        if (productIds.isEmpty()) return Map.of();
+        String ids = productIds.stream().map(String::valueOf).collect(Collectors.joining(","));
+        URI uri = UriComponentsBuilder.fromUriString(properties.apiBaseUrl())
+                .path("/v1/{storeId}/products")
+                .queryParam("ids", ids)
+                .queryParam("fields", "id,images")
+                .encode().buildAndExpand(store.getStoreId()).toUri();
+        JsonNode products = arrayBody(restClient.get().uri(uri)
+                .header("Authentication", "bearer " + store.getAccessToken())
+                .retrieve().body(JsonNode.class));
+        if (products == null) return Map.of();
+
+        Map<Long, String> images = new HashMap<>();
+        for (JsonNode product : products) {
+            long id = product.path("id").asLong();
+            String image = productImageUrl(product);
+            if (image != null && productIds.contains(id)) images.put(id, image);
+        }
+        return Map.copyOf(images);
+    }
+
     public String getStoreName(Store store) {
         return getStoreProfile(store).name();
     }
@@ -162,6 +186,16 @@ public class NuvemshopApiClient {
             } catch (IllegalArgumentException ignored) { /* Try the original store domain. */ }
         }
         return null;
+    }
+
+    public List<String> getStoreContactPhones(Store store) {
+        if (!store.isActive() || store.getAccessToken() == null || store.getAccessToken().isBlank()) return List.of();
+        JsonNode response = restClient.get()
+                .uri(properties.apiBaseUrl() + "/v1/{storeId}/store?fields=whatsapp_phone_number,phone", store.getStoreId())
+                .header("Authentication", "bearer " + store.getAccessToken())
+                .retrieve().body(JsonNode.class);
+        if (response == null) return List.of();
+        return List.of(response.path("whatsapp_phone_number").asText(""), response.path("phone").asText(""));
     }
 
     public StoreProfile getStoreProfile(Store store) {
@@ -265,6 +299,24 @@ public class NuvemshopApiClient {
         }
     }
 
+    public JsonNode ordersByNumber(Store store, String number) {
+        var matches = JsonNodeFactory.instance.arrayNode();
+        for (int page = 1; page <= MAX_PAGES_SWEEP; page++) {
+            URI uri = UriComponentsBuilder.fromUriString(properties.apiBaseUrl())
+                    .path("/v1/{storeId}/orders")
+                    .queryParam("q", number).queryParam("page", page).queryParam("per_page", DEFAULT_PER_PAGE)
+                    .buildAndExpand(store.getStoreId()).toUri();
+            JsonNode orders = readOrdersPage(store, uri, page - 1);
+            if (orders == null || !orders.isArray()) return null;
+            // q also matches customer names and emails. Only expose an exact order number.
+            for (JsonNode order : orders) {
+                if (number.equals(order.path("number").asText())) return matches.add(order);
+            }
+            if (orders.size() < DEFAULT_PER_PAGE) return matches;
+        }
+        return null; // An incomplete search cannot establish absence.
+    }
+
     public JsonNode getOrder(Store store,long orderId) {
         return restClient.get().uri(properties.apiBaseUrl()+"/v1/{storeId}/orders/{id}",store.getStoreId(),orderId)
                 .header("Authentication","bearer "+store.getAccessToken()).retrieve().body(JsonNode.class);
@@ -337,6 +389,10 @@ public class NuvemshopApiClient {
                 .encode()
                 .buildAndExpand(store.getStoreId())
                 .toUri();
+        return readOrdersPage(store, uri, page == 1 ? 0 : -1);
+    }
+
+    private JsonNode readOrdersPage(Store store, URI uri, int expectedLastPage) {
         try {
             return restClient.get()
                     .uri(uri)
@@ -346,10 +402,10 @@ public class NuvemshopApiClient {
         } catch (HttpClientErrorException.NotFound ex) {
             // A API responde 404 quando a primeira pagina de um intervalo nao tem pedidos.
             // Outros 404 continuam sendo erros reais e precisam ser propagados.
-            if (page > 0) {
+            if (expectedLastPage >= 0) {
                 try {
                     JsonNode error = ex.getResponseBodyAs(JsonNode.class);
-                    if (error != null && ("Last page is " + (page - 1)).equals(error.path("description").asText())) {
+                    if (error != null && ("Last page is " + expectedLastPage).equals(error.path("description").asText())) {
                         return JsonNodeFactory.instance.arrayNode();
                     }
                 } catch (RuntimeException ignored) {

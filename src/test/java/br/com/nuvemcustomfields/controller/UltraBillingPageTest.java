@@ -7,7 +7,7 @@ import br.com.nuvemcustomfields.service.PaymentSubscriptionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -76,6 +76,21 @@ class UltraBillingPageTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(page).contains("billing-plan-essential", "test-plan-selection")
                 .doesNotContain("billing-plan-pro", "billing-plan-ultra", "value=\"PREMIUM_PLUS\"", "value=\"PREMIUM_ULTRA\"");
+    }
+
+    @Test void manualPlanOverrideTakesPrecedenceOverTheGatewayStatus() throws Exception {
+        Store store = stores.findByStoreId(subscription.getStoreId()).orElseThrow();
+        store.setManualPlanOverride(true);
+        stores.saveAndFlush(store);
+
+        String withSubscription = mvc.perform(get("/admin/billing").session(session)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(withSubscription).contains("<strong>Manual</strong>").doesNotContain("<strong>Ativa</strong>");
+
+        when(payments.find(store.getStoreId())).thenReturn(Optional.empty());
+        String withoutSubscription = mvc.perform(get("/admin/billing").session(session)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(withoutSubscription).contains("<strong>Manual</strong>");
     }
 
     @Test void activeLegacyDodoSubscriptionStillShowsPlansFromTheCurrentRoute() throws Exception {

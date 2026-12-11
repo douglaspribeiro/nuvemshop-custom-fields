@@ -227,7 +227,8 @@ class ScriptInstallServiceTest {
         var diagnostics = service.diagnose(store);
 
         assertThat(diagnostics.error()).contains("401 Unauthorized");
-        assertThat(diagnostics.missingIds()).containsExactly(7100L, 7200L, 7500L);
+        assertThat(diagnostics.configuredIds()).containsExactly(7100L, 7200L, 7500L);
+        assertThat(diagnostics.missingIds()).isEmpty();
         assertThat(diagnostics.healthy()).isFalse();
     }
 

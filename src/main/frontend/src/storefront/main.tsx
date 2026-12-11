@@ -1,4 +1,4 @@
-import { conflictsWithCart, eventVariant, personalizationAllowed } from "../shared/variants";
+import { changesFieldScope, conflictsWithCart, eventVariant, fieldsForVariant, personalizationAllowed } from "../shared/variants";
 import { Button, Column, NumberField, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeComponent, NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import {
@@ -206,12 +206,11 @@ async function syncProduct(nube: NubeSDK, state: NubeSDKState | null) {
 
 function setVariant(nube: NubeSDK, next: number | null) {
     const previous = selectedVariantId(nube);
-    const wasAllowed = personalizationAllowed(config, previous);
     variantId = next;
     if (isPatagonia(nube)) directVariantId = next;
     directMessage = "";
     errors = [];
-    if (wasAllowed !== personalizationAllowed(config, next)) {
+    if (changesFieldScope(config, previous, next)) {
         draftGeneration++;
         submitted = null;
         directPending = false;
@@ -228,7 +227,7 @@ function render(nube: NubeSDK) {
     const allowed = personalizationAllowed(config, selectedVariantId(nube));
     if (!allowed && !isPatagonia(nube) && !extraFields && !directMessage) { nube.clearSlot(SLOT); return; }
     const fields = config.enabled && allowed ? <PersonalizationFields
-			fields={config.fields}
+			fields={fieldsForVariant(config, selectedVariantId(nube))}
 			errors={errors}
 			color={textColor}
             values={values}
@@ -357,8 +356,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
     const eligibleVariant = config.variantRestricted && !productVariants(state).some(variant => variant.id === requestedVariant)
         ? null : requestedVariant;
     if (config.variantRestricted && !direct && variantId !== eligibleVariant) setVariant(nube, eligibleVariant);
-    const allowed = personalizationAllowed(config, eligibleVariant);
-    const activeFields = allowed ? config.fields : [];
+    const activeFields = fieldsForVariant(config, eligibleVariant);
     const found = validate(activeFields, values, config.locale);
 	if (found.length > 0) {
 		errors = found;
@@ -373,7 +371,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
             ? "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar."
             : "Esta variante já está no carrinho com outros dados. Revise o carrinho antes de continuar.";
         directMessage = conflictMessage;
-        errors = allowed ? [{ propertyName: config.fields[0].propertyName || config.fields[0].label, label: config.fields[0].label,
+        errors = activeFields.length ? [{ propertyName: activeFields[0].propertyName || activeFields[0].label, label: activeFields[0].label,
             message: conflictMessage }] : [];
         render(nube); respond(nube, requestId, false, "personalization_cart_conflict"); return;
     }
@@ -387,12 +385,12 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
         const checkedVariant=selectedVariantId(nube);
         const checkedValues=JSON.stringify(values);
         const client=createBuyerUploads(store!,productId!,nube.getBrowserAPIs().asyncSessionStorage);
-        void Promise.all(config.fields.filter(field=>field.fieldType === "FILE_UPLOAD")
+        void Promise.all(activeFields.filter(field=>field.fieldType === "FILE_UPLOAD")
             .map(field=>client.ensure(String(values[field.propertyName || field.label] || ""))))
             .then(()=>{if(productId===checkedProduct && draftGeneration===checkedGeneration && selectedVariantId(nube)===checkedVariant && JSON.stringify(values)===checkedValues)reissue(nube,payload,properties);})
             .catch(error=>{
                 if(productId!==checkedProduct || draftGeneration!==checkedGeneration)return;
-                errors=config.fields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>({propertyName:field.propertyName || field.label,label:field.label,
+                errors=activeFields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>({propertyName:field.propertyName || field.label,label:field.label,
                     message:error instanceof Error?error.message:"Reenvie o arquivo para continuar."}));render(nube);
             }).finally(()=>{verifyingUploads=false;});
         return;

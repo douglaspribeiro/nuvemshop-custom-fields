@@ -20,15 +20,15 @@ public class ConfigurationPlanPolicy {
         // Paid configurations already available keep the existing paid-plan rendering rules.
         // NC-04 restores its own pauses only into capacity left by those configurations.
         if (store.getEffectivePlan().isBillable()) rules.stream()
-                .filter(r -> r.isEnabled() && !r.isPlanPaused() && !r.getFields().isEmpty())
+                .filter(r -> r.isEnabled() && !r.isPlanPaused() && !r.activeFields().isEmpty())
                 .filter(r -> supportsQuantity(r, store.getEffectivePlan()))
                 .forEach(r -> allowed.add(r.getProductId()));
         long images = rules.stream().filter(r -> allowed.contains(r.getProductId()))
-                .filter(r -> r.getFields().stream().anyMatch(f -> f.getFieldType() == FieldType.IMAGE_SELECT)).count();
+                .filter(r -> r.activeFields().stream().anyMatch(f -> f.getFieldType() == FieldType.IMAGE_SELECT)).count();
         for (var rule : rules.stream().sorted(Comparator.comparing(PersonalizationRule::getCreatedAt)
                 .thenComparing(PersonalizationRule::getId)).toList()) {
             // Snapshot includes the catalog version/limits and the exact field identities/types/options.
-            String fields = rule.getFields().stream().sorted(Comparator.comparing(PersonalizationField::getId))
+            String fields = rule.activeFields().stream().sorted(Comparator.comparing(PersonalizationField::getId))
                     .map(f -> f.getId() + ":" + f.getFieldType() + ":" + f.imageOptions().size())
                     .collect(java.util.stream.Collectors.joining(","));
             evidence.put(rule.getProductId(), "NC04/v1;freeAsset=" + free.getId()
@@ -40,7 +40,7 @@ public class ConfigurationPlanPolicy {
                     + ";createdAt=" + rule.getCreatedAt() + ";ruleId=" + rule.getId() + ";fields=" + fields);
             if (allowed.contains(rule.getProductId()) || !rule.isEnabled() || !fits(rule, plan)) continue;
             if (productLimit >= 0 && allowed.size() >= productLimit) continue;
-            boolean hasImage = rule.getFields().stream().anyMatch(f -> f.getFieldType() == FieldType.IMAGE_SELECT);
+            boolean hasImage = rule.activeFields().stream().anyMatch(f -> f.getFieldType() == FieldType.IMAGE_SELECT);
             if (hasImage && plan.getImageProductLimit() >= 0 && images >= plan.getImageProductLimit()) continue;
             allowed.add(rule.getProductId());
             if (hasImage) images++;
@@ -49,15 +49,17 @@ public class ConfigurationPlanPolicy {
     }
 
     public static boolean supportsQuantity(PersonalizationRule rule, PlanType plan) {
-        return rule.getFields().stream().noneMatch(f -> f.getFieldType() == FieldType.QUANTITY_SELECT)
+        return rule.activeFields().stream().noneMatch(f -> f.getFieldType() == FieldType.QUANTITY_SELECT)
                 || plan != null && plan.supportsQuantityOptions();
     }
 
     private boolean fits(PersonalizationRule rule, PlanAsset plan) {
         if (!supportsQuantity(rule, plan.getPlanType())) return false;
-        if (rule.getFields().isEmpty()) return false;
-        if (plan.getFieldLimit() >= 0 && rule.getFields().size() > plan.getFieldLimit()) return false;
-        return rule.getFields().stream().filter(f -> f.getFieldType() == FieldType.IMAGE_SELECT)
+        if (rule.activeFields().isEmpty()) return false;
+        if (plan.getFieldLimit() >= 0 && rule.activeFields().stream().collect(java.util.stream.Collectors.groupingBy(
+                field -> field.getVariantId() == null ? 0L : field.getVariantId(), java.util.stream.Collectors.counting()))
+                .values().stream().anyMatch(count -> count > plan.getFieldLimit())) return false;
+        return rule.activeFields().stream().filter(f -> f.getFieldType() == FieldType.IMAGE_SELECT)
                 .allMatch(f -> plan.getImageProductLimit() != 0 &&
                         (plan.getImageOptionLimit() < 0 || f.imageOptions().size() <= plan.getImageOptionLimit()));
     }

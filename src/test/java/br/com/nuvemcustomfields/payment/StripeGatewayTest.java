@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.payment;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.properties.StripeProperties;
 import br.com.nuvemcustomfields.repository.PaymentCatalogPriceRepository;
@@ -23,7 +24,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class StripeGatewayTest {
     final PaymentCatalogPriceRepository catalog = mock(PaymentCatalogPriceRepository.class);
-    final RestClient.Builder builder = RestClient.builder();
+    final RestClient.Builder builder = TestRestClients.jackson2Builder();
     final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     final ObjectMapper mapper = new ObjectMapper();
     StripeGateway gateway(boolean enabled) {
