@@ -2,22 +2,26 @@
 # Publica uma candidata ARM64 para o NS-Homolog, sem gerar release.
 set -euo pipefail
 
+bundles_only=false
+if [[ ${1:-} == --bundles-only ]]; then
+    bundles_only=true
+    shift
+fi
 if [[ ${1:-} == --help || $# -gt 1 ]]; then
-    echo 'Uso: scripts/push-docker-stag.sh [commit]'
-    echo 'Defina NC_STAG_BUNDLE_DIR para exportar os bundles usados no Partner Portal.'
+    echo 'Uso: scripts/push-docker-stag.sh [--bundles-only] [commit]'
+    echo 'Os bundles do Partner ficam em src/main/frontend/dist-stag/sha-<commit> por padrão.'
+    echo 'Use NC_STAG_BUNDLE_DIR para escolher outro diretório.'
     [[ $# -le 1 ]]
     exit
 fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-bundle_dir=${NC_STAG_BUNDLE_DIR:-}
-if [[ -n "$bundle_dir" ]]; then
-    mkdir -p -- "$bundle_dir"
-    bundle_dir=$(cd -- "$bundle_dir" && pwd)
-fi
 commit=$(git rev-parse --verify --end-of-options "${1:-HEAD}^{commit}")
 image=ghcr.io/douglaspribeiro/nuvemshop-custom-fields-staging
 tag="sha-${commit}"
+bundle_dir=${NC_STAG_BUNDLE_DIR:-src/main/frontend/dist-stag}
+mkdir -p -- "$bundle_dir"
+bundle_dir=$(cd -- "$bundle_dir" && pwd)
 build_dir=$(mktemp -d)
 trap 'rm -rf -- "$build_dir"' EXIT
 
@@ -31,7 +35,23 @@ if ! mvn -version | grep -F 'Java version: 25' >/dev/null; then
 fi
 
 export SOURCE_DATE_EPOCH=1577836800
-mvn -B -ntp clean package -Dapp.base.url=https://nc-stag.wzhub.pro
+maven_goals=(clean package)
+if "$bundles_only"; then
+    maven_goals=(generate-resources -Dskip.frontend.tests=true)
+fi
+mvn -B -ntp "${maven_goals[@]}" -Dskip.frontend=false -Dapp.base.url=https://nc-stag.wzhub.pro
+
+dist=src/main/frontend/dist
+mkdir -p -- "$bundle_dir/$tag"
+cp "$dist"/{nuvemshop-storefront-sdk,nuvemshop-checkout-sdk,partner-legado-js,partner-legadov2}.js \
+    "$dist"/complementos-produto-{sdk,legado}.js \
+    "$dist"/avise-me-{sdk,legado,nc-sdk,nc-legado}.js \
+    "$bundle_dir/$tag/"
+printf 'Bundles do Partner: %s\n' "$bundle_dir/$tag"
+
+if "$bundles_only"; then
+    exit
+fi
 
 docker buildx build --builder "${NC_STAG_BUILDER:-multi-arch-builder}" \
     --platform linux/arm64 --pull \
@@ -43,13 +63,3 @@ docker buildx build --builder "${NC_STAG_BUILDER:-multi-arch-builder}" \
 digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' build-metadata.json)
 reference="$image@$digest"
 printf 'Commit: %s\nImagem: %s\n' "$commit" "$reference"
-
-if [[ -n "$bundle_dir" ]]; then
-    mkdir -p -- "$bundle_dir/$tag"
-    dist=src/main/frontend/dist
-    cp "$dist"/{nuvemshop-storefront-sdk,nuvemshop-checkout-sdk,partner-legado-js,partner-legadov2}.js \
-        "$dist"/complementos-produto-{sdk,legado}.js \
-        "$dist"/avise-me-{sdk,legado,nc-sdk,nc-legado}.js \
-        "$bundle_dir/$tag/"
-    printf 'Bundles do Partner: %s\n' "$bundle_dir/$tag"
-fi
