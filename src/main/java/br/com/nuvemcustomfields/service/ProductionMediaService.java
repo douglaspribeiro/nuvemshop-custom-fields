@@ -30,8 +30,6 @@ public class ProductionMediaService {
 
     private static final Pattern IMAGE_KEY = Pattern.compile("_ncf_image_([1-9][0-9]{0,18})");
     private static final Pattern IMAGE_REF = Pattern.compile("v1\\.([a-f0-9-]{36})\\.([A-Za-z0-9_-]{43})");
-    private static final Pattern FILE_REF = Pattern.compile("NCF-FILE:([a-f0-9-]{36})");
-    private static final String COMPOSITION_KEY = "_ncf_composition_v1";
 
     private final JdbcTemplate jdbc;
     private final OptionImageStorage storage;
@@ -104,16 +102,19 @@ public class ProductionMediaService {
     }
 
     public String composition(long storeId, ProductionItemService.Key item, JsonNode line) {
-        String property = properties(line).get(COMPOSITION_KEY);
-        if (property == null) return null;
-        var match = FILE_REF.matcher(property);
-        if (!match.matches()) return null;
+        String id = LivePreviewPurchases.artifact(LivePreviewPurchases.uniqueProperty(line, LivePreviewPurchases.PROPERTY));
+        if (id == null) return null;
+        var confirmed = jdbc.queryForList("""
+                select id from live_preview_purchases where store_id=? and order_id=? and item_id=? and id=?
+                and expires_at>current_timestamp(6)
+                """, String.class, storeId, item.orderId(), item.itemId(), id);
+        if (!confirmed.isEmpty()) return confirmed.getFirst();
         return jdbc.queryForList("""
                 select c.artifact_id from production_order_compositions c join buyer_uploads u
                 on u.id=c.artifact_id and u.store_id=c.store_id and u.order_id=c.order_id and u.order_item_id=c.item_id
                 where c.store_id=? and c.order_id=? and c.item_id=? and c.artifact_id=?
                 and u.state='ORDERED' and u.expires_at>current_timestamp(6)
-                """, String.class, storeId, item.orderId(), item.itemId(), match.group(1))
+                """, String.class, storeId, item.orderId(), item.itemId(), id)
                 .stream().findFirst().orElse(null);
     }
 

@@ -9,10 +9,11 @@ import {
 	safeState,
 	storeId,
 } from "../shared/config";
-import { normalizedColor } from "../shared/properties";
+import { normalizedColor, normalizeProperties } from "../shared/properties";
 import { messages } from "../shared/i18n";
 import { createCartImageRenderer } from "./cart-images";
 import { PersonalizationFields, SDK_MARKER_ID } from "./PersonalizationFields";
+import { LIVE_PREVIEW_SLOT, livePreview, previewUsesField } from "./LivePreview";
 import { buyerUploadField, resetBuyerUploadFields } from "./BuyerUploadField";
 import { createBuyerUploads } from "./buyer-uploads";
 import { type FieldError, type ValueMap, hasAnyValue, toCartProperties, validate } from "./values";
@@ -22,6 +23,7 @@ import { createComplements, fetchComplements } from "./complements";
 import { reportScriptExecution } from "../shared/script-telemetry";
 
 const SLOT = "before_product_detail_add_to_cart";
+const COMPOSITION_PROPERTY = "_ncf_composition_v1";
 
 type BeforeUpdatePayload = {
 	request_id?: string;
@@ -59,6 +61,8 @@ let submitted: { product: number; variant: number | undefined; generation: numbe
 
 
 let inFlightProduct: number | null = null;
+let previewRendered = false;
+let previewFace = 0;
 
 /** Ultimo desfecho do syncProduct, enviado no beacon de diagnostico. */
 let outcome = "boot";
@@ -105,11 +109,13 @@ export function App(nube: NubeSDK) {
             || sent.product !== productId || sent.variant !== selectedVariantId(nube) || sent.generation !== draftGeneration) return;
         submitted = null;
         directPending = false;
-        const properties = Array.isArray(added.properties)
-            ? Object.fromEntries(added.properties.filter(p => p && typeof p === "object")
-                .map(p => [p.name ?? p.key ?? p.label, p.value ?? p.text]))
-            : added.properties as Record<string, unknown> | undefined;
-        const confirmed = properties && Object.entries(sent.properties).every(([key, value]) => properties[key] === value);
+        const matches = (raw: unknown) => {
+            const properties = new Map(normalizeProperties(raw, {includeInternal: true}).map(property => [property.name, property.value]));
+            return Object.entries(sent.properties).every(([key, value]) => properties.get(key) === value);
+        };
+        const confirmed = matches(added.properties) || (!!sent.properties[COMPOSITION_PROPERTY]
+            && (state.cart?.items ?? []).filter(item => item.product_id === sent.product && item.variant_id === sent.variant
+                && matches(item.properties)).length === 1);
         if (!confirmed || sent.values !== JSON.stringify(values)) {
             directMessage = config.locale.startsWith("es")
                 ? "Revisá la personalización en el carrito. Conservamos los datos ingresados."
@@ -189,6 +195,7 @@ async function syncProduct(nube: NubeSDK, state: NubeSDKState | null) {
     const loadProductGeneration = productGeneration;
     inFlightProduct = nextProduct;
     nube.clearSlot(SLOT);
+    clearLivePreview(nube);
     const nextConfig = await fetchConfig(nextStore, nextProduct);
     if (loadProductGeneration !== productGeneration) return;
     inFlightProduct = null;
@@ -219,7 +226,35 @@ function setVariant(nube: NubeSDK, next: number | null) {
     render(nube);
 }
 
+function clearLivePreview(nube: NubeSDK) {
+    previewFace = 0;
+    if (!previewRendered) return;
+    previewRendered = false;
+    nube.clearSlot(LIVE_PREVIEW_SLOT);
+}
+
+function renderLivePreview(nube: NubeSDK) {
+    if (!personalizationAllowed(config, selectedVariantId(nube))) {
+        clearLivePreview(nube);
+        return;
+    }
+    const generation = draftGeneration;
+    const component = livePreview(config, values, previewFace, next => {
+        if (generation !== draftGeneration || previewFace === next) return;
+        previewFace = next;
+        renderLivePreview(nube);
+    });
+    if (!component) {
+        clearLivePreview(nube);
+        return;
+    }
+    // The preview has its own slot because replacing the form during input would lose focus.
+    nube.render(LIVE_PREVIEW_SLOT, component);
+    previewRendered = true;
+}
+
 function render(nube: NubeSDK) {
+    renderLivePreview(nube);
     const extraFields = complements.fields();
     if (!config.enabled && !config.paused && !extraFields) { nube.clearSlot(SLOT); return; }
     const renderProduct = productId;
@@ -241,6 +276,7 @@ function render(nube: NubeSDK) {
 				values[key] = value;
                 errors = errors.filter(error => error.propertyName !== key);
                 if (refresh) render(nube);
+                else if (previewUsesField(config, previewFace, key)) renderLivePreview(nube);
 			}}
         /> : config.paused ? <Text>{messages(config.locale).personalizationPaused}</Text> : <Column gap={0} />;
     const content = <Column id={config.enabled ? undefined : SDK_MARKER_ID} gap={8}>{fields}{extraFields ?? <Column gap={0} />}
@@ -314,6 +350,7 @@ function clear(nube: NubeSDK) {
     draftGeneration++; productGeneration++; submitted = null;
     directPending = false; directQuantity = 1; directMessage = "";
 	nube.clearSlot(SLOT);
+    clearLivePreview(nube);
 }
 
 /**
@@ -366,7 +403,8 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 	}
 
 	const properties = toCartProperties(activeFields, values, eligibleVariant);
-    if (config.variantRestricted && config.fields.length && conflictsWithCart(state, productId, requestedVariant ?? variantId, properties)) {
+    const revision = personalizationAllowed(config, eligibleVariant) && state?.location?.page?.type === "product" ? config.livePreviewRevision : undefined;
+    if (!revision && config.variantRestricted && config.fields.length && conflictsWithCart(state, productId, requestedVariant ?? variantId, properties)) {
         const conflictMessage = config.locale.startsWith("es")
             ? "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar."
             : "Esta variante já está no carrinho com outros dados. Revise o carrinho antes de continuar.";
@@ -376,23 +414,60 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
         render(nube); respond(nube, requestId, false, "personalization_cart_conflict"); return;
     }
 
-    if(activeFields.some(field => field.fieldType === "FILE_UPLOAD" && values[field.propertyName || field.label])) {
-        respond(nube,requestId,false,"validating_uploads");
-        if(verifyingUploads)return;
-        verifyingUploads=true;
-        const checkedProduct=productId;
-        const checkedGeneration=draftGeneration;
-        const checkedVariant=selectedVariantId(nube);
-        const checkedValues=JSON.stringify(values);
-        const client=createBuyerUploads(store!,productId!,nube.getBrowserAPIs().asyncSessionStorage);
-        void Promise.all(activeFields.filter(field=>field.fieldType === "FILE_UPLOAD")
-            .map(field=>client.ensure(String(values[field.propertyName || field.label] || ""))))
-            .then(()=>{if(productId===checkedProduct && draftGeneration===checkedGeneration && selectedVariantId(nube)===checkedVariant && JSON.stringify(values)===checkedValues)reissue(nube,payload,properties);})
-            .catch(error=>{
-                if(productId!==checkedProduct || draftGeneration!==checkedGeneration)return;
-                errors=activeFields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>({propertyName:field.propertyName || field.label,label:field.label,
-                    message:error instanceof Error?error.message:"Reenvie o arquivo para continuar."}));render(nube);
-            }).finally(()=>{verifyingUploads=false;});
+    const uploads = activeFields.filter(field => field.fieldType === "FILE_UPLOAD" && values[field.propertyName || field.label]);
+    if (uploads.length || revision) {
+        respond(nube, requestId, false, revision ? "confirming_composition" : "validating_uploads");
+        if (verifyingUploads || !store || !productId) return;
+        verifyingUploads = true;
+        const checkedStore = store;
+        const checkedProduct = productId;
+        const checkedGeneration = draftGeneration;
+        const checkedVariant = selectedVariantId(nube);
+        const variant = payload.item?.variant_id ?? checkedVariant;
+        const checkedValues = JSON.stringify(values);
+        const current = () => store === checkedStore && productId === checkedProduct
+            && draftGeneration === checkedGeneration && selectedVariantId(nube) === checkedVariant
+            && JSON.stringify(values) === checkedValues;
+        const client = uploads.length
+            ? createBuyerUploads(checkedStore, checkedProduct, nube.getBrowserAPIs().asyncSessionStorage) : null;
+        void Promise.all(activeFields.filter(field => field.fieldType === "FILE_UPLOAD")
+            .map(field => client?.ensure(String(values[field.propertyName || field.label] || ""))))
+            .then(async () => {
+                if (!current()) return;
+                if (revision) {
+                    if (!variant) throw new Error();
+                    const headers: Record<string, string> = {"Content-Type": "application/json"};
+                    if (client) headers["X-Upload-Session"] = await client.sessionToken();
+                    const response = await fetch(`${appOrigin()}/public/stores/${checkedStore}/buyer-uploads/composition`, {
+                        method: "POST", credentials: "omit", headers,
+                        body: JSON.stringify({productId: checkedProduct, variantId: variant, revision, properties}),
+                    });
+                    if (!response.ok) throw new Error();
+                    const {reference} = await response.json();
+                    if (typeof reference !== "string" || !/^NCF-FILE:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(reference)) {
+                        throw new Error();
+                    }
+                    properties[COMPOSITION_PROPERTY] = reference;
+                }
+                if (current()) {
+                    errors = [];
+                    directMessage = "";
+                    reissue(nube, payload, properties);
+                }
+            })
+            .catch(error => {
+                if (!current()) return;
+                if (revision) {
+                    directMessage = config.locale.startsWith("es")
+                        ? "No pudimos confirmar la vista previa. Actualizá la página o volvé a intentarlo."
+                        : "Não foi possível confirmar a prévia. Atualize a página ou tente novamente.";
+                } else {
+                    errors = activeFields.filter(field => field.fieldType === "FILE_UPLOAD").map(field => ({propertyName: field.propertyName || field.label, label: field.label,
+                        message: error instanceof Error ? error.message : "Reenvie o arquivo para continuar."}));
+                }
+                render(nube);
+            })
+            .finally(() => { verifyingUploads = false; });
         return;
     }
 

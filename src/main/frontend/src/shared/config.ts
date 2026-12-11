@@ -40,6 +40,27 @@ export type PersonalizationStyle = {
 };
 
 /** Espelha br.com.nuvemcustomfields.dto.PersonalizationResponse. */
+export type LivePreviewArea = {
+    fieldId: number;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+};
+
+export type LivePreviewConfig = LivePreviewArea & {imageUrl: string};
+
+export type StyledPreviewArea = LivePreviewArea & {
+    font: "SANS" | "SERIF" | "MONO";
+    color: string;
+    size: number;
+    alignment: "START" | "CENTER" | "END";
+    rotation: number;
+    curve: number;
+};
+
+export type LivePreviewFace = {name: string; imageUrl: string; areas: StyledPreviewArea[]};
+
 export type PersonalizationConfig = {
     variantRestricted?: boolean;
     independentVariants?: boolean;
@@ -48,6 +69,9 @@ export type PersonalizationConfig = {
 	enabled: boolean;
     paused?: boolean;
     complements?: boolean;
+    livePreview?: LivePreviewConfig;
+    livePreviewFaces?: LivePreviewFace[];
+    livePreviewRevision?: string;
 	fields: PersonalizationField[];
 	style: PersonalizationStyle;
 	locale: string;
@@ -106,6 +130,34 @@ export async function fetchConfigRequired(store: number, productId: number, time
         : body.complements === true ? {...DISABLED, complements: true} : DISABLED;
 }
 
+function validPreviewArea(preview: LivePreviewArea | undefined): boolean {
+    if (!preview || !Number.isSafeInteger(preview.fieldId) || preview.fieldId <= 0) return false;
+    const {left, top, width, height} = preview;
+    return [left, top, width, height].every(Number.isInteger) && left >= 0 && top >= 0 && width >= 10 && height >= 10
+        && left + width <= 100 && top + height <= 100;
+}
+
+function validPreviewImage(imageUrl: string): boolean {
+    if (typeof imageUrl !== "string") return false;
+    try {
+        const url = new URL(imageUrl);
+        return url.protocol === "https:" && !url.username && !url.password && !url.hash;
+    } catch {
+        return false;
+    }
+}
+
+function normalizePreviewFaces(faces: LivePreviewFace[] | undefined): LivePreviewFace[] | undefined {
+    if (!Array.isArray(faces) || faces.length > 4) return undefined;
+    const within = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
+    return faces.filter(face => face && typeof face.name === "string" && face.name.trim() && face.name.length <= 40
+        && validPreviewImage(face.imageUrl) && Array.isArray(face.areas) && face.areas.length >= 1 && face.areas.length <= 4
+        && face.areas.every(area => validPreviewArea(area) && ["SANS", "SERIF", "MONO"].includes(area.font)
+            && typeof area.color === "string" && /^#[a-f0-9]{6}$/i.test(area.color) && within(area.size, 2, 15)
+            && ["START", "CENTER", "END"].includes(area.alignment) && within(area.rotation, -90, 90)
+            && within(area.curve, -60, 60)));
+}
+
 function normalize(config: PersonalizationConfig): PersonalizationConfig {
     const fieldList = config.variantFields ? Object.entries(config.variantFields).flatMap(([id, fields]) =>
         fields.map(field => ({ ...field, variantId: Number(id) }))) : config.fields;
@@ -115,6 +167,11 @@ function normalize(config: PersonalizationConfig): PersonalizationConfig {
         variantRestricted: config.variantRestricted === true,
         independentVariants: config.variantFields != null,
         variantIds: (config.variantIds ?? []).filter(id => Number.isSafeInteger(id) && id > 0),
+        ...(config.livePreview && validPreviewArea(config.livePreview) && validPreviewImage(config.livePreview.imageUrl)
+            ? {livePreview: config.livePreview} : {}),
+        ...(config.livePreviewFaces ? {livePreviewFaces: normalizePreviewFaces(config.livePreviewFaces)} : {}),
+        ...(typeof config.livePreviewRevision === "string" && /^[a-f0-9]{64}$/.test(config.livePreviewRevision)
+            ? {livePreviewRevision: config.livePreviewRevision} : {}),
 		fields: (fieldList ?? []).filter((field) => !!field?.label).map(field => ({
             ...field,
             locale: config.locale,

@@ -23,6 +23,23 @@
             <li th:each="file : ${files}"><a th:text="${(file.id() == item.snapshot().composition() or (item.current() != null and file.id() == item.current().composition())) ? #messages.msg('production.item.composition') : file.name()}"
                 th:href="@{/production/orders/{order}/items/{item}/files/{file}(order=${item.key().orderId()},item=${item.key().itemId()},file=${file.id()})}"></a></li>
         </ul>
+        <section th:if="${artwork != null and (!artwork.isEmpty() or (item.current() != null ? item.current().composition() != null : item.snapshot().composition() != null))}">
+            <h2 th:text="#{production.item.artwork}"></h2>
+            <p th:if="${artwork.isEmpty()}" th:text="#{production.item.artwork.unavailable}"></p>
+            <p th:unless="${artwork.isEmpty()}" th:text="#{production.item.artwork.limit}"></p>
+            <figure th:each="face : ${artwork}">
+                <img loading="lazy" decoding="async" style="display:block;max-width:min(100%,360px);height:auto"
+                     th:width="${face.width()}" th:height="${face.height()}" th:alt="#{production.item.artwork.face(${face.number()})}"
+                     th:src="@{/production/orders/{order}/items/{item}/artwork/{face}/presentation(order=${item.key().orderId()},item=${item.key().itemId()},face=${face.number()})}">
+                <figcaption th:text="#{production.item.artwork.dimensions(${face.number()},${face.width()},${face.height()})}"></figcaption>
+                <ul>
+                    <li><a th:text="#{production.item.artwork.presentation(${face.number()})}"
+                           th:href="@{/production/orders/{order}/items/{item}/artwork/{face}/presentation(order=${item.key().orderId()},item=${item.key().itemId()},face=${face.number()},download=true)}"></a></li>
+                    <li th:if="${face.hasOverlay()}"><a th:text="#{production.item.artwork.overlay(${face.number()})}"
+                           th:href="@{/production/orders/{order}/items/{item}/artwork/{face}/overlay(order=${item.key().orderId()},item=${item.key().itemId()},face=${face.number()},download=true)}"></a></li>
+                </ul>
+            </figure>
+        </section>
     </section>
     <section class="panel">
         <h2 th:text="#{production.filter.status}"></h2>

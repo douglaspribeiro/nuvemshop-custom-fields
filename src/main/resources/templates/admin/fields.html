@@ -20,6 +20,8 @@
         <div class="row-actions">
             <a class="button primary" th:if="${canAddField}" data-field-jump href="#new-field" th:text="#{editor.add}">Adicionar campo</a>
             <a class="button" data-field-jump href="#buyer-preview" th:text="#{editor.open.preview}"></a>
+            <a class="button" th:if="${livePreviewVisible}"
+               th:href="@{/admin/products/{id}/live-preview(id=${rule.productId})}" th:text="#{live.preview.title}"></a>
             <a class="button" th:href="@{/admin/products}" th:text="#{admin.products.title}">Produtos</a>
         </div>
     </section>

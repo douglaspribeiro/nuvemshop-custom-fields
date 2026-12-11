@@ -13,6 +13,7 @@ import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.i18n.Messages;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.BuyerUploadService;
+import br.com.nuvemcustomfields.service.LivePreviewArtwork;
 import br.com.nuvemcustomfields.service.OrderProductionService;
 import br.com.nuvemcustomfields.service.ProductionAccessService;
 import br.com.nuvemcustomfields.service.ProductionAccessService.Member;
@@ -44,9 +45,38 @@ class ProductionItemsControllerTest {
     private final ProductionItemService items = mock(ProductionItemService.class);
     private final BuyerUploadService uploads = mock(BuyerUploadService.class);
     private final ProductionItemExportService exports = mock(ProductionItemExportService.class);
+    private final LivePreviewArtwork artwork = mock(LivePreviewArtwork.class);
     private final ProductionItemsController controller = new ProductionItemsController(access, items, uploads,
-            mock(ProductionMediaService.class), mock(Messages.class), exports);
+            mock(ProductionMediaService.class), mock(Messages.class), exports, artwork);
     private final Member operator = new Member("operator-1", 10, "Operador", Role.OPERATOR);
+
+    @Test
+    void downloadsArtworkOnlyForTheAuthorizedStoreAndLineAndRechecksBeforeWriting() throws Exception {
+        var request = new MockHttpServletRequest();
+        var page = new ExtendedModelMap();
+        controller.login(request.getSession(), page);
+        var store = new Store();
+        store.setStoreId(10L);
+        var authorization = new ProductionAccessService.Access(operator, store);
+        when(access.login("code")).thenReturn(authorization);
+        when(access.require(operator.id())).thenReturn(authorization);
+        controller.login("code", (String) page.get("csrf"), request);
+
+        var key = fixture().key();
+        when(artwork.image(10L, key, 2, true)).thenReturn(new byte[]{1, 2});
+        var response = controller.artwork(key.orderId(), key.itemId(), 2, "overlay", true, request);
+        assertThat(response.getHeaders().getContentType()).isEqualTo(org.springframework.http.MediaType.IMAGE_PNG);
+        assertThat(response.getHeaders().getContentDisposition().getFilename()).isEqualTo("face-2-overlay.png");
+        var output = new java.io.ByteArrayOutputStream();
+        response.getBody().writeTo(output);
+        assertThat(output.toByteArray()).containsExactly(1, 2);
+
+        assertThatThrownBy(() -> controller.artwork(key.orderId(), key.itemId() + 1, 2, "overlay", true, request))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+        when(access.require(operator.id())).thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+        assertForbidden(() -> response.getBody().writeTo(new java.io.ByteArrayOutputStream()));
+    }
 
     @Test
     void appSessionCannotReadProductionAndProductionLoginClearsAppAndBackofficeSessions() throws Exception {
@@ -101,6 +131,35 @@ class ProductionItemsControllerTest {
         when(access.require(operator.id())).thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
         assertForbidden(() -> controller.file(item.key().orderId(), item.key().itemId(), "known", request));
         assertThat(request.getSession(false)).isNull();
+    }
+
+    @Test
+    void compositionDownloadRechecksMembershipBeforeStreaming() throws Exception {
+        var request = new MockHttpServletRequest();
+        var page = new ExtendedModelMap();
+        controller.login(request.getSession(), page);
+        var store = new Store();
+        store.setStoreId(10L);
+        var authorization = new ProductionAccessService.Access(operator, store);
+        when(access.login("code")).thenReturn(authorization);
+        when(access.require(operator.id())).thenReturn(authorization);
+        controller.login("code", (String) page.get("csrf"), request);
+        var item = fixture();
+        String artifact = "composition";
+        when(items.get(store, item.key())).thenReturn(item);
+        when(items.files(store, item)).thenReturn(List.of(new PersonalizedOrderSummary.Upload(artifact, "composicao.json")));
+        when(items.compositionFile(store, item, artifact)).thenReturn("{\"version\":1}");
+
+        var download = controller.file(item.key().orderId(), item.key().itemId(), artifact, request);
+        assertThat(download.getHeaders().getContentType()).isEqualTo(org.springframework.http.MediaType.APPLICATION_JSON);
+        var output = new java.io.ByteArrayOutputStream();
+        download.getBody().writeTo(output);
+        assertThat(output.toString(java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("{\"version\":1}");
+        verifyNoInteractions(uploads);
+
+        when(access.require(operator.id())).thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+        assertForbidden(() -> download.getBody().writeTo(output));
+        assertThat(output.toString(java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("{\"version\":1}");
     }
 
     @Test
@@ -178,6 +237,7 @@ class ProductionItemsControllerTest {
         es.setVariable("item", item);
         es.setVariable("imagesAvailable", true);
         es.setVariable("files", List.of(new PersonalizedOrderSummary.Upload("recognized", "Arte.png")));
+        es.setVariable("artwork", List.of(new LivePreviewArtwork.FaceImage(1, 480, 600, true)));
         es.setVariable("history", List.of(new History(6, Instant.parse("2026-11-30T19:00:00Z"), "Rita",
                 Operation.UPDATED, item.work(), item.work(), Review.NONE)));
         es.setVariable("quantity", 3L);
@@ -187,7 +247,9 @@ class ProductionItemsControllerTest {
                 "700:8580000801:6", "LABELS_PREVIEW", "formtarget=\"_blank\"", "Caneca revisada", "3 unidades")
                 .doesNotContain("/admin/billing", "/admin/products");
         assertThat(engine.process("production/item", es)).contains("Instrucciones originales", "Descargar composición confirmada",
-                "Rita", "Azul", "Verde", "&lt;script&gt;María&lt;/script&gt;").doesNotContain("<script>María</script>");
+                "Rita", "Azul", "Verde", "&lt;script&gt;María&lt;/script&gt;", "Cara 1 · 480 × 600 px",
+                "/production/orders/700/items/8580000801/artwork/1/overlay?download=true")
+                .doesNotContain("<script>María</script>");
     }
 
     private static Item fixture() {
