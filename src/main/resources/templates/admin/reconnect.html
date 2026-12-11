@@ -1,0 +1,22 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="#{common.app.title}">Campos Personalizados</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+</head>
+<body>
+<main class="shell narrow">
+    <section class="panel embedded-loading" th:with="messageKey=${'admin.connection.' + connectionIssue}">
+        <h1 th:text="${#messages.msg(messageKey + '.title')}"></h1>
+        <p class="muted" th:text="${#messages.msg(messageKey + '.detail')}"></p>
+        <a class="button primary" th:if="${connectionIssue == 'AUTH_REQUIRED' or connectionIssue == 'PERMISSION_REQUIRED'}"
+           th:href="@{/admin/reconnect/authorize}" target="_top" th:text="#{admin.connection.authorize}">Reconectar com a Nuvemshop</a>
+        <a class="button primary" th:if="${connectionIssue == 'PLATFORM_BLOCKED' or connectionIssue == 'UNAVAILABLE'}"
+           th:href="@{/admin/reconnect}" th:text="#{admin.connection.retry}">Verificar acesso novamente</a>
+    </section>
+</main>
+<th:block th:replace="~{fragments/nexo :: adminBridge}"></th:block>
+</body>
+</html>

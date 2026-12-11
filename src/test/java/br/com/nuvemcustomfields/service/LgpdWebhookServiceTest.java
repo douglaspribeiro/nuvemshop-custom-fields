@@ -16,7 +16,8 @@ class LgpdWebhookServiceTest {
     private final LgpdWebhookService service = new LgpdWebhookService(
             new ObjectMapper(),
             supportService,
-            erasureRequests
+            erasureRequests, mock(br.com.nuvemcustomfields.restock.RestockPrivacy.class),
+            new br.com.nuvemcustomfields.properties.FeatureAccessProperties("")
     );
 
     @Test

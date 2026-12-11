@@ -25,7 +25,10 @@ public class FinancialAgenda {
     public record Day(LocalDate date,List<FinancialEntry> entries,List<Total> totals){}
     public record Result(List<FinancialEntry> entries,List<FinancialEntry> undated,List<Total> totals,List<Day> days){}
     public Result query(Filter filter){
-        var all=ledger.entries();var selected=all.stream().filter(e->!supersededPlaceholder(e,all)).filter(filter::matches).map(e->project(e,all)).toList();
+        return query(filter,ledger.entries());
+    }
+    Result query(Filter filter,List<FinancialEntry> all){
+        var selected=all.stream().filter(e->!supersededPlaceholder(e,all)).filter(filter::matches).map(e->project(e,all)).toList();
         var dated=selected.stream().filter(e->e.date()!=null&&!e.date().isBefore(filter.from())&&!e.date().isAfter(filter.until())).toList();
         var undated=selected.stream().filter(e->e.date()==null).toList();var days=new ArrayList<Day>();
         LocalDate from=filter.from(),until=filter.until();
@@ -35,7 +38,10 @@ public class FinancialAgenda {
     }
     public record Summary(String provider,String account,String currency,Stage stage,String status,Certainty certainty,BigDecimal net,int unknown,int count){}
     public List<Summary> summaries(Filter filter){
-        var all=ledger.entries();Map<String,List<FinancialEntry>> groups=new TreeMap<>();
+        return summaries(filter,ledger.entries());
+    }
+    List<Summary> summaries(Filter filter,List<FinancialEntry> all){
+        Map<String,List<FinancialEntry>> groups=new TreeMap<>();
         for(var e:all){
             if(!Set.of(Stage.RELEASE,Stage.PAYOUT,Stage.BANK).contains(e.stage()) || supersededPlaceholder(e,all))continue;
             var stageFilter=new Filter(filter.from(),filter.until(),e.stage(),filter.provider(),filter.account(),filter.currency(),filter.method(),filter.status(),filter.environment(),filter.view());

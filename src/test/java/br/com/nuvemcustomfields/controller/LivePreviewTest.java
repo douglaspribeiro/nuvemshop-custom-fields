@@ -126,6 +126,9 @@ class LivePreviewTest {
                 .buildExchange(new MockHttpServletRequest(servletContext), new MockHttpServletResponse());
         var context = new WebContext(exchange, Locale.forLanguageTag(locale));
         context.setVariable("store", owner);
+        context.setVariable("appsMenuVisible", false);
+        context.setVariable("productComplementsVisible", false);
+        context.setVariable("hasFields", true);
         context.setVariable("rule", ownerRule);
         context.setVariable("previewToken", "test-operation-token");
         context.setVariable("textFields", ownerRule.getFields());

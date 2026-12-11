@@ -73,6 +73,26 @@ class ConfigurationPlanIntegrationTest {
         var notice=dispatcher.preview(emails.findAll().getFirst());
         assertThat(notice.body()).contains("2 produto(s)", "continuam salvos", "20");
     }
+    @Test void fieldsInAnInactiveModeDoNotTriggerAPlanPauseOrAnEmail() {
+        var s = store();
+        rule(s, 10, 1);
+        var extra = rule(s, 20, 1);
+        extra.setVariantRestricted(true);
+
+        service.reconcile(s.getStoreId());
+        assertThat(extra.isPlanPaused()).isFalse();
+        assertThat(notices(s)).isZero();
+
+        extra.setVariantRestricted(false);
+        service.reconcile(s.getStoreId());
+        assertThat(extra.isPlanPaused()).isTrue();
+        var pending = emails.findAll().getFirst();
+        assertThat(dispatcher.preview(pending)).isNotNull();
+
+        extra.setVariantRestricted(true);
+        assertThat(dispatcher.preview(pending)).isNull();
+        assertThat(extra.getFields()).hasSize(1);
+    }
     @Test void restoresOnlyAutomaticPausesAndRespectsNewPaidLimits() {
         var s=store(); var kept=rule(s,10,1); var automatic=rule(s,20,1); var manual=rule(s,30,1);
         var tooLarge=rule(s,40,4); manual.setEnabled(false); rules.saveAndFlush(manual);

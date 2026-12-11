@@ -26,8 +26,8 @@ public class ServiceStatusService {
     private Snapshot cached;
 
     @Autowired
-    public ServiceStatusService(UptimeRobotProperties properties) {
-        this(properties, clientBuilder().build(), Clock.systemUTC());
+    public ServiceStatusService(UptimeRobotProperties properties, RestClient.Builder builder) {
+        this(properties, clientBuilder(builder).build(), Clock.systemUTC());
     }
 
     ServiceStatusService(UptimeRobotProperties properties, RestClient client, Clock clock) {
@@ -36,11 +36,11 @@ public class ServiceStatusService {
         this.clock = clock;
     }
 
-    private static RestClient.Builder clientBuilder() {
+    private static RestClient.Builder clientBuilder(RestClient.Builder builder) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(5000);
-        return RestClient.builder().requestFactory(factory);
+        return builder.requestFactory(factory);
     }
 
     /** Serializes refreshes, including failed requests, across all visitors in this instance. */

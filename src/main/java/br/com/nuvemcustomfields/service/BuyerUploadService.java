@@ -102,7 +102,8 @@ public class BuyerUploadService {
         var field=fields.findById(fieldId).orElseThrow(() -> rejected("upload.field.invalid"));
         if(field.getRule().getStoreId()!=storeId || field.getRule().getProductId()!=productId
                 || !field.getRule().isEnabled() || field.getFieldType()!=FieldType.FILE_UPLOAD
-                || limits.storefrontFields(store,field.getRule().getFields()).stream().noneMatch(f -> f.getId().equals(fieldId)))
+                || limits.storefrontFields(store,field.getRule().activeFields().stream()
+                        .filter(candidate -> java.util.Objects.equals(candidate.getVariantId(), field.getVariantId())).toList()).stream().noneMatch(f -> f.getId().equals(fieldId)))
             throw rejected("upload.field.invalid");
         return formats(field.getOptionsText());
         });

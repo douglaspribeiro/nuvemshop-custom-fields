@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
@@ -85,7 +85,9 @@ class PublicMarketPagesTest {
                 .andExpect(content().string(containsString(essential))).andExpect(content().string(containsString(pro)))
                 .andExpect(content().string(containsString(ultra))).andExpect(content().string(containsString(provider)));
         mvc.perform(get("/").header("CF-IPCountry", country)).andExpect(status().isOk())
-                .andExpect(content().string(containsString(essential)));
+                .andExpect(content().string(containsString(essential)))
+                .andExpect(content().string(containsString(pro)))
+                .andExpect(content().string(containsString(ultra)));
         mvc.perform(get("/termos/").header("CF-IPCountry", country)).andExpect(status().isOk())
                 .andExpect(content().string(containsString(provider)))
                 .andExpect(content().string(not(containsString(provider.equals("Efí") ? "Creem" : "Efí"))));

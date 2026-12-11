@@ -1,0 +1,43 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org"><body>
+    <section class="grid two" th:fragment="diagnostics">
+        <div class="panel">
+            <h2 th:text="#{admin.help.checklist}">Checklist</h2>
+            <ul class="template-fields">
+                <li th:text="#{admin.help.checklist.oauth}">OAuth conectado para a loja atual.</li>
+                <li th:text="#{admin.help.checklist.product}">Produto com regra ativa e pelo menos um campo.</li>
+                <li th:text="#{admin.help.checklist.plan}">Plano com limite disponivel para novos campos.</li>
+                <li th:text="#{admin.help.checklist.script}">Script instalado na vitrine apos a instalacao.</li>
+            </ul>
+            <div class="row-actions" th:if="${newMerchantUi == true}"><a class="button small" th:href="@{/admin/products}" th:text="#{merchant.nav.products}"></a><a class="button small" th:href="@{/admin/billing}" th:text="#{merchant.nav.billing}"></a></div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">
+                <h2 th:text="#{admin.help.events.title}">Eventos recentes</h2>
+                <span class="muted" th:text="#{admin.help.events.count(${#lists.size(logs)})}">0 eventos</span>
+            </div>
+            <div class="empty" th:if="${#lists.isEmpty(logs)}" th:text="#{admin.help.events.empty}">Nenhum evento registrado para esta loja.</div>
+            <div class="event-table-scroll" th:if="${!#lists.isEmpty(logs)}" role="region" tabindex="0" th:attr="aria-label=#{admin.help.events.title}">
+            <table class="table">
+                <thead>
+                <tr>
+                    <th th:text="#{common.date}">Data</th>
+                    <th th:text="#{admin.help.events.level}">Nivel</th>
+                    <th th:text="#{admin.help.events.event}">Evento</th>
+                    <th th:text="#{common.message}">Mensagem</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="log : ${logs}">
+                    <td th:attr="data-local-time=${log.createdAt}" data-time-format="datetime" th:text="${#temporals.format(log.createdAt, 'dd/MM/yyyy HH:mm')}">02/06/2026 10:00</td>
+                    <td th:text="${log.level}">INFO</td>
+                    <td th:text="${log.eventType}">oauth.installed</td>
+                    <td th:text="${log.message}">Mensagem</td>
+                </tr>
+                </tbody>
+            </table>
+            </div>
+        </div>
+    </section>
+</body></html>

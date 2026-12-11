@@ -137,12 +137,14 @@ public class EfiUpgradeService {
         // A intenção foi COMMITADA antes da operação externa. Timeout nunca dispara nova criação.
         String chargeId=efi.createUpgradeCharge(a.getDueAmount(),a.reference(),
                 properties.appBaseUrl()+"/prod/webhooks/efi-upgrades", "Ajuste proporcional - upgrade "+a.getSourcePlan().getDisplayName()+" para "+a.getTargetPlan().getDisplayName());
-        tx.executeWithoutResult(status->{
-            lockStore(storeId); var current=locked(id,storeId);
+        String storeName = tx.execute(status->{
+            Store store = lockStore(storeId);
+            var current=locked(id,storeId);
             if(current.getChargeId()!=null && !chargeId.equals(current.getChargeId())) throw new PaymentGatewayException("A cobrança precisa ser conciliada.");
             current.setChargeId(chargeId); current.setState(State.PAYMENT_PENDING); adjustments.save(current);
+            return store.getStoreName();
         });
-        efi.payUpgradeCharge(chargeId,payer,token);
+        efi.payUpgradeCharge(chargeId,payer,token,storeName);
         reconcile(id);
     }
 

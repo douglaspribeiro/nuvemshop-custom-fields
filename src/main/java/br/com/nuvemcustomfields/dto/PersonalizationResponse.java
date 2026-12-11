@@ -17,26 +17,29 @@ public record PersonalizationResponse(
         String locale,
         boolean paused,
         @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean complements,
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean variantRestricted,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Long> variantIds,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) java.util.Map<Long, List<FieldResponse>> variantFields,
         @JsonInclude(JsonInclude.Include.NON_NULL) Preview livePreview
 ) {
 
     public PersonalizationResponse(boolean enabled, List<FieldResponse> fields, PersonalizationStyleResponse style, String locale) {
-        this(enabled, fields, style, locale, false, false, null);
+        this(enabled, fields, style, locale, false, false, false, List.of(), java.util.Map.of(), null);
     }
 
     public PersonalizationResponse withComplements() {
-        return new PersonalizationResponse(enabled, fields, style, locale, paused, true, livePreview);
+        return new PersonalizationResponse(enabled, fields, style, locale, paused, true, variantRestricted, variantIds, variantFields, livePreview);
     }
 
     public record Preview(String imageUrl, Long fieldId, int left, int top, int width, int height) {}
 
     public PersonalizationResponse withLivePreview(LivePreview value) {
-        return new PersonalizationResponse(enabled, fields, style, locale, paused, complements,
+        return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, variantRestricted, variantIds, variantFields,
                 new Preview(value.imageUrl(), value.fieldId(), value.left(), value.top(), value.width(), value.height()));
     }
 
     public static PersonalizationResponse paused(String locale, PersonalizationStyleResponse style) {
-        return new PersonalizationResponse(false, List.of(), style, locale, true, false, null);
+        return new PersonalizationResponse(false, List.of(), style, locale, true, false, false, List.of(), java.util.Map.of(), null);
     }
 
     public static PersonalizationResponse disabled() {

@@ -9,7 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.mock.web.*;
@@ -84,6 +84,37 @@ class StoreTemplatesTest {
         owner=stores.findByStoreId(store).orElseThrow();owner.setPlan(PlanType.PREMIUM_ULTRA);stores.saveAndFlush(owner);
         assertThat(apply(model,125,StoreTemplateService.Mode.REPLACE)).isEqualTo(1);
     }
+    @Test void preservesTemporalConfigurationThroughTemplatesAndPublicFields() throws Exception {
+        var form = new FieldForm();
+        form.setLabel("Retirada");
+        form.setFieldType(FieldType.DATE_TIME);
+        form.setRequired(true);
+        form.setTemporalMin("2028-02-29T09:00");
+        form.setTemporalMax("2028-03-07T18:00");
+        form.setTemporalDays("7, 2, 2");
+        form.setTemporalZone("America/Sao_Paulo");
+        var model = templates.create(store, "Agendamento", "", List.of(TemplateFieldDefinition.from(form)));
+        assertThat(apply(model, 123, StoreTemplateService.Mode.REPLACE)).isEqualTo(1);
+        var field = product(123).getFirst();
+        var response = FieldResponse.from(field);
+        assertThat(response.required()).isTrue();
+        assertThat(response.temporalMin()).isEqualTo("2028-02-29T09:00");
+        assertThat(response.temporalMax()).isEqualTo("2028-03-07T18:00");
+        assertThat(response.temporalDays()).isEqualTo("2,7");
+        assertThat(response.temporalZone()).isEqualTo("America/Sao_Paulo");
+        assertThat(response.maxLength()).isNull();
+        mvc.perform(get("/public/stores/" + store + "/personalization").param("productId", "123"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fields[0].fieldType").value("DATE_TIME"))
+                .andExpect(jsonPath("$.fields[0].temporalZone").value("America/Sao_Paulo"));
+        assertThat(templates.saveProduct(store, 123, "Cópia", null).fields()).isEqualTo(model.fields());
+        mvc.perform(get("/admin/templates/" + model.id() + "/edit").session(session)).andExpect(status().isOk());
+
+        form.setTemporalMin("2028-02-30T09:00");
+        assertThatThrownBy(() -> templates.create(store, "Inválido", "", List.of(TemplateFieldDefinition.from(form))))
+                .isInstanceOf(StoreTemplateService.Invalid.class);
+    }
+
     @Test void checkboxLimitsSurviveTemplateApplicationAndSavingTheProductAsATemplate() {
         var form=new FieldForm();form.setLabel("Flores");form.setFieldType(FieldType.CHECKBOX);
         form.setOptionsText("1\n2\n3");form.setMinSelections(2);form.setMaxSelections(2);
@@ -211,6 +242,14 @@ class StoreTemplatesTest {
                 .andExpect(content().contentTypeCompatibleWith("text/html"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Não foi possível verificar o produto")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Caderno")));
+    }
+
+    @Test void productShortcutMakesTheLibraryReviewTemplatesForTheSelectedProduct() throws Exception {
+        model("Nome");
+        var html = mvc.perform(get("/admin/templates").session(session).param("productId", "123"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("Produto selecionado: Caderno", "/admin/templates/review?key=", "productId=123")
+                .doesNotContain("/admin/templates/choose?key=");
     }
     @Test void libraryEditorPreviewAndStorefrontRenderWithCopiedDefinitions() throws Exception {
         var model=model("Nome");apply(model,123,StoreTemplateService.Mode.APPEND);

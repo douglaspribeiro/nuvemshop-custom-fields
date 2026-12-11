@@ -1,3 +1,4 @@
+import { changesFieldScope, conflictsWithCart, eventVariant, fieldsForVariant, personalizationAllowed } from "../shared/variants";
 import { Button, Column, NumberField, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeComponent, NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import {
@@ -49,6 +50,7 @@ let cartAdder: ReturnType<typeof createCartAdder>;
 let complements: ReturnType<typeof createComplements>;
 let reportedNativeGate = false;
 let draftGeneration = 0;
+let productGeneration = 0;
 let directPending = false;
 let directQuantity = 1;
 let directMessage = "";
@@ -88,12 +90,10 @@ export function App(nube: NubeSDK) {
         void renderCartImages(state);
     });
 	nube.on("product:variant_selected", (state) => {
-		const selected = readVariantId(state);
-		if (selected != null) {
-			variantId = selected;
-			directVariantId = selected;
-			render(nube);
-		}
+		const selected = eventVariant(state);
+        if (selected != null) {
+            setVariant(nube, selected);
+        }
 	});
 	nube.on("cart:before_update", (state) => { if (!quickBuy.intercept(state)) gate(nube, state); });
 	nube.on("cart:add:success", (state) => {
@@ -138,9 +138,11 @@ export function App(nube: NubeSDK) {
 
 function clearPurchasedValues(nube: NubeSDK) {
     if (store && productId && config.fields.some(field => field.fieldType === "FILE_UPLOAD")) {
-        resetBuyerUploadFields(nube, store, productId);
-        const uploads = createBuyerUploads(store, productId, nube.getBrowserAPIs().asyncSessionStorage);
-        for (const field of config.fields.filter(field => field.fieldType === "FILE_UPLOAD")) void uploads.forget(field);
+        resetBuyerUploadFields(nube, store, productId, config.variantRestricted);
+        if (!config.variantRestricted) {
+            const uploads = createBuyerUploads(store, productId, nube.getBrowserAPIs().asyncSessionStorage);
+            for (const field of config.fields.filter(field => field.fieldType === "FILE_UPLOAD")) void uploads.forget(field);
+        }
     }
     values = {};
     errors = [];
@@ -170,7 +172,7 @@ async function syncProduct(nube: NubeSDK, state: NubeSDKState | null) {
 
 	// Tres gatilhos podem chamar isto quase juntos; sem o guard sao dois fetch e o
 	// segundo zera os valores que o cliente ja digitou.
-	if (nextStore === store && inFlightProduct === nextProduct) {
+	if (inFlightProduct === nextProduct && store === nextStore) {
 		return;
 	}
 
@@ -183,15 +185,15 @@ async function syncProduct(nube: NubeSDK, state: NubeSDKState | null) {
 	directVariantId = variantId ?? initialVariantId(state);
 	values = {};
 	errors = [];
-    draftGeneration++; submitted = null;
+    draftGeneration++; productGeneration++; submitted = null;
     directPending = false; directQuantity = 1; directMessage = "";
 
-    const generation = draftGeneration;
+    const loadProductGeneration = productGeneration;
     inFlightProduct = nextProduct;
     nube.clearSlot(SLOT);
     clearLivePreview(nube);
     const nextConfig = await fetchConfig(nextStore, nextProduct);
-    if (generation !== draftGeneration) return;
+    if (loadProductGeneration !== productGeneration) return;
     inFlightProduct = null;
     config = nextConfig;
 	textColor = normalizedColor(config.style?.productTextColor);
@@ -199,10 +201,25 @@ async function syncProduct(nube: NubeSDK, state: NubeSDKState | null) {
     outcome = config.paused ? "config_paused" : config.enabled ? "rendered" : "config_disabled";
     if (!config.complements) return;
     const catalog = await fetchComplements(nextStore, nextProduct);
-    if (catalog && generation === draftGeneration) {
+    if (catalog && loadProductGeneration === productGeneration) {
         complements.reset(catalog);
         render(nube);
     }
+}
+
+function setVariant(nube: NubeSDK, next: number | null) {
+    const previous = selectedVariantId(nube);
+    variantId = next;
+    if (isPatagonia(nube)) directVariantId = next;
+    directMessage = "";
+    errors = [];
+    if (changesFieldScope(config, previous, next)) {
+        draftGeneration++;
+        submitted = null;
+        directPending = false;
+        clearPurchasedValues(nube);
+    }
+    render(nube);
 }
 
 function clearLivePreview(nube: NubeSDK) {
@@ -229,8 +246,10 @@ function render(nube: NubeSDK) {
     if (!config.enabled && !config.paused && !extraFields) { nube.clearSlot(SLOT); return; }
     const renderProduct = productId;
     const renderGeneration = draftGeneration;
-    const fields = config.enabled ? <PersonalizationFields
-			fields={config.fields}
+    const allowed = personalizationAllowed(config, selectedVariantId(nube));
+    if (!allowed && !isPatagonia(nube) && !extraFields && !directMessage) { nube.clearSlot(SLOT); return; }
+    const fields = config.enabled && allowed ? <PersonalizationFields
+			fields={fieldsForVariant(config, selectedVariantId(nube))}
 			errors={errors}
 			color={textColor}
             values={values}
@@ -238,7 +257,7 @@ function render(nube: NubeSDK) {
             upload={field => buyerUploadField(nube,store!,productId!,field,String(values[field.propertyName || field.label] || ""),value => {
                 if(productId!==renderProduct || draftGeneration!==renderGeneration) return;
                 values[field.propertyName || field.label]=value; errors=errors.filter(e => e.propertyName !== (field.propertyName || field.label));
-            }, () => render(nube))}
+            }, () => render(nube), !config.variantRestricted)}
 			onValueChange={(key, value, refresh = true) => {
                 if (productId !== renderProduct || draftGeneration !== renderGeneration) return;
 				values[key] = value;
@@ -251,12 +270,12 @@ function render(nube: NubeSDK) {
         {!isPatagonia(nube) && directMessage ? <Text>{directMessage}</Text> : <Column gap={0} />}
     </Column>;
     if (!isPatagonia(nube) || (!config.enabled && !extraFields)) {
-        nube.render(SLOT, extraFields || config.paused ? content : fields);
+        nube.render(SLOT, extraFields || config.paused || directMessage ? content : fields);
         return;
     }
     const locale = complements.locale() ?? config.locale;
     const es = locale.startsWith("es");
-    const addLabel = extraFields ? (es ? "Agregar al carrito" : "Adicionar ao carrinho")
+    const addLabel = extraFields || !allowed ? (es ? "Agregar al carrito" : "Adicionar ao carrinho")
         : (es ? "Agregar con personalización" : "Adicionar com personalização");
     const state = safeState(nube);
     const variants = productVariants(state);
@@ -272,7 +291,7 @@ function render(nube: NubeSDK) {
                 disabled={directPending} onChange={event => {
                     const matched = variants.find(variant => variant.values.every((value, valueIndex) =>
                         localized(value, locale) === (valueIndex === index ? event.value : selectedValues[valueIndex])));
-                    if (matched) { directVariantId = matched.id; directMessage = ""; render(nube); }
+                    if (matched) { setVariant(nube, matched.id); }
                 }} />;
         }) : [];
     // The SDK renderer does not flatten a dynamic JSX array. Build the children array explicitly.
@@ -281,7 +300,7 @@ function render(nube: NubeSDK) {
         : {type: "col", gap: 0, children: []};
     nube.render(SLOT, <Column gap={8}>{content}
         {variantControls}
-        {!extraFields ? <Text>{es ? "Completá los datos y usá este botón para agregar tu producto personalizado." : "Preencha os dados e use este botão para adicionar seu produto personalizado."}</Text> : <Column gap={0} />}
+        {!extraFields && allowed ? <Text>{es ? "Completá los datos y usá este botón para agregar tu producto personalizado." : "Preencha os dados e use este botão para adicionar seu produto personalizado."}</Text> : <Column gap={0} />}
         <NumberField name="ncf-personalized-quantity" label={extraFields ? (es ? "Cantidad del producto" : "Quantidade do produto") : (es ? "Cantidad personalizada" : "Quantidade personalizada")}
             min={1} step={1} value={directQuantity} disabled={directPending}
             onChange={event => { directQuantity = Number(event.value); }} />
@@ -315,7 +334,7 @@ function clear(nube: NubeSDK) {
 	directVariantId = null;
 	values = {};
 	errors = [];
-    draftGeneration++; submitted = null;
+    draftGeneration++; productGeneration++; submitted = null;
     directPending = false; directQuantity = 1; directMessage = "";
 	nube.clearSlot(SLOT);
     clearLivePreview(nube);
@@ -357,7 +376,12 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
         return;
     }
 
-	const found = validate(config.fields, values, config.locale);
+    const requestedVariant = payload.item?.variant_id ?? (direct ? directVariantId : variantId);
+    const eligibleVariant = config.variantRestricted && !productVariants(state).some(variant => variant.id === requestedVariant)
+        ? null : requestedVariant;
+    if (config.variantRestricted && !direct && variantId !== eligibleVariant) setVariant(nube, eligibleVariant);
+    const activeFields = fieldsForVariant(config, eligibleVariant);
+    const found = validate(activeFields, values, config.locale);
 	if (found.length > 0) {
 		errors = found;
 		render(nube);
@@ -365,21 +389,32 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 		return;
 	}
 
-	const properties = toCartProperties(config.fields, values);
-    if(config.fields.some(field => field.fieldType === "FILE_UPLOAD" && values[field.propertyName || field.label])) {
+	const properties = toCartProperties(activeFields, values);
+    if (config.variantRestricted && config.fields.length && conflictsWithCart(state, productId, requestedVariant ?? variantId, properties)) {
+        const conflictMessage = config.locale.startsWith("es")
+            ? "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar."
+            : "Esta variante já está no carrinho com outros dados. Revise o carrinho antes de continuar.";
+        directMessage = conflictMessage;
+        errors = activeFields.length ? [{ propertyName: activeFields[0].propertyName || activeFields[0].label, label: activeFields[0].label,
+            message: conflictMessage }] : [];
+        render(nube); respond(nube, requestId, false, "personalization_cart_conflict"); return;
+    }
+
+    if(activeFields.some(field => field.fieldType === "FILE_UPLOAD" && values[field.propertyName || field.label])) {
         respond(nube,requestId,false,"validating_uploads");
         if(verifyingUploads)return;
         verifyingUploads=true;
         const checkedProduct=productId;
         const checkedGeneration=draftGeneration;
+        const checkedVariant=selectedVariantId(nube);
         const checkedValues=JSON.stringify(values);
         const client=createBuyerUploads(store!,productId!,nube.getBrowserAPIs().asyncSessionStorage);
-        void Promise.all(config.fields.filter(field=>field.fieldType === "FILE_UPLOAD")
+        void Promise.all(activeFields.filter(field=>field.fieldType === "FILE_UPLOAD")
             .map(field=>client.ensure(String(values[field.propertyName || field.label] || ""))))
-            .then(()=>{if(productId===checkedProduct && draftGeneration===checkedGeneration && JSON.stringify(values)===checkedValues)reissue(nube,payload,properties);})
+            .then(()=>{if(productId===checkedProduct && draftGeneration===checkedGeneration && selectedVariantId(nube)===checkedVariant && JSON.stringify(values)===checkedValues)reissue(nube,payload,properties);})
             .catch(error=>{
                 if(productId!==checkedProduct || draftGeneration!==checkedGeneration)return;
-                errors=config.fields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>({propertyName:field.propertyName || field.label,label:field.label,
+                errors=activeFields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>({propertyName:field.propertyName || field.label,label:field.label,
                     message:error instanceof Error?error.message:"Reenvie o arquivo para continuar."}));render(nube);
             }).finally(()=>{verifyingUploads=false;});
         return;
@@ -391,6 +426,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 	}
 
 	errors = [];
+	directMessage = "";
 	respond(nube, requestId, false, "reissued_with_properties");
 	reissue(nube, payload, properties);
 }
@@ -433,18 +469,16 @@ function reissue(
 }
 
 function readVariantId(state: NubeSDKState | null): number | null {
-	const fromEvent = (state?.eventPayload ?? null) as Record<string, unknown> | null;
-	const direct = fromEvent?.variant_id;
-	if (typeof direct === "number" && direct > 0) {
-		return direct;
-	}
-	const nested = (fromEvent?.variant as Record<string, unknown> | undefined)?.id;
-	if (typeof nested === "number" && nested > 0) {
-		return nested;
-	}
+	const selected = eventVariant(state);
+    if (selected != null) return selected;
 	const page = state?.location?.page;
 	if (page?.type === "product") {
 		const variants = page.data?.product?.variants ?? [];
+        try {
+            const selected = Number(new URL(state!.location.url).searchParams.get("variant"));
+            if (variants.some(v => v.id === selected)) return selected;
+        } catch { /* The SDK may not provide a URL before hydration. */ }
+
 		if (variants.length === 1) {
 			return variants[0]?.id ?? null;
 		}
