@@ -46,13 +46,6 @@ public class FeatureAppsMenuModelAdvice {
         return features.allows(id,FeatureAccessProperties.Feature.RESTOCK) || restock.installed(id);
     }
 
-    @ModelAttribute("livePreviewVisible")
-    public boolean livePreviewVisible(HttpServletRequest request) {
-        var session = request.getSession(false);
-        return session != null && session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY) instanceof Long id
-                && features.allows(id, FeatureAccessProperties.Feature.LIVE_PREVIEW);
-    }
-
     @ModelAttribute("scheduledPixVisible")
     public boolean scheduledPixVisible(HttpServletRequest request) {
         var session = request.getSession(false);

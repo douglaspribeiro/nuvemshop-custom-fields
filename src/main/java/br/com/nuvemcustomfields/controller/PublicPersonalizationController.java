@@ -15,6 +15,7 @@ import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
+import br.com.nuvemcustomfields.service.LivePreviewAccess;
 import br.com.nuvemcustomfields.service.PlanLimitService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.stream.Collectors;
@@ -39,6 +40,7 @@ public class PublicPersonalizationController {
     private final java.util.concurrent.atomic.LongAdder suppressedEvents = new java.util.concurrent.atomic.LongAdder();
     private final StorefrontCache cache;
     private final FeatureAccessProperties features;
+    private final LivePreviewAccess livePreviewAccess;
     private final StoreRepository storeRepository;
     private final PersonalizationRuleRepository ruleRepository;
     private final PlanLimitService planLimitService;
@@ -50,10 +52,12 @@ public class PublicPersonalizationController {
             PlanLimitService planLimitService,
             IntegrationLogService integrationLogService,
             StorefrontCache cache,
-            FeatureAccessProperties features
+            FeatureAccessProperties features,
+            LivePreviewAccess livePreviewAccess
     ) {
         this.cache = cache;
         this.features = features;
+        this.livePreviewAccess = livePreviewAccess;
         this.storeRepository = storeRepository;
         this.ruleRepository = ruleRepository;
         this.planLimitService = planLimitService;
@@ -162,7 +166,7 @@ public class PublicPersonalizationController {
                 rule.usesIndependentVariants() ? List.copyOf(variantFields.keySet()) : rule.getVariantIds(),
                 variantFields, null, List.of()
         );
-        if (!rule.usesIndependentVariants() && features.allows(storeId, FeatureAccessProperties.Feature.LIVE_PREVIEW)) {
+        if (!rule.usesIndependentVariants() && livePreviewAccess.allows(storeId)) {
             response = withLivePreview(response, rule);
         }
         return new CachedPersonalization(true, response);

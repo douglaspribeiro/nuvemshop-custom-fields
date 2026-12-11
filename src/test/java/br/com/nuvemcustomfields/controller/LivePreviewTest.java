@@ -11,6 +11,7 @@ import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.AdminStoreService;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
+import br.com.nuvemcustomfields.service.LivePreviewAccess;
 import br.com.nuvemcustomfields.service.LivePreviewService;
 import br.com.nuvemcustomfields.service.NuvemshopApiClient;
 import br.com.nuvemcustomfields.service.PlanLimitService;
@@ -47,7 +48,8 @@ import static org.mockito.Mockito.*;
 class LivePreviewTest {
     private final PersonalizationRuleRepository rules = mock(PersonalizationRuleRepository.class);
     private final NuvemshopApiClient api = mock(NuvemshopApiClient.class);
-    private final FeatureAccessProperties access = new FeatureAccessProperties("7:live-preview", true);
+    private final FeatureAccessProperties features = new FeatureAccessProperties("7:live-preview");
+    private final LivePreviewAccess access = new LivePreviewAccess(features, true);
     private final LivePreviewService service = new LivePreviewService(access, rules, api);
     private final Store owner = store(7L);
     private final PersonalizationRule ownerRule = rule(7L, 91L);
@@ -55,7 +57,7 @@ class LivePreviewTest {
 
     @Test
     void grantRequiresHomologationAndActiveInstallation() {
-        assertThat(new LivePreviewService(new FeatureAccessProperties("7:live-preview"), rules, api).available(owner)).isFalse();
+        assertThat(new LivePreviewService(new LivePreviewAccess(features, false), rules, api).available(owner)).isFalse();
         assertThat(service.available(owner)).isTrue();
         assertThat(service.available(store(8L))).isFalse();
         owner.setUninstalledAt(Instant.now());
@@ -254,7 +256,7 @@ class LivePreviewTest {
 
     private PublicPersonalizationController publicController(StoreRepository stores, PlanLimitService limits) {
         var cache = new StorefrontCache(new SimpleMeterRegistry(), Duration.ofMinutes(1), 100);
-        return new PublicPersonalizationController(stores, rules, limits, mock(IntegrationLogService.class), cache, access);
+        return new PublicPersonalizationController(stores, rules, limits, mock(IntegrationLogService.class), cache, features, access);
     }
 
     private void configureStorefront(StoreRepository stores, PlanLimitService limits, Store store, PersonalizationRule rule) {
