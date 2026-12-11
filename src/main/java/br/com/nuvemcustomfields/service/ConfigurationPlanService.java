@@ -28,13 +28,13 @@ public class ConfigurationPlanService {
         boolean changed = false;
         for (var rule : configured) {
             rule.recordPlanEligibility(decision.evidence().get(rule.getProductId()));
-            // A manually disabled rule is never enabled or newly paused by NC-04.
-            if (!rule.isEnabled()) continue;
+            // Only evaluate pause transitions for fields used by the current mode.
+            if (!rule.isEnabled() || rule.activeFields().isEmpty()) continue;
             if (store.getEffectivePlan().isBillable() && !rule.isPlanPaused()
                     && ConfigurationPlanPolicy.supportsQuantity(rule, store.getEffectivePlan())) continue;
             boolean pause = !decision.allowedProducts().contains(rule.getProductId());
             if (pause != rule.isPlanPaused()) {
-                if (pause && !rule.getFields().isEmpty()) newlyPaused.add(rule.getProductId());
+                if (pause) newlyPaused.add(rule.getProductId());
                 rule.setPlanPaused(pause);
                 changed = true;
             }

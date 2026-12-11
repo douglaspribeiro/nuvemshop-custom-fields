@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.entity.SupportApp;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,8 +55,8 @@ class StoreDataErasureServiceIntegrationTest {
                 STORE_ID, "PREMIUM", "TEST", now
         );
         jdbcTemplate.update(
-                "insert into support_tickets (store_id, subject, status, created_at, updated_at, last_message_at) values (?, ?, ?, ?, ?, ?)",
-                STORE_ID, "Test", "OPEN", now, now, now
+                "insert into support_tickets (store_id, app, subject, status, created_at, updated_at, last_message_at) values (?, ?, ?, ?, ?, ?, ?)",
+                STORE_ID, SupportApp.CUSTOM_FIELDS.name(), "Test", "OPEN", now, now, now
         );
         Long ticketId = jdbcTemplate.queryForObject(
                 "select id from support_tickets where store_id = ?",

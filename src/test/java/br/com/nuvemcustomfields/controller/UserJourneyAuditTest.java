@@ -1,12 +1,14 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.*;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
 import br.com.nuvemcustomfields.service.UserJourneyAuditService;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -65,8 +67,9 @@ class UserJourneyAuditTest {
     @Test void recordsConfigurationRemovalWithBeforeAndAfterStateAndOperatorAttribution() throws Exception {
         var rule = new PersonalizationRule(); rule.setStoreId(storeId); rule.setProductId(41L); rule.setEnabled(true); rule = rules.saveAndFlush(rule);
         var field = new PersonalizationField(); field.setRule(rule); field.setLabel("private-label"); fields.saveAndFlush(field);
-        session.setAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY, true);
-        mvc.perform(post("/admin/products/41/delete").session(session)).andExpect(status().is3xxRedirection());
+        backofficeAdmin(session);
+        BackofficeSessionInterceptor.enterStoreMode(session, (Long) session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY));
+        mvc.perform(post("/admin/products/41/delete").header("Origin", "http://localhost").session(session)).andExpect(status().is3xxRedirection());
         var event = events().getFirst();
         assertThat(event.actor).isEqualTo("OPERATOR");
         assertThat(event.route).isEqualTo("/admin/products/{productId}/delete");

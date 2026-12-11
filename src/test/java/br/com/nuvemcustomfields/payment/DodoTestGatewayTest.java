@@ -1,10 +1,13 @@
 package br.com.nuvemcustomfields.payment;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.properties.DodoTestProperties;
 import br.com.nuvemcustomfields.repository.PaymentCatalogPriceRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.http.*;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -21,7 +24,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class DodoTestGatewayTest {
     final PaymentCatalogPriceRepository catalog = mock(PaymentCatalogPriceRepository.class);
-    final RestClient.Builder builder = RestClient.builder();
+    final RestClient.Builder builder = TestRestClients.jackson2Builder();
     final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     final String secret = "whsec_" + Base64.getEncoder().encodeToString("a-test-signing-key-with-enough-length".getBytes(StandardCharsets.UTF_8));
     DodoTestGateway gateway;

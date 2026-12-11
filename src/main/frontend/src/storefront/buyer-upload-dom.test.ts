@@ -35,3 +35,25 @@ it("allows another try after a network error without leaving a valid artwork ref
     await vi.waitFor(()=>expect(control.wrapper.textContent).toContain("Falha de rede"));
     expect(control.value.value).toBe("");expect(picker.disabled).toBe(false);
 });
+
+it("starts a fresh upload draft without touching previously stored artwork", async () => {
+    const previous = "00000000-0000-4000-8000-000000000001";
+    const next = "00000000-0000-4000-8000-000000000002";
+    const saved = `anterior.png — NCF-FILE:${previous}`;
+    sessionStorage.setItem("ncf-upload-1-123-11", saved);
+    const fetch = vi.mocked(globalThis.fetch);
+    fetch.mockResolvedValueOnce({ok:true,json:async()=>({token:"a".repeat(64)})} as Response)
+        .mockResolvedValueOnce({ok:true,json:async()=>({id:next,name:"nova.png",size:3,reference:`NCF-FILE:${next}`})} as Response)
+        .mockResolvedValueOnce({ok:true,json:async()=>({ready:true})} as Response);
+    const control = buyerUploadControl(1, 123, {...field,maxFiles:2}, false);
+    document.body.append(control.wrapper);
+    expect(control.value.value).toBe("");
+    const picker = control.wrapper.querySelector<HTMLInputElement>("input[type=file]")!;
+    Object.defineProperty(picker,"files",{value:[new File(["abc"],"nova.png",{type:"image/png"})]});
+    picker.dispatchEvent(new Event("change"));
+    await vi.waitFor(()=>expect(control.value.value).toBe(`NCF-FILE:${next}`));
+    control.wrapper.dispatchEvent(new Event("ncf-upload-consumed"));
+    expect(control.value.value).toBe("");
+    expect(sessionStorage.getItem("ncf-upload-1-123-11")).toBe(saved);
+    expect(fetch.mock.calls.every(([url])=>!String(url).includes(previous))).toBe(true);
+});

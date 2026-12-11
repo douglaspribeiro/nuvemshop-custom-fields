@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.*;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
@@ -9,7 +11,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
@@ -27,7 +29,7 @@ class BackofficeRatingsTest {
     long id;
     @BeforeEach void setup(){id=IDS.addAndGet(2);for(long storeId:List.of(id,id+1)){var s=new Store();s.setStoreId(storeId);s.setStoreName("Loja "+storeId);s.setPlan(PlanType.PREMIUM_PLUS);stores.saveAndFlush(s);}}
     @AfterEach void cleanup(){jdbc.update("delete from merchant_ratings where store_id in (?,?)",id,id+1);stores.deleteById(id);stores.deleteById(id+1);}
-    MockHttpSession admin(){var session=new MockHttpSession();session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);return session;}
+    MockHttpSession admin(){var session=new MockHttpSession();backofficeAdmin(session);return session;}
     MerchantRating rating(long owner,int score,String comment,long age){
         var entry=new MerchantRating(owner,Instant.now().minusSeconds(age+10));entry.rate(score,comment,Instant.now().minusSeconds(age));return ratings.saveAndFlush(entry);
     }

@@ -96,7 +96,7 @@ fi
 
 echo "▶ Empacotando ${IMAGE}  versão ${VERSION}  (linux/arm64)"
 echo "  commit: ${GIT_SHA} — ${GIT_MSG}"
-echo "  JAR Spring Boot em Java 25 + Tomcat embarcado 10.1.41 (sem compilar no Docker) — rápido."
+echo "  JAR Spring Boot em Java 25 + Tomcat embarcado (sem compilar no Docker)."
 
 # Garante que o builder multi-arch existe
 if ! docker buildx inspect multi-arch-builder > /dev/null 2>&1; then

@@ -1,11 +1,16 @@
 import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 
-export type FieldType = "TEXT" | "NUMBER" | "SELECT" | "TEXTAREA" | "IMAGE_SELECT" | "COLOR_SELECT" | "CHECKBOX" | "QUANTITY_SELECT" | "FILE_UPLOAD";
+export type FieldType = "TEXT" | "NUMBER" | "SELECT" | "TEXTAREA" | "IMAGE_SELECT" | "COLOR_SELECT" | "CHECKBOX" | "QUANTITY_SELECT" | "FILE_UPLOAD" | "DATE" | "TIME" | "DATE_TIME";
 
 /** Espelha br.com.nuvemcustomfields.dto.FieldResponse. */
 export type PersonalizationField = {
+    variantId?: number;
     id?: number;
     maxFiles?: number;
+    temporalMin?: string | null;
+    temporalMax?: string | null;
+    temporalDays?: string | null;
+    temporalZone?: string | null;
     quantityColumns?: 1 | 2 | 3 | null;
     minSelections?: number | null;
     maxSelections?: number | null;
@@ -36,6 +41,10 @@ export type PersonalizationStyle = {
 
 /** Espelha br.com.nuvemcustomfields.dto.PersonalizationResponse. */
 export type PersonalizationConfig = {
+    variantRestricted?: boolean;
+    independentVariants?: boolean;
+    variantFields?: Record<string, PersonalizationField[]>;
+    variantIds?: number[];
 	enabled: boolean;
     paused?: boolean;
     complements?: boolean;
@@ -84,7 +93,7 @@ export async function fetchConfig(
 }
 
 /** Checkout must distinguish an unconfigured product from a failed policy lookup. */
-export async function fetchConfigRequired(store: number, productId: number, timeoutMs = 8000): Promise<PersonalizationConfig> {
+export async function fetchConfigRequired(store: number, productId: number, timeoutMs = 15000): Promise<PersonalizationConfig> {
     const response = await fetch(`${appOrigin()}/public/stores/${store}/personalization?productId=${productId}`,
         { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) throw new Error("personalization_policy_unavailable");
@@ -98,10 +107,15 @@ export async function fetchConfigRequired(store: number, productId: number, time
 }
 
 function normalize(config: PersonalizationConfig): PersonalizationConfig {
+    const fieldList = config.variantFields ? Object.entries(config.variantFields).flatMap(([id, fields]) =>
+        fields.map(field => ({ ...field, variantId: Number(id) }))) : config.fields;
 	return {
 		enabled: true,
         complements: config.complements === true,
-		fields: (config.fields ?? []).filter((field) => !!field?.label).map(field => ({
+        variantRestricted: config.variantRestricted === true,
+        independentVariants: config.variantFields != null,
+        variantIds: (config.variantIds ?? []).filter(id => Number.isSafeInteger(id) && id > 0),
+		fields: (fieldList ?? []).filter((field) => !!field?.label).map(field => ({
             ...field,
             locale: config.locale,
             imageOptions: (field.imageOptions ?? []).map(option => ({...option,

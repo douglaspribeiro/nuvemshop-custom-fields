@@ -38,7 +38,7 @@ public class PlanLimitService {
 
     public boolean canAddField(Store store, Long ruleId) {
         long limit = fieldLimit(store.getEffectivePlan());
-        return limit == UNLIMITED || fieldRepository.countByRuleId(ruleId) < limit;
+        return limit == UNLIMITED || fieldRepository.countByRuleIdAndVariantIdIsNull(ruleId) < limit;
     }
 
     public PlanUsage usage(Store store, long fieldsUsed) {
@@ -115,7 +115,7 @@ public class PlanLimitService {
     public boolean hasStorefrontFields(Store store, List<br.com.nuvemcustomfields.entity.PersonalizationRule> rules) {
         // Evaluate once, rather than reloading the whole catalog for every candidate product.
         if (configurationPolicy != null) return !configurationPolicy.evaluate(store, rules).allowedProducts().isEmpty();
-        return rules.stream().anyMatch(rule -> !storefrontFields(store, rule.getFields()).isEmpty());
+        return rules.stream().anyMatch(rule -> !storefrontFields(store, rule.activeFields()).isEmpty());
     }
 
     public java.util.Map<String, PlanAsset> planDefinitions() {

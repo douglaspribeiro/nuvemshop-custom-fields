@@ -1,7 +1,7 @@
 import type { PersonalizationField } from "../shared/config";
 import { uploadReferences, uploadDisplay, uploadValues, createBuyerUploads } from "./buyer-uploads";
 
-export function buyerUploadControl(store: number, product: number, field: PersonalizationField) {
+export function buyerUploadControl(store: number, product: number, field: PersonalizationField, restore = true) {
     const es=field.locale?.startsWith("es") === true;
     const t=(pt:string,translated:string)=>es?translated:pt;
     const wrapper=document.createElement("div");wrapper.className="ncf-field";
@@ -19,7 +19,7 @@ export function buyerUploadControl(store: number, product: number, field: Person
     help.textContent=t(`JPG, PNG ou PDF · até ${(field.maxFileBytes ?? 20_000_000)/1_000_000} MB por arquivo${(field.maxFiles ?? 1)>1 ? ` · até ${field.maxFiles} arquivos` : ""}`,`JPG, PNG o PDF · hasta ${(field.maxFileBytes ?? 20_000_000)/1_000_000} MB por archivo${(field.maxFiles ?? 1)>1 ? ` · hasta ${field.maxFiles} archivos` : ""}`);
     const remove=document.createElement("button");remove.type="button";remove.textContent=(field.maxFiles ?? 1)>1 ? t("Remover todos os arquivos","Eliminar todos los archivos") : t("Remover arquivo","Eliminar archivo");
     const list=document.createElement("ul");
-    const client=createBuyerUploads(store,product);
+    const client=createBuyerUploads(store,product,undefined,restore);
     let generation=0,busy=false,currentValue="";
     function set(text:string) {
         list.replaceChildren();
@@ -37,14 +37,14 @@ export function buyerUploadControl(store: number, product: number, field: Person
         remove.hidden=uploadValues(text).length<2;
         currentValue=text;Object.assign(wrapper,{ncfUploadValue:text});
         value.value=text.startsWith("__") ? text : uploadReferences(text);display.value=text.startsWith("__")?"":uploadDisplay(text).slice(0,500);value.dispatchEvent(new Event("change",{bubbles:true}));}
-    void client.restore(field).then(restored=>{if(!busy && !generation) {set(restored);if(restored)status.textContent=display.value;}});
+    if (restore) void client.restore(field).then(restored=>{if(!busy && !generation) {set(restored);if(restored)status.textContent=display.value;}});
     picker.addEventListener("change",async()=>{
         const files=Array.from(picker.files || []);if(!files.length || busy) return;
         if(((field.maxFiles ?? 1)>1 ? files.length+uploadValues(value.value).length : files.length)>(field.maxFiles ?? 1)) {status.textContent=t(`Envie no máximo ${field.maxFiles ?? 1} arquivos.`,`Envía como máximo ${field.maxFiles ?? 1} archivos.`);picker.value="";return;}
         let completed=currentValue;
-        busy=true;generation++;set("__uploading__");value.setCustomValidity("Aguarde o envio e a validação do arquivo.");remove.disabled=true;picker.disabled=true;
-        try {for(const file of files) {completed=await client.upload(field,file,text=>{status.textContent=text;},(field.maxFiles ?? 1)>1);}set(completed);value.setCustomValidity("");}
-        catch(error){set(completed);status.textContent=error instanceof Error?error.message:"Falha de rede. Tente novamente.";value.setCustomValidity(field.required?status.textContent:"");}
+        busy=true;const request=++generation;set("__uploading__");value.setCustomValidity("Aguarde o envio e a validação do arquivo.");remove.disabled=true;picker.disabled=true;
+        try {for(const file of files) {completed=await client.upload(field,file,text=>{status.textContent=text;},(field.maxFiles ?? 1)>1);if(!restore && request!==generation) {void client.forget(field);return;}}set(completed);value.setCustomValidity("");}
+        catch(error){if(!restore && request!==generation)return;set(completed);status.textContent=error instanceof Error?error.message:"Falha de rede. Tente novamente.";value.setCustomValidity(field.required?status.textContent:"");}
         finally{busy=false;remove.disabled=false;picker.disabled=false;picker.value="";}
     });
     remove.addEventListener("click",async()=>{

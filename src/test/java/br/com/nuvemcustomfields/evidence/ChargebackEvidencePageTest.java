@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.evidence;
 
+import br.com.nuvemcustomfields.backoffice.OperatorAccounts;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.PaymentEnvironment;
 import br.com.nuvemcustomfields.entity.PaymentNotificationOutbox;
@@ -21,12 +22,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import javax.sql.DataSource;
@@ -36,6 +38,8 @@ import java.time.LocalDate;
 import java.util.Locale;
 import java.util.UUID;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+import static br.com.nuvemcustomfields.BackofficeTestSession.testOperatorAccounts;
 import static br.com.nuvemcustomfields.finance.FinancialEntry.Certainty.CONFIRMED;
 import static br.com.nuvemcustomfields.finance.FinancialEntry.Stage.ADJUSTMENT;
 import static br.com.nuvemcustomfields.finance.FinancialEntry.Stage.PAYMENT;
@@ -57,6 +61,7 @@ public class ChargebackEvidencePageTest {
     private static final Instant END = Instant.parse("2026-10-06T00:00:00Z");
 
     @Autowired MockMvc mvc;
+    @TestBean(methodName = "operatorAccountsFixture") OperatorAccounts operatorAccounts;
     @Autowired DataSource dataSource;
     @Autowired JdbcTemplate jdbc;
     @Autowired FinancialLedger ledger;
@@ -84,8 +89,8 @@ public class ChargebackEvidencePageTest {
         mvc.perform(post(EXPORT).session(merchant)).andExpect(redirectedUrl("/backoffice/login"));
 
         var actingAsStore = operator();
-        actingAsStore.setAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY, true);
-        mvc.perform(post(EXPORT).session(actingAsStore)).andExpect(status().isForbidden())
+        BackofficeSessionInterceptor.enterStoreMode(actingAsStore, 341L);
+        mvc.perform(post(EXPORT).header("Origin", "http://localhost").session(actingAsStore)).andExpect(status().isForbidden())
                 .andExpect(header().string("Cache-Control", "no-store"));
 
         mvc.perform(get(PAGE).session(operator()).locale(ES))
@@ -156,10 +161,10 @@ public class ChargebackEvidencePageTest {
     void validatesDateWindowReferencesAndPerSourceLimit() throws Exception {
         mvc.perform(request(PAGE, 345, "pay_empty").locale(ES))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("No se encontraron registros")));
-        mvc.perform(post(PAGE).session(operator()).param("storeId", "345").param("provider", "EFI").param("environment", "PRODUCTION")
+        mvc.perform(post(PAGE).header("Origin", "http://localhost").session(operator()).param("storeId", "345").param("provider", "EFI").param("environment", "PRODUCTION")
                         .param("charge", "pay_empty").param("from", "2026-02-30").param("to", "2026-10-04"))
                 .andExpect(status().isBadRequest()).andExpect(content().string(containsString("até 93 dias")));
-        mvc.perform(post(EXPORT).session(operator()).param("storeId", "345").param("provider", "EFI").param("environment", "PRODUCTION")
+        mvc.perform(post(EXPORT).header("Origin", "http://localhost").session(operator()).param("storeId", "345").param("provider", "EFI").param("environment", "PRODUCTION")
                         .param("charge", "pay_empty").param("from", "2026-01-01").param("to", "2026-04-04"))
                 .andExpect(status().isBadRequest());
         mvc.perform(request(EXPORT, 345, "4111-1111-1111-1111")).andExpect(status().isBadRequest());
@@ -178,15 +183,19 @@ public class ChargebackEvidencePageTest {
     }
 
     private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request(String path, long store, String charge) {
-        return post(path).session(operator()).locale(PT)
+        return post(path).header("Origin", "http://localhost").session(operator()).locale(PT)
                 .param("storeId", Long.toString(store)).param("provider", "EFI").param("environment", "PRODUCTION").param("charge", charge)
                 .param("from", "2026-10-04").param("to", "2026-10-05");
     }
 
     private static MockHttpSession operator() {
         var session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
         return session;
+    }
+
+    static OperatorAccounts operatorAccountsFixture() {
+        return testOperatorAccounts();
     }
 
     private FinancialEntry finance(long store, String reference, String parent, FinancialEntry.Stage stage,

@@ -68,3 +68,14 @@ describe("validate", () => {
 		expect(produced.filter((message) => portugueseMessages.includes(message))).toEqual([]);
 	});
 });
+
+it.each(["pt-BR", "es-AR"])("localizes temporal validation for %s", locale => {
+    const text = messages(locale).temporal;
+    const date = field({ fieldType: "DATE", temporalMin: "2028-02-29", temporalDays: "2" });
+    const time = field({ fieldType: "TIME", temporalMin: "09:00" });
+    const zoned = field({ fieldType: "DATE_TIME", temporalZone: "America/New_York" });
+    expect(validate([date], { nome: "31/02/2028" }, locale)[0].message).toBe(text.format);
+    expect(validate([time], { nome: "08:59" }, locale)[0].message).toBe(text.range);
+    expect(validate([date], { nome: "2028-03-01" }, locale)[0].message).toBe(text.day);
+    expect(validate([zoned], { nome: "2028-03-12T02:30" }, locale)[0].message).toBe(text.zone);
+});

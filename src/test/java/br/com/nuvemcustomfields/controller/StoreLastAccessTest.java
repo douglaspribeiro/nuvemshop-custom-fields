@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.Store;
@@ -8,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import java.time.Instant;
@@ -31,7 +33,7 @@ class StoreLastAccessTest {
         store=new Store();store.setStoreId(IDS.incrementAndGet());store.setAccessToken("test");store.setStoreName("Último acesso teste");
         store.setStoreCountryCode("BR");stores.saveAndFlush(store);
         merchant=new MockHttpSession();merchant.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY,store.getStoreId());
-        owner=new MockHttpSession();owner.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        owner=new MockHttpSession();backofficeAdmin(owner);
     }
     Instant access() { return stores.findByStoreId(store.getStoreId()).orElseThrow().getLastAdminAccessAt(); }
 
@@ -51,7 +53,8 @@ class StoreLastAccessTest {
         mvc.perform(get("/public/stores/"+store.getStoreId()+"/personalization").param("productId","123")).andExpect(status().isOk());
         mvc.perform(get("/admin/billing/status").session(merchant)).andExpect(status().isOk());
         mvc.perform(get("/admin/help")).andExpect(status().is3xxRedirection());
-        merchant.setAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY,true);
+        backofficeAdmin(merchant);
+        BackofficeSessionInterceptor.enterStoreMode(merchant, (Long) merchant.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY));
         mvc.perform(get("/admin/help").session(merchant)).andExpect(status().isOk());
         assertThat(access()).isNull();
         mvc.perform(get("/backoffice/stores").session(owner)).andExpect(status().isOk())

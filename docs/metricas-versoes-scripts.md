@@ -1,6 +1,6 @@
 # Versões de scripts no Grafana
 
-`npm run build` em `src/main/frontend` gera um identificador UTC de 14 dígitos, comum aos artefatos gerados no mesmo build. Cada execução envia um beacon best-effort sem dados do comprador. A aplicação conta os beacons por versão, limitando a 128 versões por processo; nomes inesperados não criam séries.
+`npm run build` em `src/main/frontend` gera um identificador UTC de 14 dígitos, comum aos artefatos gerados no mesmo build. Os scripts enviam um beacon best-effort sem dados do comprador. Entre Legado-js e LegadoV2, só a versão que inicializa a personalização envia esse beacon na página. A aplicação conta os beacons por versão e limita a 128 versões por processo.
 
 Para atualizar o Partner, usar os arquivos gerados no mesmo build:
 

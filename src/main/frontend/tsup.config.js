@@ -7,6 +7,9 @@ const BUILD_TIME = process.env.NCF_SCRIPT_BUILD_TIME ?? new Date().toISOString()
 
 const sdk = {
   entry: {
+    "avise-me-nc-sdk": "src/restock/nc-sdk.ts",
+    "avise-me-sdk": "src/restock/sdk.tsx",
+    "complementos-produto-sdk": "src/complements-app/sdk.tsx",
     "nuvemshop-storefront-sdk": "src/storefront/main.tsx",
     // Nome novo de proposito: nao colide com /assets/nuvemshop-checkout.js, que esta
     // em producao. A troca no Partner Portal e um passo deliberado, nao efeito de build.
@@ -35,6 +38,6 @@ const sdk = {
 
 export default defineConfig([sdk, {
   ...sdk,
-  entry: { "nuvemshop-patagonia": "src/storefront/patagonia-entry.ts", "buyer-upload-dom": "src/storefront/buyer-upload-dom-entry.ts", "buyer-upload-widget": "src/storefront/buyer-upload-widget.ts" },
+  entry: { "avise-me-nc-legado": "src/restock/nc-legacy.ts", "avise-me-legado": "src/restock/legacy.ts", "complementos-produto-legado": "src/complements-app/legacy.ts", "nuvemshop-patagonia": "src/storefront/patagonia-entry.ts", "buyer-upload-dom": "src/storefront/buyer-upload-dom-entry.ts", "buyer-upload-widget": "src/storefront/buyer-upload-widget.ts" },
   format: ["iife"],
 }]);
