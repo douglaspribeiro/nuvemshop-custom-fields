@@ -5,18 +5,21 @@ import jakarta.persistence.EntityListeners;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
 @Entity
+@DynamicUpdate
 @EntityListeners(StorefrontCacheEntityListener.class)
 @Table(
         name = "personalization_rules",
@@ -102,6 +105,18 @@ public class PersonalizationRule {
 
     @OneToMany(mappedBy = "rule", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<PersonalizationField> fields = new ArrayList<>();
+
+    @Embedded
+    private LivePreview livePreview;
+
+    @Column(name = "preview_faces_json", columnDefinition = "TEXT")
+    private String livePreviewFacesJson;
+
+    public String getLivePreviewFacesJson() { return livePreviewFacesJson; }
+    public void setLivePreviewFacesJson(String json) { this.livePreviewFacesJson = json; }
+
+    public LivePreview getLivePreview() { return livePreview; }
+    public void setLivePreview(LivePreview livePreview) { this.livePreview = livePreview; }
 
     public Long getId() {
         return id;

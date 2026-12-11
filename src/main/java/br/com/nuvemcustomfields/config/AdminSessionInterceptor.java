@@ -3,6 +3,7 @@ package br.com.nuvemcustomfields.config;
 import br.com.nuvemcustomfields.controller.AdminStoreConnectionController;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.complements.ComplementInstallations;
+import br.com.nuvemcustomfields.controller.ProductionItemsController;
 import br.com.nuvemcustomfields.i18n.AppLocaleResolver;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -39,6 +40,10 @@ public class AdminSessionInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        if (request.getSession(false) != null && request.getSession(false).getAttribute(ProductionItemsController.SESSION_MEMBER) != null) {
+            response.sendRedirect(request.getContextPath() + "/production");
+            return false;
+        }
         if (ComplementInstallations.standalone(request.getSession(false))
                 && !Boolean.TRUE.equals(request.getSession(false).getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY))) {
             String path = request.getRequestURI().substring(request.getContextPath().length());

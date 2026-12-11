@@ -38,6 +38,7 @@ const sdk = {
 
 export default defineConfig([sdk, {
   ...sdk,
-  entry: { "avise-me-nc-legado": "src/restock/nc-legacy.ts", "avise-me-legado": "src/restock/legacy.ts", "complementos-produto-legado": "src/complements-app/legacy.ts", "nuvemshop-patagonia": "src/storefront/patagonia-entry.ts", "buyer-upload-dom": "src/storefront/buyer-upload-dom-entry.ts", "buyer-upload-widget": "src/storefront/buyer-upload-widget.ts" },
+  entry: { "avise-me-nc-legado": "src/restock/nc-legacy.ts", "avise-me-legado": "src/restock/legacy.ts", "complementos-produto-legado": "src/complements-app/legacy.ts", "nuvemshop-patagonia": "src/storefront/patagonia-entry.ts", "buyer-upload-dom": "src/storefront/buyer-upload-dom-entry.ts", "buyer-upload-widget": "src/storefront/buyer-upload-widget.ts",
+      "buyer-photo-widget": "src/storefront/buyer-photo-widget.ts" },
   format: ["iife"],
 }]);

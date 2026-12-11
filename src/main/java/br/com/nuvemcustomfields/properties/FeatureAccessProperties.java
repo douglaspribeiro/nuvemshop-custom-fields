@@ -7,12 +7,16 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /** Store-specific feature grants. Configuration errors deny every grant rather than widening access. */
 @ConfigurationProperties(prefix = "features")
-public record FeatureAccessProperties(String allowed, boolean scheduledPixGlobalBr) {
+public record FeatureAccessProperties(String allowed, boolean scheduledPixGlobalBr, boolean livePreviewHomologation) {
     @ConstructorBinding
     public FeatureAccessProperties {}
 
     public FeatureAccessProperties(String allowed) {
-        this(allowed, false);
+        this(allowed, false, false);
+    }
+
+    public FeatureAccessProperties(String allowed, boolean scheduledPixGlobalBr) {
+        this(allowed, scheduledPixGlobalBr, false);
     }
 
     public enum Feature {
@@ -20,7 +24,8 @@ public record FeatureAccessProperties(String allowed, boolean scheduledPixGlobal
         RESTOCK("restock"),
         PRODUCT_COMPLEMENTS("product-complements"),
         SCHEDULED_PIX("scheduled-pix"),
-        MERCHANT_INTERFACE_PREVIEW("merchant-interface-preview");
+        MERCHANT_INTERFACE_PREVIEW("merchant-interface-preview"),
+        LIVE_PREVIEW("live-preview");
 
         private final String key;
         Feature(String key) { this.key = key; }
@@ -29,6 +34,7 @@ public record FeatureAccessProperties(String allowed, boolean scheduledPixGlobal
 
     public boolean allows(Long storeId, Feature feature) {
         if (storeId == null || storeId <= 0 || feature == null) return false;
+        if (feature == Feature.LIVE_PREVIEW && !livePreviewHomologation) return false;
         String value = normalized();
         if (value.isEmpty()) return false;
         String[] grants = value.split(",", -1);

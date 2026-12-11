@@ -941,3 +941,12 @@ body.merchant-page:has(.merchant-topbar[data-app-theme="nc"]) {
 .production-status-form select { min-height:32px; padding:4px 8px; border:1px solid var(--merchant-line,#d1d5db); border-radius:6px; background:#fff; font-size:13px; }
 .production-updated-at { font-size:11px; color:var(--merchant-muted); }
 @media (max-width:760px) { .production-order { grid-template-columns:1fr; } }
+
+.production-line { display:grid; grid-template-columns:minmax(12rem,1fr) minmax(12rem,2fr) minmax(8rem,1fr) auto; gap:12px; align-items:start; margin-block:12px; }
+.production-line a { font-weight:600; }
+.production-line p { margin-block:4px; }
+.production-item-text { white-space:pre-wrap; overflow-wrap:anywhere; }
+.production-item-snapshot img { object-fit:contain; }
+.production-item-snapshot dd { margin:0; }
+.production-filters input:not([type="checkbox"]), .production-filters textarea { max-width:100%; }
+@media (max-width:760px) { .production-line { grid-template-columns:1fr; } }

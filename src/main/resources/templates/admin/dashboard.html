@@ -19,6 +19,7 @@
             <h1 th:text="#{merchant.nav.orders}">Pedidos personalizados</h1>
             <p th:text="#{merchant.orders.intro}">Consulte os pedidos recentes com personalização.</p>
         </div>
+        <a class="button" th:if="${isUltraProduction}" th:href="@{/production/login}" th:text="#{production.item.queue}"></a>
         <a class="button" th:href="@{/admin/products}" th:text="#{merchant.nav.products}">Produtos e campos</a>
     </section>
 

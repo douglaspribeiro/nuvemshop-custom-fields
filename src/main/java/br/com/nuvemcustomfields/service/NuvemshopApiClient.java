@@ -325,7 +325,10 @@ public class NuvemshopApiClient {
     public record ProductVariant(Long id, String name, String price) {}
 
     public java.util.List<ProductVariant> listProductVariants(Store store, long productId) {
-        JsonNode product = getCatalogProduct(store, productId);
+        return productVariants(store, productId, getCatalogProduct(store, productId));
+    }
+
+    static java.util.List<ProductVariant> productVariants(Store store, long productId, JsonNode product) {
         var variants = new java.util.ArrayList<ProductVariant>();
         for (JsonNode variant : product.path("variants")) {
             if (variant.path("id").asLong() <= 0 || variant.path("product_id").asLong(productId) != productId) continue;
@@ -534,7 +537,7 @@ public class NuvemshopApiClient {
         return value.length() > 500 ? value.substring(0, 500) : value;
     }
 
-    private String localizedName(JsonNode nameNode, String fallback) {
+    private static String localizedName(JsonNode nameNode, String fallback) {
         if (nameNode == null || nameNode.isMissingNode() || nameNode.isNull()) {
             return fallback;
         }

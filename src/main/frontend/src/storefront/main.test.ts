@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import { DISABLED } from "../shared/config";
 
-type Node = { disabled?: boolean; type?: string; name?: string; label?: string; children?: Node[]; onClick?: () => void; ariaLabel?: string; onChange?: (event: { value: string }) => void; options?: {label: string; value: string; disabled?: boolean}[]; value?: string };
+type Node = { id?: string; src?: string; onMessage?: (event: {value: unknown}) => Promise<void>; disabled?: boolean; type?: string; name?: string; children?: Node[]; onClick?: () => void; ariaLabel?: string; onChange?: (event: { value: string }) => void; options?: {label: string; value: string; disabled?: boolean}[]; value?: string };
 
 describe("SDK storefront without a legacy script", () => {
 	let state: NubeSDKState;
@@ -143,6 +143,177 @@ describe("SDK storefront without a legacy script", () => {
         expect(send.mock.calls.some(([event]) => event === "cart:open")).toBe(true);
     });
 
+    it("adds two separately confirmed compositions for the same restricted variant", async () => {
+        const confirmations: Record<string, unknown>[] = [];
+        const references = ["NCF-FILE:00000000-0000-4000-8000-000000000001", "NCF-FILE:00000000-0000-4000-8000-000000000002"];
+        const revision = "d".repeat(64);
+        vi.stubGlobal("fetch", vi.fn(async (url: string, request?: RequestInit) => {
+            if (url.endsWith("/buyer-uploads/composition")) {
+                confirmations.push(JSON.parse(String(request?.body)));
+                return {ok: true, json: async () => ({reference: references[confirmations.length - 1]})};
+            }
+            return {ok: true, json: async () => ({
+                ...DISABLED, enabled: true, variantRestricted: true, variantIds: [101], livePreviewRevision: revision,
+                fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+                livePreview: {imageUrl: "https://cdn.example.test/base.jpg", fieldId: 14, left: 10, top: 20, width: 70, height: 40},
+            })};
+        }));
+        await boot();
+        const sent = () => send.mock.calls.filter(([event]) => event === "cart:add").map(([, build]) => build().cart.items[0]);
+        field(currentTree())!.onChange!({value: "Ana"});
+        add("first");
+        expect(sent()).toHaveLength(0);
+        await vi.waitFor(() => expect(sent()).toHaveLength(1));
+        state.cart.items = [sent()[0]];
+        success(undefined);
+        field(currentTree())!.onChange!({value: "Bia"});
+        add("second");
+        await vi.waitFor(() => expect(sent()).toHaveLength(2));
+
+        expect(confirmations).toEqual(["Ana", "Bia"].map(Nome => ({
+            productId: 341531127, variantId: 101, revision, properties: {Nome},
+        })));
+        expect(sent().map(item => [item.variant_id, item.properties])).toEqual([
+            [101, {Nome: "Ana", _ncf_composition_v1: references[0]}],
+            [101, {Nome: "Bia", _ncf_composition_v1: references[1]}],
+        ]);
+    });
+
+    it("updates only the preview slot while typing and sends the original cart properties", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true,
+            fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+            livePreview: {imageUrl: "https://cdn.example.test/base.jpg", fieldId: 14, left: 10, top: 20, width: 70, height: 40},
+        })}));
+        await boot();
+        const preview = () => {
+            const updates = render.mock.calls.filter(([slot]) => slot === "after_product_detail_price");
+            return JSON.stringify(updates[updates.length - 1]?.[1]);
+        };
+        expect(preview()).toContain("Preencha");
+        const form = currentTree();
+        render.mockClear();
+        field(form)!.onChange!({value: "Ana"});
+        expect(render.mock.calls.map(([slot]) => slot)).toEqual(["after_product_detail_price"]);
+        expect(preview()).toContain("Ana");
+        expect(preview()).toContain("20%");
+        action(form)!.onClick!();
+        expect(send.mock.calls.find(([event]) => event === "cart:add")![1]().cart.items[0].properties).toEqual({Nome: "Ana"});
+        listeners.get("location:updated")!({...state, location: {page: {type: "home"}}} as unknown as NubeSDKState);
+        expect(nube.clearSlot).toHaveBeenCalledWith("after_product_detail_price");
+    });
+
+    it.each([
+        {description: "an accent in the curve", value: "Jose\u0301", expected: "e\u0301", truncated: false, segmenter: true},
+        {description: "an accent at the truncation boundary", value: "Jose\u0301!!", expected: "e\u0301", truncated: true, segmenter: true},
+        {description: "a browser without grapheme segmentation", value: "Jose\u0301!!", expected: "Jose\u0301!!", truncated: false, segmenter: false},
+    ])("preserves $description when switching faces and keeps the exact cart text", async ({value, expected, truncated, segmenter}) => {
+        if (!segmenter) {
+            vi.stubGlobal("Intl", Object.create(Intl, {Segmenter: {value: undefined}}));
+        }
+        const area = {fieldId: 14, left: 12, top: 20, width: 30, height: 45, font: "SERIF", color: "#813433",
+            size: 10, alignment: "END", rotation: -15, curve: 25};
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true,
+            fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+            livePreviewFaces: [
+                {name: "Frente", imageUrl: "https://cdn.example.test/front.jpg", areas: [{...area, curve: 0}]},
+                {name: "Verso", imageUrl: "https://cdn.example.test/back.jpg", areas: [area]},
+            ],
+        })}));
+        await boot();
+        const form = currentTree();
+        const previewTree = () => {
+            const updates = render.mock.calls.filter(([slot]) => slot === "after_product_detail_price");
+            return updates[updates.length - 1][1] as Node;
+        };
+        field(form)!.onChange!({value});
+        expect(JSON.stringify(previewTree())).toContain("front.jpg");
+        const select = field(previewTree())!;
+        expect(select.options?.map(item => item.label)).toEqual(["Frente", "Verso"]);
+        render.mockClear();
+        select.onChange!({value: "1"});
+        expect(render.mock.calls.map(([slot]) => slot)).toEqual(["after_product_detail_price"]);
+        expect(JSON.stringify(previewTree())).toContain("back.jpg");
+        expect(JSON.stringify(previewTree())).toContain("rotate(-15deg)");
+        expect(JSON.stringify(previewTree())).toContain("serif");
+        expect(JSON.stringify(previewTree())).toContain("#813433");
+        const curved = JSON.stringify(previewTree());
+        expect(curved).toContain(JSON.stringify(expected));
+        expect(curved).not.toContain(JSON.stringify("\u0301"));
+        expect(curved.includes(JSON.stringify("…"))).toBe(truncated);
+        expect(curved).not.toContain("Preencha");
+        field(previewTree())!.onChange!({value: "0"});
+        expect(JSON.stringify(previewTree())).toContain(value);
+        action(form)!.onClick!();
+        expect(send.mock.calls.find(([event]) => event === "cart:add")![1]().cart.items[0].properties).toEqual({Nome: value});
+    });
+
+    it("uses the configured percentages for curved glyph angles on a 2:1 face", async () => {
+        const area = {fieldId: 14, left: 10, top: 20, width: 80, height: 60, font: "SANS", color: "#114488",
+            size: 10, alignment: "CENTER", rotation: 13, curve: 25};
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true,
+            fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+            livePreviewFaces: [{name: "Frente", imageUrl: "https://cdn.example.test/front-1200x600.jpg", areas: [area]}],
+        })}));
+        await boot();
+        field(currentTree())!.onChange!({value: "Jose\u0301"});
+        const updates = render.mock.calls.filter(([slot]) => slot === "after_product_detail_price");
+        const preview = JSON.stringify(updates[updates.length - 1]![1]);
+        expect(preview).toContain("rotate(-59.98deg)");
+        expect(preview).toContain("rotate(59.98deg)");
+    });
+
+    it("switches the face image by eligible variant and returns to the base image without clearing text", async () => {
+        state.store.theme = "other";
+        const page = state.location.page;
+        if (page.type !== "product") throw new Error("expected product");
+        page.data.product.variants.push({...page.data.product.variants[0], id: 102},
+            {...page.data.product.variants[0], id: 103});
+        state.location.url = "https://shop.example.test/product?variant=101";
+        const area = {fieldId: 14, left: 10, top: 20, width: 70, height: 40, font: "SANS", color: "#ffffff",
+            size: 7, alignment: "CENTER", rotation: 0, curve: 0};
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true, variantRestricted: true, variantIds: [101, 102],
+            fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+            livePreviewFaces: [{name: "Frente", imageUrl: "https://cdn.example.test/base.jpg", areas: [area],
+                variantImages: [{variantId: 101, imageUrl: "https://cdn.example.test/blue.jpg"},
+                    {variantId: 102, imageUrl: "javascript:invalid()"}]}],
+        })}));
+        await boot();
+        field(currentTree())!.onChange!({value: "Ana"});
+        const preview = () => {
+            const updates = render.mock.calls.filter(([slot]) => slot === "after_product_detail_price");
+            return JSON.stringify(updates[updates.length - 1]?.[1]);
+        };
+        const select = (variant_id: number, product_id = 341531127) => listeners.get("product:variant_selected")!({
+            ...state, eventPayload: {variant_id, product_id},
+        } as unknown as NubeSDKState);
+        expect(preview()).toContain("blue.jpg");
+        select(102);
+        expect(preview()).toContain("base.jpg");
+        expect(preview()).toContain("Ana");
+        select(101, 42);
+        expect(preview()).toContain("base.jpg");
+        select(101);
+        expect(preview()).toContain("blue.jpg");
+        expect(preview()).toContain("Ana");
+        select(103);
+        expect(nube.clearSlot).toHaveBeenCalledWith("after_product_detail_price");
+    });
+
+    it("keeps the standard form when the preview configuration is invalid", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true,
+            fields: [{id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+            livePreview: {imageUrl: "https://cdn.example.test/base.jpg", fieldId: 14, left: 90, top: 20, width: 70, height: 40},
+        })}));
+        await boot();
+        expect(field(currentTree())?.name).toBe("Nome");
+        expect(render.mock.calls.every(([slot]) => slot === "before_product_detail_add_to_cart")).toBe(true);
+    });
+
     it("clips typed or pasted text at the configured limit", async () => {
         await boot();
         field(render.mock.calls[render.mock.calls.length - 1][1])!.onChange!({value:"A".repeat(31)});
@@ -275,15 +446,17 @@ describe("SDK storefront without a legacy script", () => {
 
 
     it("hides excluded variants, drops stale drafts and reopens empty required fields", async () => {
-        const fields = [{label:"Nome",propertyName:"Nome",fieldType:"TEXT",required:true,maxLength:30,options:[]}];
-        vi.mocked(fetch).mockResolvedValue({ok:true,json:async()=>({...DISABLED,enabled:true,variantRestricted:true,variantIds:[101],fields})} as Response);
+        const fields = [{id:14,label:"Nome",propertyName:"Nome",fieldType:"TEXT",required:true,maxLength:30,options:[]}];
+        const livePreview = {imageUrl: "https://cdn.example.test/base.jpg", fieldId: 14, left: 10, top: 20, width: 70, height: 40};
+        vi.mocked(fetch).mockResolvedValue({ok:true,json:async()=>({...DISABLED,enabled:true,variantRestricted:true,variantIds:[101],fields,livePreview})} as Response);
         await boot();
         const page = state.location.page;
         if (page?.type === "product") page.data.product.variants.push({id:999} as typeof page.data.product.variants[number]);
         const original = field(render.mock.calls[render.mock.calls.length - 1][1])!;
+        expect(render).toHaveBeenCalledWith("after_product_detail_price", expect.anything());
         original.onChange!({value:"Ana"});
         listeners.get("product:variant_selected")!({...state,eventPayload:{variant_id:999}} as unknown as NubeSDKState);
-        expect(nube.clearSlot).toHaveBeenCalled();
+        expect(nube.clearSlot).toHaveBeenCalledWith("after_product_detail_price");
         send.mockClear();add("plain",999);
         expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(true);
         expect(send.mock.calls.some(c=>c[0]==="cart:add")).toBe(false);
@@ -332,6 +505,205 @@ describe("SDK storefront without a legacy script", () => {
 			"https://app.test/public/stores/7278258/personalization?productId=341531127",
 			expect.objectContaining({ headers: { Accept: "application/json" } }));
 	});
+
+    it.each(["image", "pdf", "error", "unseen-error", "unseen-ok"])("confirms the whole composition and handles photo state %s", async status => {
+        const page = state.location.page;
+        if (page.type !== "product") throw new Error("expected product");
+        page.data.product.variants.push({...page.data.product.variants[0], id: 102});
+        const token = "a".repeat(64);
+        const upload = "NCF-FILE:00000000-0000-4000-8000-000000000001";
+        const revision = "b".repeat(64);
+        const storage = {getItem: vi.fn(async (key: string) => key.startsWith("ncf-upload-session") ? token : null),
+            setItem: vi.fn(async () => {})};
+        const post = vi.fn();
+        Object.assign(nube, {getBrowserAPIs: () => ({asyncSessionStorage: storage, postMessageToIframe: post})});
+        const fetchMock = vi.mocked(fetch).mockImplementation(async url => {
+            const body = String(url).includes("/personalization?") ? {...DISABLED, enabled: true, variantRestricted: true,
+                variantIds: [101], fields: [
+                    {id: 11, label: "Arte", propertyName: "_ncf_file_11", fieldType: "FILE_UPLOAD",
+                        required: true, options: ["JPEG", "PNG", "PDF"]},
+                    {id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []},
+                ], livePreviewRevision: revision,
+                livePreviewFaces: [
+                    {name: "Frente", imageUrl: "https://cdn.example.test/front.jpg", areas: [{
+                        fieldId: 11, left: 10, top: 20, width: 70, height: 40,
+                        photo: {position: false, scale: true, crop: true, rotate: false},
+                    }]},
+                    {name: "Verso", imageUrl: "https://cdn.example.test/back.jpg", areas: [{
+                        fieldId: 14, left: 10, top: 20, width: 70, height: 40, font: "SANS",
+                        color: "#ffffff", size: 7, alignment: "CENTER", rotation: 0, curve: 0,
+                    }]},
+                ],
+            } : String(url).endsWith("/composition") ? {reference: "NCF-FILE:00000000-0000-4000-8000-000000000002"} : {ready: true};
+            if (String(url).endsWith("/preview-image")) return status === "unseen-ok"
+                ? {ok: true, status: 200, headers: new Headers({"Content-Type": "image/png"})} as Response
+                : {ok: false, status: 503} as Response;
+            return {ok: true, json: async () => body} as Response;
+        });
+        await boot();
+        function find(node: Node, check: (node: Node) => boolean): Node | undefined {
+            if (check(node)) return node;
+            for (const child of Array.isArray(node.children) ? node.children : node.children ? [node.children] : []) {
+                const match = find(child, check);
+                if (match) return match;
+            }
+        }
+        const preview = () => {
+            const updates = render.mock.calls.filter(([slot]) => slot === "after_product_detail_price");
+            return updates[updates.length - 1]?.[1] as Node;
+        };
+        const selectFace = (value: string) => find(preview(), node => node.name === "ncf-preview-face")!.onChange!({value});
+        const hasConfirmed = () => fetchMock.mock.calls.some(([url]) => String(url).endsWith("/composition"));
+        const uploadFrame = find(currentTree(), node => Boolean(node.src?.includes("/buyer-upload.html")))!;
+        if (status.startsWith("unseen")) selectFace("1");
+        await uploadFrame.onMessage!({value: {type: "ncf-upload-value", value: `arte.${status === "pdf" ? "pdf" : "png"} — ${upload}`, token}});
+        if (status.startsWith("unseen")) {
+            add("unseen");
+            await vi.advanceTimersByTimeAsync(1);
+            const unseenRequest = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/preview-image"))?.[1];
+            expect(unseenRequest?.headers).toMatchObject({"X-Upload-Session": token});
+            expect(JSON.parse(String(unseenRequest?.body))).toEqual({
+                productId: 341531127, variantId: 101, fieldId: 11, references: [upload],
+            });
+            expect(hasConfirmed()).toBe(status === "unseen-ok");
+            expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(status === "unseen-ok");
+            if (status === "unseen-ok") return;
+            selectFace("0");
+        }
+        let imageFrame = find(preview(), node => Boolean(node.src?.endsWith("/buyer-photo-preview.html")))!;
+        expect(imageFrame.src).not.toContain(token);
+        expect(JSON.stringify(preview())).toContain('"overflow":"hidden"');
+        add();
+        expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(false);
+        await imageFrame.onMessage!({value: {type: "ncf-photo-ready"}});
+        expect(post).toHaveBeenCalledWith(imageFrame, expect.objectContaining({type: "ncf-photo-source", token,
+            store: 7278258, product: 341531127, field: 11, references: [upload]}));
+        if (status === "error") {
+            await imageFrame.onMessage!({value: {type: "ncf-photo-status", status: "error"}});
+            selectFace("1");
+            add("hidden-error");
+            await vi.advanceTimersByTimeAsync(1);
+            expect(hasConfirmed()).toBe(false);
+            expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(false);
+            selectFace("0");
+            find(preview(), node => node.type === "button")!.onClick!();
+            const retried = find(preview(), node => Boolean(node.src?.endsWith("/buyer-photo-preview.html")))!;
+            expect(retried.id).not.toBe(imageFrame.id);
+            imageFrame = retried;
+        }
+        await imageFrame.onMessage!({value: {type: "ncf-photo-status", status: status === "pdf" ? "pdf" : "image"}});
+        expect(find(preview(), node => node.name === "ncf-photo-0-0-x")).toBeUndefined();
+        expect(find(preview(), node => node.name === "ncf-photo-0-0-rotation")).toBeUndefined();
+        if (status !== "pdf") {
+            find(preview(), node => node.name === "ncf-photo-0-0-zoom")!.onChange!({value: "140"});
+            expect(post).toHaveBeenLastCalledWith(imageFrame, {type: "ncf-photo-pose",
+                pose: {x: 0, y: 0, zoom: 140, crop: false, rotation: 0}});
+        } else {
+            expect(find(preview(), node => node.name === "ncf-photo-0-0-zoom")).toBeUndefined();
+            expect(JSON.stringify(preview())).toContain("O PDF será enviado");
+        }
+        add("photo");
+        await vi.waitFor(() => expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(true));
+        const request = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/composition"))![1]!;
+        const body = JSON.parse(String(request.body));
+        expect(body.properties._ncf_file_11).toBe(upload);
+        if (status !== "pdf") {
+            expect(body.adjustments).toEqual([{face: 0, area: 0, pose: {x: 0, y: 0, zoom: 140, crop: false, rotation: 0}}]);
+        } else {
+            expect(body).not.toHaveProperty("adjustments");
+        }
+        listeners.get("product:variant_selected")!({...state, eventPayload: {variant_id: 102, product_id: 341531127}} as unknown as NubeSDKState);
+        expect(nube.clearSlot).toHaveBeenCalledWith("after_product_detail_price");
+        const calls = post.mock.calls.length;
+        await imageFrame.onMessage!({value: {type: "ncf-photo-ready"}});
+        expect(post.mock.calls).toHaveLength(calls);
+    });
+
+    it.each(["visible", "unopened-available", "unopened-unavailable"])("checks option image availability for %s", async scenario => {
+        const first = "/public/stores/7278258/images/00000000-0000-4000-8000-000000000011";
+        const second = "/public/stores/7278258/images/00000000-0000-4000-8000-000000000012";
+        const reference = "NCF-FILE:00000000-0000-4000-8000-000000000002";
+        const images = [{label: "Floral", imageUrl: first, thumbnailUrl: first, productionRef: "first"},
+            {label: "Verde", imageUrl: second, thumbnailUrl: second, productionRef: "second"}];
+        const post = vi.fn();
+        const storage = {getItem: vi.fn(async () => null), setItem: vi.fn()};
+        Object.assign(nube, {getBrowserAPIs: () => ({asyncSessionStorage: storage, postMessageToIframe: post})});
+        const fetchMock = vi.mocked(fetch).mockImplementation(async url => String(url).endsWith("/preview-option")
+            ? {ok: scenario !== "unopened-unavailable", status: scenario === "unopened-unavailable" ? 503 : 204} as Response : ({
+            ok: true, json: async () => String(url).endsWith("/composition") ? {reference} : {...DISABLED, enabled: true,
+                fields: [{id: 19, label: "Capa", propertyName: "Capa", fieldType: "IMAGE_SELECT", options: ["Floral", "Verde"],
+                    imageOptions: images}, {id: 14, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: []}],
+                livePreviewRevision: "b".repeat(64),
+                livePreviewFaces: [{name: "Frente", imageUrl: "https://cdn.example.test/front.jpg", areas: [{
+                    fieldId: 19, left: 10, top: 20, width: 70, height: 40,
+                    photo: {optionImage: true, position: false, scale: true, crop: false, rotate: false},
+                }]}, {name: "Verso", imageUrl: "https://cdn.example.test/back.jpg", areas: [{
+                    fieldId: 14, left: 10, top: 20, width: 70, height: 40, font: "SANS", color: "#ffffff",
+                    size: 7, alignment: "CENTER", rotation: 0, curve: 0,
+                }]}],
+            },
+        }) as Response);
+        await boot();
+        function find(node: Node, check: (node: Node) => boolean): Node | undefined {
+            if (check(node)) return node;
+            for (const child of Array.isArray(node.children) ? node.children : node.children ? [node.children] : []) {
+                const match = find(child, check);
+                if (match) return match;
+            }
+        }
+        const tree = (slot: string) => {
+            const updates = render.mock.calls.filter(([name]) => name === slot);
+            return updates[updates.length - 1]?.[1] as Node;
+        };
+        const form = () => tree("before_product_detail_add_to_cart");
+        const preview = () => tree("after_product_detail_price");
+        const frame = () => find(preview(), node => Boolean(node.src?.endsWith("/buyer-photo-preview.html")));
+        const choose = (name: string) => find(form(), node => node.ariaLabel?.startsWith(`Capa: ${name}`) === true)!.onClick!();
+        if (scenario !== "visible") {
+            find(preview(), node => node.name === "ncf-preview-face")!.onChange!({value: "1"});
+            choose("Verde");
+            expect(frame()).toBeUndefined();
+            add("option-on-unopened-face");
+            await vi.advanceTimersByTimeAsync(1);
+            const attemptedPurchase = scenario === "unopened-available";
+            expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/composition"))).toBe(attemptedPurchase);
+            expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(attemptedPurchase);
+            const check = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/preview-option"))?.[1];
+            expect(check?.headers).toEqual({"Content-Type": "application/json"});
+            expect(JSON.parse(String(check?.body))).toEqual({
+                productId: 341531127, variantId: 101, fieldId: 19, imageId: "00000000-0000-4000-8000-000000000012",
+            });
+            if (!attemptedPurchase) expect(JSON.stringify(form())).toContain("Confira a imagem em todas as faces");
+            return;
+        }
+        expect(frame()).toBeUndefined();
+        choose("Floral");
+        const previous = frame()!;
+        await previous.onMessage!({value: {type: "ncf-photo-ready"}});
+        expect(post).toHaveBeenLastCalledWith(previous, expect.objectContaining({type: "ncf-option-source", path: first}));
+        await previous.onMessage!({value: {type: "ncf-photo-status", status: "image"}});
+        find(preview(), node => node.name === "ncf-photo-0-0-zoom")!.onChange!({value: "140"});
+        expect(find(preview(), node => node.name === "ncf-photo-0-0-x")).toBeUndefined();
+
+        choose("Verde");
+        const selected = frame()!;
+        await selected.onMessage!({value: {type: "ncf-photo-ready"}});
+        expect(post).toHaveBeenLastCalledWith(selected, expect.objectContaining({type: "ncf-option-source", path: second,
+            pose: {x: 0, y: 0, zoom: 100, crop: false, rotation: 0}}));
+        await previous.onMessage!({value: {type: "ncf-photo-status", status: "error"}});
+        await selected.onMessage!({value: {type: "ncf-photo-status", status: "image"}});
+        expect(storage.getItem).not.toHaveBeenCalled();
+        add("chosen-option");
+        await vi.waitFor(() => expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(true));
+        const request = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/composition"))?.[1];
+        const body = JSON.parse(String(request?.body));
+        expect(body.properties).toEqual({Capa: "Verde", _ncf_image_19: "second"});
+        expect(body.adjustments).toBeUndefined();
+        expect(send.mock.calls.find(([event]) => event === "cart:add")![1]().cart.items[0].properties)
+            .toEqual({Capa: "Verde", _ncf_image_19: "second", _ncf_composition_v1: reference});
+        find(form(), node => node.type === "button" && JSON.stringify(node).includes("Limpar seleção"))!.onClick!();
+        expect(frame()).toBeUndefined();
+    });
 
     it.each([true,false])("revalidates uploaded artwork on the server before cart add, ready=%s",async ready=>{
         const reference="arte.png (10 bytes) — NCF-FILE:00000000-0000-4000-8000-000000000001";
@@ -476,10 +848,10 @@ describe("SDK storefront without a legacy script", () => {
         {showImageZoom:undefined,mobileImageColumns:undefined},
         {showImageZoom:true,mobileImageColumns:2},
         {showImageZoom:false,mobileImageColumns:3},
-    ])("renders SDK image options with %o and sends selected name", async ({showImageZoom,mobileImageColumns}) => {
+    ])("renders SDK image options with %o and carries the historical reference", async ({showImageZoom,mobileImageColumns}) => {
         vi.mocked(fetch).mockResolvedValue({ok:true,json:async()=>({...DISABLED,enabled:true,
-            fields:[{label:"Capa",propertyName:"Capa",fieldType:"IMAGE_SELECT",required:true,maxLength:100,showImageZoom,mobileImageColumns,
-                placeholder:null,validationPattern:null,options:["Floral"],imageOptions:[{label:"Floral",thumbnailUrl:"/public/thumb",imageUrl:"/public/large"}]}],
+            fields:[{id:41,label:"Capa",propertyName:"Capa",fieldType:"IMAGE_SELECT",required:true,maxLength:100,showImageZoom,mobileImageColumns,
+                placeholder:null,validationPattern:null,options:["Floral"],imageOptions:[{label:"Floral",thumbnailUrl:"/public/thumb",imageUrl:"/public/large",productionRef:"signed-image"}]}],
         })} as Response);
         await boot();add();expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
         expect(JSON.stringify(render.mock.calls[render.mock.calls.length-1][1]).includes("Ampliar imagem"))
@@ -492,7 +864,7 @@ describe("SDK storefront without a legacy script", () => {
             for(const child of node.children ?? []) {const result=button(child);if(result)return result;}
         }
         button(render.mock.calls[render.mock.calls.length-1][1])!.onClick!();send.mockClear();add();
-        expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Capa:"Floral"});
+        expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Capa:"Floral",_ncf_image_41:"signed-image"});
     });
 
     async function bootColors({ required, showColorNames, locale = "pt-BR" }:

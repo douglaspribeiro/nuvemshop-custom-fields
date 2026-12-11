@@ -15,6 +15,7 @@ import java.util.Set;
 
 @Component
 public class BuyerFileValidator {
+    static final long MAX_IMAGE_PIXELS = 40_000_000;
     private final java.util.concurrent.Semaphore processing=new java.util.concurrent.Semaphore(1);
     public record Validated(String name, String type, String format) {}
     public Validated validate(byte[] bytes, String name, Set<String> allowed) {
@@ -76,7 +77,7 @@ public class BuyerFileValidator {
                         if (format.equals("JPG")) format="JPEG";
                         if (!Set.of("JPEG","PNG").contains(format)) throw new IllegalArgumentException();
                         int width=reader.getWidth(0),height=reader.getHeight(0);
-                        if (width<=0 || height<=0 || (long)width*height>40_000_000) throw new IllegalArgumentException();
+                        if (width<=0 || height<=0 || (long)width*height>MAX_IMAGE_PIXELS) throw new IllegalArgumentException();
                         var image=reader.read(0);
                         if(image==null) throw new IllegalArgumentException();
                         image.flush();

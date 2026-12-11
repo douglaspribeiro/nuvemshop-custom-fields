@@ -1,12 +1,13 @@
 package br.com.nuvemcustomfields.controller;
 
-import java.util.List;
 import br.com.nuvemcustomfields.service.StorefrontCache;
 import br.com.nuvemcustomfields.config.StorefrontTrafficMetricsFilter;
 import br.com.nuvemcustomfields.dto.FieldResponse;
 import br.com.nuvemcustomfields.dto.PersonalizationResponse;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.dto.PersonalizationStyleResponse;
+import br.com.nuvemcustomfields.entity.FieldType;
+import br.com.nuvemcustomfields.entity.PersonalizationField;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
@@ -14,7 +15,12 @@ import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
 import br.com.nuvemcustomfields.service.PlanLimitService;
+import br.com.nuvemcustomfields.service.LivePreviewPurchases;
+import br.com.nuvemcustomfields.service.OrderProductionService;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -35,6 +41,9 @@ public class PublicPersonalizationController {
     private final java.util.concurrent.atomic.LongAdder sampledEvents = new java.util.concurrent.atomic.LongAdder();
     private final java.util.concurrent.atomic.LongAdder suppressedEvents = new java.util.concurrent.atomic.LongAdder();
     private final StorefrontCache cache;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private br.com.nuvemcustomfields.service.ProductionMediaService productionMedia;
     private final FeatureAccessProperties features;
     private final StoreRepository storeRepository;
     private final PersonalizationRuleRepository ruleRepository;
@@ -124,6 +133,10 @@ public class PublicPersonalizationController {
         }
 
         int imageOptionLimit = planLimitService.imageOptionLimit(store.getEffectivePlan());
+        Function<PersonalizationField, FieldResponse> describeField =
+                field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan(),
+                        (image, option) -> productionMedia != null && OrderProductionService.allowed(store)
+                                ? productionMedia.describe(field, image, option) : option);
         var variantFields = new java.util.LinkedHashMap<Long, List<FieldResponse>>();
         var activeFields = rule.activeFields();
         List<FieldResponse> fields = List.of();
@@ -131,12 +144,12 @@ public class PublicPersonalizationController {
             var groups = activeFields.stream().collect(java.util.stream.Collectors.groupingBy(field -> field.getVariantId()));
             groups.forEach((variantId, group) -> {
                 var visible = planLimitService.storefrontFields(store, group).stream()
-                        .map(field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan())).toList();
+                        .map(describeField).toList();
                 if (!visible.isEmpty()) variantFields.put(variantId, visible);
             });
         } else {
             fields = planLimitService.storefrontFields(store, activeFields).stream()
-                    .map(field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan())).toList();
+                    .map(describeField).toList();
         }
         LOGGER.debug(
                 "public.personalization.enabled store_id={} product_id={} rule_id={} fields_count={} country={} locale={}",
@@ -150,15 +163,32 @@ public class PublicPersonalizationController {
         if (fields.isEmpty() && variantFields.isEmpty()) return new CachedPersonalization(true, activeFields.isEmpty()
                 ? PersonalizationResponse.disabled()
                 : PersonalizationResponse.paused(StoreLocale.tagFor(store.getStoreCountryCode()), PersonalizationStyleResponse.from(store)));
-        return new CachedPersonalization(true, new PersonalizationResponse(
+        var response = new PersonalizationResponse(
                 true,
                 fields,
                 PersonalizationStyleResponse.from(store),
                 StoreLocale.tagFor(store.getStoreCountryCode()),
                 false, false, rule.isVariantRestricted(),
                 rule.usesIndependentVariants() ? List.copyOf(variantFields.keySet()) : rule.getVariantIds(),
-                variantFields
-        ));
+                variantFields, null, List.of(), null
+        );
+        if (!rule.usesIndependentVariants() && features.allows(storeId, FeatureAccessProperties.Feature.LIVE_PREVIEW)) {
+            response = withLivePreview(response, rule, OrderProductionService.allowed(store));
+        }
+        return new CachedPersonalization(true, response);
+    }
+
+    private PersonalizationResponse withLivePreview(PersonalizationResponse response, PersonalizationRule rule,
+                                                    boolean confirmable) {
+        var fieldIds = response.fields().stream().filter(field -> field.id() != null && field.fieldType() == FieldType.TEXT)
+                .map(FieldResponse::id).collect(Collectors.toSet());
+        var photoIds = confirmable ? LivePreviewPurchases.photoFieldIds(response.fields()) : java.util.Set.<Long>of();
+        var optionIds = confirmable ? LivePreviewPurchases.optionFieldIds(response.fields()) : java.util.Set.<Long>of();
+        var faces = LivePreviewPurchases.visibleFaces(rule, fieldIds, photoIds, optionIds);
+        if (faces.isEmpty()) return response;
+        var visible = rule.getLivePreviewFacesJson() == null
+                ? response.withLivePreview(rule.getLivePreview()) : response.withLivePreviewFaces(faces);
+        return confirmable ? visible.withLivePreviewRevision(LivePreviewPurchases.revision(faces, response.fields())) : visible;
     }
 
     @GetMapping("/public/stores/{storeId}/style")

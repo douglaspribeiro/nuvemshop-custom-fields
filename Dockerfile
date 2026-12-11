@@ -44,14 +44,13 @@ RUN rm -rf /opt/java/openjdk
 COPY --from=runtime-java /jdk/ /opt/java/openjdk/
 ENV JAVA_VERSION=25.0.5.1.2
 RUN grep -Fx 'IMPLEMENTOR_VERSION="Corretto-25.0.5.1.2"' "$JAVA_HOME/release" && java -version
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && apt-get install -y --no-install-recommends curl fontconfig fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 ARG APP_VERSION=unknown
 ENV APP_VERSION=${APP_VERSION}
 # Infra refuses to enable B on images without scheduler isolation.
-LABEL app.background-control="true" app.deploy.protocol="1" \
-      org.opencontainers.image.source="https://github.com/douglaspribeiro/nuvemshop-custom-fields"
+LABEL app.background-control="true" app.deploy.protocol="1"
 ENV SPRING_PROFILES_ACTIVE=docker
 ENV JAVA_OPTS=""
 
