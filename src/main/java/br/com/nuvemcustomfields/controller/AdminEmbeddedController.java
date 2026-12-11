@@ -3,9 +3,11 @@ package br.com.nuvemcustomfields.controller;
 import br.com.nuvemcustomfields.service.NexoSessionTokenService;
 import br.com.nuvemcustomfields.restock.RestockAccess;
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
+import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -16,8 +18,12 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.net.URI;
 import java.util.Map;
 
 @Controller
@@ -77,6 +83,31 @@ public class AdminEmbeddedController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.<String, Object>of("error", ex.getMessage()));
         }
+    }
+
+    @PostMapping(value = "/admin/nexo/open-tab", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    public String openTab(@RequestParam String token, @RequestHeader(value = "Origin", required = false) String origin,
+                          HttpServletRequest request) {
+        URI appUrl = URI.create(properties.appBaseUrl());
+        String ownOrigin = appUrl.getScheme() + "://" + appUrl.getAuthority();
+        if (!ownOrigin.equals(origin)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+
+        Long storeId;
+        try {
+            storeId = nexoSessionTokenService.requireStoreId(token);
+        } catch (IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        if (storeRepository.findActiveByStoreId(storeId).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        var session = request.getSession(false);
+        if (session != null && (!storeId.equals(session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY))
+                || Boolean.TRUE.equals(session.getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY)))) {
+            session.invalidate();
+        }
+        request.getSession().setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, storeId);
+        return "redirect:/admin";
     }
 
     public record NexoSessionRequest(String token) {

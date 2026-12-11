@@ -33,7 +33,7 @@
     function subscribe(type, callback) {
         const handler = function (message) {
             if (message && message.type === type) {
-                log("receive", message);
+                log("receive", type === "app/auth/sessionToken" ? { type } : message);
                 callback(message.payload || {});
             }
         };
@@ -101,26 +101,46 @@
     }
 
     function bindRouteSync() {
+        // O Admin ainda pode anunciar a rota anterior ao receber o ready de uma
+        // página aberta por um link do app. Aguarde o reconhecimento da rota nova.
+        let previousPage = null;
+        if (mode === "page" && document.referrer) {
+            const referrer = new URL(document.referrer);
+            if (referrer.origin === window.location.origin && !samePage(referrer, currentPath())) {
+                previousPage = referrer;
+            }
+        }
         subscribe("app/navigate/sync", function (payload) {
-            const path = payload.path || payload.pathname;
-            if (!path) {
+            const rawPath = payload.path || payload.pathname;
+            if (typeof rawPath !== "string" || !rawPath) return;
+            let path;
+            try {
+                path = new URL(rawPath, window.location.origin);
+            } catch (invalid) {
                 return;
             }
-            // O painel reflete de volta o mesmo sync que acabamos de enviar. Sem estes dois
-            // guards, o eco navegava para o proprio endereco atual e recarregava a pagina,
-            // duplicando toda chamada de API do request original.
-            if (path === lastSyncedPath || samePage(path, currentPath())) {
+            if (path.origin !== window.location.origin) return;
+            if (samePage(path, currentPath())) {
+                previousPage = null;
                 return;
             }
-            lastSyncedPath = path;
-            window.location.assign(path);
+            if (previousPage && samePage(path, previousPage)) {
+                // Uma resposta ao ready pode chegar antes do eco do sync que publicamos.
+                return;
+            }
+            previousPage = null;
+            const next = path.pathname + path.search + path.hash;
+            if (next === lastSyncedPath) return;
+            lastSyncedPath = next;
+            if (payload.replace === true) window.location.replace(next);
+            else window.location.assign(next);
         });
     }
 
     function ready() {
+        bindRouteSync();
         dispatch("app/ready");
         syncCurrentPath();
-        bindRouteSync();
     }
 
     function showBootstrapError(message) {
@@ -164,7 +184,45 @@
             });
     }
 
+    function bindOpenTab() {
+        const button = document.querySelector("[data-nexo-open-tab]");
+        if (!button) return;
+        const error = document.querySelector("[data-nexo-open-tab-error]");
+        button.hidden = false;
+        button.addEventListener("click", async function () {
+            error.hidden = true;
+            const tab = window.open("about:blank", "_blank");
+            if (!tab) {
+                error.hidden = false;
+                return;
+            }
+            button.disabled = true;
+            try {
+                tab.opener = null;
+                const { token } = await asyncAction("app/auth/sessionToken", undefined, 7000);
+                if (tab.closed) return;
+                if (!token) throw new Error("Missing Nexo session token");
+                const form = tab.document.createElement("form");
+                form.action = new URL(button.dataset.nexoOpenTab, window.location.origin).href;
+                form.method = "post";
+                const input = tab.document.createElement("input");
+                input.type = "hidden";
+                input.name = "token";
+                input.value = token;
+                form.append(input);
+                tab.document.body.append(form);
+                form.submit();
+            } catch (failure) {
+                tab.close();
+                error.hidden = false;
+            } finally {
+                button.disabled = false;
+            }
+        });
+    }
+
     window.addEventListener("message", function (event) {
+        if (event.source !== parentWindow) return;
         handlers.slice().forEach(function (handler) {
             handler(event.data);
         });
@@ -185,6 +243,8 @@
             ready();
             if (mode === "bootstrap") {
                 bootstrapSession();
+            } else {
+                bindOpenTab();
             }
         })
         .catch(function (error) {

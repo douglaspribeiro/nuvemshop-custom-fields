@@ -16,8 +16,11 @@
             <h1 th:text="#{common.app.name}">Campos Personalizados</h1>
             <p th:text="#{complements.nc.detail}">Configure os campos preenchidos pelos compradores.</p>
         </div>
-        <a th:if="${configuredFields > 0}" class="button primary" data-home-primary th:href="@{/admin/products}"
-           th:text="#{admin.index.action.products}">Configurar produtos</a>
+        <div class="row-actions">
+            <a th:if="${configuredFields > 0}" class="button primary" data-home-primary th:href="@{/admin/products}"
+               th:text="#{admin.index.action.products}">Configurar produtos</a>
+            <th:block th:replace="~{fragments/nexo :: openTab}"></th:block>
+        </div>
         <svg class="field-cover-art" aria-hidden="true" viewBox="0 0 224 150" fill="none">
             <ellipse cx="109" cy="83" rx="107" ry="45" transform="rotate(-18 109 83)" stroke="#d4c1ff" opacity=".32"/>
             <g transform="rotate(9 142 76)"><rect x="79" y="25" width="116" height="93" rx="12" fill="#a390ca"/><rect x="85" y="31" width="104" height="81" rx="9" stroke="#cfbde9"/></g>
