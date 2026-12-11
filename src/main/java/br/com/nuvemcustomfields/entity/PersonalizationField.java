@@ -73,6 +73,12 @@ public class PersonalizationField {
     private Integer minSelections;
     @Column(name = "max_selections")
     private Integer maxSelections;
+    @Column(name = "variant_id")
+    private Long variantId;
+
+    public Long getVariantId() { return variantId; }
+    public void setVariantId(Long variantId) { this.variantId = variantId; }
+
     @Column(name = "temporal_min", length = 20)
     private String temporalMin;
     @Column(name = "temporal_max", length = 20)

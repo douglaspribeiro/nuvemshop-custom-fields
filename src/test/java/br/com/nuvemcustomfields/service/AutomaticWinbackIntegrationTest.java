@@ -12,7 +12,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.transaction.annotation.Transactional;
 import software.amazon.awssdk.services.sqs.SqsClient;
@@ -40,8 +40,8 @@ class AutomaticWinbackIntegrationTest {
     @Autowired WinbackCampaignService campaigns;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired StoreErasureRequestService erasureRequests;
-    @MockBean(name = "winbackSqsClient") SqsClient sqs;
-    @MockBean JavaMailSender smtp;
+    @MockitoBean(name = "winbackSqsClient") SqsClient sqs;
+    @MockitoBean JavaMailSender smtp;
 
     @org.junit.jupiter.api.AfterEach
     void cleanupGuard() {

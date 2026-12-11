@@ -476,10 +476,10 @@ describe("SDK storefront without a legacy script", () => {
         {showImageZoom:undefined,mobileImageColumns:undefined},
         {showImageZoom:true,mobileImageColumns:2},
         {showImageZoom:false,mobileImageColumns:3},
-    ])("renders SDK image options with %o and sends selected name", async ({showImageZoom,mobileImageColumns}) => {
+    ])("renders SDK image options with %o and carries the historical reference", async ({showImageZoom,mobileImageColumns}) => {
         vi.mocked(fetch).mockResolvedValue({ok:true,json:async()=>({...DISABLED,enabled:true,
-            fields:[{label:"Capa",propertyName:"Capa",fieldType:"IMAGE_SELECT",required:true,maxLength:100,showImageZoom,mobileImageColumns,
-                placeholder:null,validationPattern:null,options:["Floral"],imageOptions:[{label:"Floral",thumbnailUrl:"/public/thumb",imageUrl:"/public/large"}]}],
+            fields:[{id:41,label:"Capa",propertyName:"Capa",fieldType:"IMAGE_SELECT",required:true,maxLength:100,showImageZoom,mobileImageColumns,
+                placeholder:null,validationPattern:null,options:["Floral"],imageOptions:[{label:"Floral",thumbnailUrl:"/public/thumb",imageUrl:"/public/large",productionRef:"signed-image"}]}],
         })} as Response);
         await boot();add();expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
         expect(JSON.stringify(render.mock.calls[render.mock.calls.length-1][1]).includes("Ampliar imagem"))
@@ -492,7 +492,7 @@ describe("SDK storefront without a legacy script", () => {
             for(const child of node.children ?? []) {const result=button(child);if(result)return result;}
         }
         button(render.mock.calls[render.mock.calls.length-1][1])!.onClick!();send.mockClear();add();
-        expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Capa:"Floral"});
+        expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Capa:"Floral",_ncf_image_41:"signed-image"});
     });
 
     it("renders named SDK colors and sends only the selected name", async () => {
@@ -596,13 +596,13 @@ describe("SDK storefront without a legacy script", () => {
         expect(JSON.stringify(rendered)).toContain("já está no carrinho com outros dados");
     });
 
-    it("Patagonia boot without ?variant= preserves draft across personalized variants and clears when switching to simple", async () => {
+    it.each([false, true])("Patagonia scopes drafts when independent variants are %s", async independent => {
         const restricted = {
             ...{ ...DISABLED, enabled: true, fields: [{ label: "Nome", propertyName: "Nome", fieldType: "TEXT" as const, required: true, maxLength: 30, placeholder: null, validationPattern: null, options: [] }] },
             variantRestricted: true,
             variantIds: [101, 103],
         };
-        vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => restricted } as Response);
+        vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => independent ? { ...restricted, fields: [], variantFields: { 101: restricted.fields, 103: restricted.fields } } : restricted } as Response);
         state = {
             ...state,
             store: { id: 7606340, language: "pt", theme: "patagonia" },
@@ -639,9 +639,9 @@ describe("SDK storefront without a legacy script", () => {
         const nameField = () => findNode(latestTree(), n => n.name === "Nome");
         // Enter draft on initial personalized variant 101 (no ?variant= in URL!)
         nameField()!.onChange!({ value: "Rascunho" });
-        // Switch from personalized 101 -> personalized 103: draft must be preserved!
+        // Switching between configured variants keeps the draft only for shared fields.
         findNode(latestTree(), n => n.name === "ncf-variant-0")!.onChange!({ value: "Verde" });
-        expect(nameField()?.value).toBe("Rascunho");
+        expect(nameField()?.value ?? "").toBe(independent ? "" : "Rascunho");
 
         // Switch from personalized 103 -> simple 102: fields disappear and draft is cleared!
         findNode(latestTree(), n => n.name === "ncf-variant-0")!.onChange!({ value: "Simples" });

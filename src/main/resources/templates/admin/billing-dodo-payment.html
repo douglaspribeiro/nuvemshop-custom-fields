@@ -3,7 +3,9 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title th:text="#{dodo.coupon.page.title}"></title>
 <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
-<link rel="stylesheet" th:href="@{/styles/checkout.css(v=${assetVersion})}"></head>
+<link rel="stylesheet" th:href="@{/styles/checkout.css(v=${assetVersion})}">
+    <th:block th:replace="~{fragments/merchant-shell :: workspaceStylesheet}"></th:block>
+</head>
 <body class="payment-page"><main class="shell narrow">
 <a class="payment-back" th:href="@{/admin/billing}" th:text="#{dodo.coupon.back}"></a>
 <section class="panel payment-panel">

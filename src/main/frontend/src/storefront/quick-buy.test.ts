@@ -10,7 +10,7 @@ let nube:NubeSDK;
 let quick:ReturnType<typeof installQuickBuy>;
 const configured={...DISABLED,enabled:true,fields:[{label:"Moagem",propertyName:"Moagem",fieldType:"SELECT",required:true,options:["En Grano","Molido"]}]};
 const product={id:456,canonical_url:"/produtos/cafe/",variants:[{id:789,values:[{pt:"Padrão"}]}]};
-type Node={__internalId?:string;type?:string;name?:string;id?:string;value?:string;children?:Node[];onChange?:(event:{value:string})=>void;onClick?:()=>void};
+type Node={ariaLabel?:string;__internalId?:string;type?:string;name?:string;id?:string;value?:string;children?:Node[];onChange?:(event:{value:string})=>void;onClick?:()=>void};
 function nodes(value:unknown):Node[]{
  if(!value || typeof value!=="object")return[];
  if(Array.isArray(value))return value.flatMap(nodes);
@@ -232,4 +232,19 @@ it("shows conflict message on quick-buy simple variant when cart already has con
     }));
     const notice = render.mock.calls.find(([slot]) => slot === "before_main_content")?.[1];
     expect(JSON.stringify(notice)).toContain("já está no carrinho com outros dados");
+});
+
+it("sends and confirms the variant-specific historical image reference in quick-buy", async () => {
+    fetchPolicy.mockResolvedValue({ok:true,json:async()=>({...configured,fields:[{
+        ...configured.fields[0], id:41, fieldType:"IMAGE_SELECT", options:["Floral"],
+        imageOptions:[{label:"Floral",thumbnailUrl:"/small",imageUrl:"/large",productionVariantRefs:{789:"signed-789"}}],
+    }]})});
+    listeners.get("quickbuy:open")!({...state,eventPayload:product} as unknown as NubeSDKState);
+    const option = () => nodes(tree()).find(node => node.type === "button" && node.ariaLabel?.includes("Floral"));
+    await vi.waitFor(() => expect(option()).toBeDefined());
+    option()!.onClick!();
+    quick.intercept(add());
+    expect(additions()[0].properties).toEqual({Moagem:"Floral",_ncf_image_41:"signed-789"});
+    quick.finished({...state,eventPayload:{...additions()[0]}}, true);
+    expect(additions()).toHaveLength(1);
 });

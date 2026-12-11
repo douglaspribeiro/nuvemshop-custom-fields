@@ -71,7 +71,8 @@ class FinancialLedgerTest {
         assertThat(importer.preview(csv,"Extrato")).hasSize(1);importer.commit(importer.preview(csv,"Extrato"),"test");
         assertThat(ledger.entries()).hasSize(2);
         assertThatThrownBy(()->importer.preview(csv+csv.substring(csv.indexOf('\n')+1),"Extrato")).isInstanceOf(IllegalArgumentException.class);
-        assertThat(agenda.csv(new FinancialAgenda.Filter(null,null,Stage.PAYMENT,null,null,null,null,null,null,null))).contains("CONFIRMED");
+        var filter = new FinancialAgenda.Filter(p.date(), p.date(), Stage.PAYMENT, null, null, null, null, null, null, null);
+        assertThat(agenda.csv(filter)).contains("\"CONFIRMED\"");
     }
     @Test void providerNetAndEstimatedDateHaveIndependentCertaintyAndDoNotOverwriteFinancialFacts(){
         var p=ledger.record(entry("p",Stage.PAYMENT,null,null,Certainty.CONFIRMED,"API",null),"test");

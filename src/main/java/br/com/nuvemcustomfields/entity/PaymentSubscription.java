@@ -71,6 +71,9 @@ public class PaymentSubscription {
     @Column(name = "payer_email", length = 254)
     private String payerEmail;
 
+    @Column(name = "payer_name", length = 120)
+    private String payerName;
+
     @Column(name = "payer_phone", length = 20)
     private String payerPhone;
     @Column(name = "external_reference", nullable = false, unique = true, length = 64)
@@ -201,6 +204,8 @@ public class PaymentSubscription {
 
     public String getPayerEmail() { return payerEmail; }
     public void setPayerEmail(String value) { payerEmail = value; touch(); }
+    public String getPayerName() { return payerName; }
+    public void setPayerName(String value) { payerName = value == null ? null : value.strip(); touch(); }
     public String getExternalReference() { return externalReference; }
     public void setExternalReference(String value) { externalReference = value; }
     public String getCheckoutUrl() { return checkoutUrl; }

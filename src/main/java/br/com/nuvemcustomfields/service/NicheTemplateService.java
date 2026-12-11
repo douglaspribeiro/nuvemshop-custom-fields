@@ -10,43 +10,47 @@ import java.util.List;
 @Service
 public class NicheTemplateService {
 
-    private final List<NicheTemplate> templates = List.of(
+    private final br.com.nuvemcustomfields.i18n.Messages messages;
+
+    public NicheTemplateService(br.com.nuvemcustomfields.i18n.Messages messages) {
+        this.messages = messages;
+    }
+
+    public List<NicheTemplate> listTemplates() {
+        return List.of(
             new NicheTemplate(
                     "camiseta",
-                    "Camiseta",
-                    "Nome e numero para uniformes, times e presentes.",
+                    messages.get("catalog.shirt"),
+                    messages.get("catalog.shirt.description"),
                     List.of(
-                            new FieldTemplate("Nome na camisa", FieldType.TEXT, true, 20, "Ex: Douglas", null, null),
-                            new FieldTemplate("Numero", FieldType.NUMBER, true, 2, "Ex: 10", "^[0-9]{1,2}$", null)
+                            new FieldTemplate(messages.get("catalog.shirt.name"), FieldType.TEXT, true, 20, messages.get("catalog.example.name"), null, null),
+                            new FieldTemplate(messages.get("catalog.shirt.number"), FieldType.NUMBER, true, 2, messages.get("catalog.example.number"), "^[0-9]{1,2}$", null)
                     )
             ),
             new NicheTemplate(
                     "caneca",
-                    "Caneca",
-                    "Texto curto para gravacao ou presente personalizado.",
+                    messages.get("catalog.mug"),
+                    messages.get("catalog.mug.description"),
                     List.of(
-                            new FieldTemplate("Nome para gravar", FieldType.TEXT, true, 30, "Ex: Mariana", null, null),
-                            new FieldTemplate("Mensagem curta", FieldType.TEXT, false, 60, "Ex: Feliz aniversario", null, null)
+                            new FieldTemplate(messages.get("catalog.mug.name"), FieldType.TEXT, true, 30, messages.get("catalog.example.engraving"), null, null),
+                            new FieldTemplate(messages.get("catalog.mug.message"), FieldType.TEXT, false, 60, messages.get("catalog.example.message"), null, null)
                     )
             ),
             new NicheTemplate(
                     "convite",
-                    "Convite",
-                    "Dados essenciais para convites e papelaria personalizada.",
+                    messages.get("catalog.invitation"),
+                    messages.get("catalog.invitation.description"),
                     List.of(
-                            new FieldTemplate("Nome do evento", FieldType.TEXT, true, 40, "Ex: Aniversario da Ana", null, null),
-                            new FieldTemplate("Data do evento", FieldType.TEXT, true, 20, "Ex: 12/10/2026", "^[0-9]{2}/[0-9]{2}/[0-9]{4}$", null),
-                            new FieldTemplate("Mensagem", FieldType.TEXTAREA, false, 200, "Texto adicional", null, null)
+                            new FieldTemplate(messages.get("catalog.event.name"), FieldType.TEXT, true, 40, messages.get("catalog.example.event"), null, null),
+                            new FieldTemplate(messages.get("catalog.event.date"), FieldType.TEXT, true, 20, messages.get("catalog.example.date"), "^[0-9]{2}/[0-9]{2}/[0-9]{4}$", null),
+                            new FieldTemplate(messages.get("catalog.event.message"), FieldType.TEXTAREA, false, 200, messages.get("catalog.example.additional"), null, null)
                     )
             )
-    );
-
-    public List<NicheTemplate> listTemplates() {
-        return templates;
+        );
     }
 
     public NicheTemplate requireTemplate(String templateId) {
-        return templates.stream()
+        return listTemplates().stream()
                 .filter(template -> template.id().equals(templateId))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Template de nicho nao encontrado."));

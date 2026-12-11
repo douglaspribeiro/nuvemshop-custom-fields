@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.properties.UptimeRobotProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,7 @@ class ServiceStatusServiceTest {
     private static final Instant NOW = Instant.parse("2025-01-02T00:00:00Z");
 
     @Test void postsCredentialInBodyAndCachesSuccessAndFailureWithoutLosingLastUpdate() {
-        var builder = RestClient.builder();
+        var builder = TestRestClients.jackson2Builder();
         var server = MockRestServiceServer.bindTo(builder).build();
         var clock = mock(Clock.class);
         when(clock.instant()).thenReturn(NOW);
@@ -61,7 +62,7 @@ class ServiceStatusServiceTest {
         assertThat(new ServiceStatusService(new UptimeRobotProperties(""), client, Clock.systemUTC()).current().state())
                 .isEqualTo("unconfigured");
         verifyNoInteractions(client);
-        var builder = RestClient.builder();
+        var builder = TestRestClients.jackson2Builder();
         var server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo("https://api.uptimerobot.com/v2/getMonitors"))
                 .andRespond(withSuccess("{\"stat\":\"fail\",\"error\":\"private\"}", MediaType.APPLICATION_JSON));
