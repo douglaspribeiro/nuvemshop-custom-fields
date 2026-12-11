@@ -3,6 +3,44 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [2.1.0] - 2026-12-11
+
+### Features
+
+- mede o uso de cada versão do painel no GA4 (`a6ce7577`)
+- RC (`3816791b`)
+- atualiza as novidades do painel do lojista (`6452b926`)
+- notifica a infra ao publicar imagem de staging (`9f627309`)
+- abre o painel em nova aba e corrige a navegação Nexo (`46c5ec98`)
+- configura campos personalizados por combinação de variante (`e4f887d3`)
+- melhora restrições de data e hora e corrige miniaturas de produtos (`e02f50e0`)
+- admin links (`e41167da`)
+- adiciona campos personalizados de data e hora (NC-22) (#2) (`c01ce004`)
+- publish NC staging candidate images (`3a1df36c`)
+
+### Correções
+
+- esclarece a seleção inicial no editor de variantes (`6e6b2a80`)
+- usa a rota do catálogo liberada no staging (`65e517a3`)
+- exibe miniaturas dos produtos na home do novo painel (`c2388dec`)
+- aciona a promoção de staging pelo digest publicado (`edb1bbf6`)
+- exporta scripts do Partner no build de staging (`7829df91`)
+- respeita o plano manual nos avisos de assinatura (`1fd949ad`)
+- evita aviso indevido de pausa ao configurar variantes (`627f6d1e`)
+- estabiliza a navegação interna no Nexo (`e6d63bc5`)
+- versiona o script de navegação do Nexo (`bc309837`)
+- exibe as combinações ao selecionar a configuração por variante (`2ca30797`)
+- destaca o acesso ao beta no painel clássico (`e3a191b2`)
+- preserva a rota atual ao navegar pelo Nexo (`a05eed62`)
+- ajuste produtos com Variantes (`69d398f3`)
+- ajustes de endereço (`d90f145e`)
+- css de planos (`a93b6954`)
+- exibe status manual para lojas com override de plano (`652dae52`)
+
+### Outros
+
+- NC-20/21 — Personalização por variante e preço nativo (#3) (`54ee2411`)
+
 ## [2.0.1] - 2026-12-10
 
 ### Correções
