@@ -4,6 +4,6 @@
 <title>Avise-me</title><link rel="stylesheet" href="/avise-me/app.css"></head>
 <body><main><h1>Avise-me</h1><p data-nexo-status>Conectando com a loja…</p>
 <a href="/avise-me/instalar" data-nexo-install-link hidden>Instalar ou reconectar</a></main>
-<script defer src="/assets/nuvemshop-admin-nexo.js" th:data-client-id="${clientId}" data-app="restock"
+<script defer th:src="@{/assets/nuvemshop-admin-nexo.js(v=${assetVersion})}" th:data-client-id="${clientId}" data-app="restock"
 data-mode="bootstrap" data-error-session="Não foi possível abrir a sessão da loja."
 data-error-connect="Abra o Avise-me a partir do painel da Nuvemshop."></script></body></html>

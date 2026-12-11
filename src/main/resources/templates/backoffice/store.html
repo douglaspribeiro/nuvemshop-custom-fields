@@ -137,10 +137,10 @@
         </section>
         <section class="panel">
             <h2>Assinatura externa</h2>
-            <div class="empty" th:if="${paymentSubscription == null}">Sem assinatura criada.</div>
+            <p th:if="${store.manualPlanOverride}">Status: <strong>Manual</strong></p>
+            <div class="empty" th:if="${!store.manualPlanOverride and paymentSubscription == null}">Sem assinatura criada.</div>
             <div th:if="${paymentSubscription != null}">
                 <p>Gateway: <strong th:text="${paymentSubscription.provider}">MERCADO_PAGO</strong></p>
-                <p th:if="${store.manualPlanOverride}">Status do plano: <strong>Configuração manual</strong></p>
                 <p th:unless="${store.manualPlanOverride}">Status: <strong th:text="${paymentSubscription.status}">ACTIVE</strong>
                     / remoto: <span th:text="${paymentSubscription.providerStatus ?: '-'}">authorized</span></p>
                 <p class="muted" th:if="${paymentSubscription.status.name() == 'CANCELED' and paymentSubscription.providerSubscriptionId == null and paymentSubscription.lastPaymentId == null and paymentSubscription.paidStartedAt == null}">Tentativa encerrada sem registro de assinatura ou cobrança no gateway.</p>
@@ -183,6 +183,15 @@
                         <button class="button primary" type="submit">Enviar aviso de renovação falhou</button>
                     </form>
                     <small class="muted">O envio confere novamente o pagamento e o plano atual. Esta ação envia apenas o aviso.</small>
+                    <form id="renewal-whatsapp-manual" class="form"
+                          th:attr="data-message=${renewalWhatsAppMessage},data-country=${store.storeCountryCode}">
+                        <label for="renewal-whatsapp-phone">Telefone do WhatsApp
+                            <input type="tel" id="renewal-whatsapp-phone" required maxlength="32" autocomplete="off"
+                                   placeholder="+55 (11) 99999-9999" aria-describedby="renewal-whatsapp-help">
+                        </label>
+                        <small id="renewal-whatsapp-help" class="muted">Confira o telefone do pagador na assinatura vigente no gateway e cole o número com o código do país.</small>
+                        <button class="button" type="submit">Abrir WhatsApp</button>
+                    </form>
                 </div>
                 <p class="notice" th:if="${!renewalEmail.eligible and (paymentSubscription.status.name() == 'ERROR' or paymentSubscription.status.name() == 'PAST_DUE')}"
                    th:text="${renewalEmail.unavailableReason}"></p>
@@ -282,5 +291,6 @@
         </form>
     </section>
 </main>
+<script th:if="${renewalWhatsAppMessage != null}" th:src="@{/js/renewal-whatsapp.js(v=${assetVersion})}"></script>
 </body>
 </html>

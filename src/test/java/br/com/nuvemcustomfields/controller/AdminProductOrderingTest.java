@@ -15,14 +15,14 @@ class AdminProductOrderingTest {
     void configuredProductsAppearBeforeUnconfiguredEvenWhenAbsentFromApiFirstPage() {
         ProductPage page = new ProductPage(List.of(
                 new ProductSummary(1L, "Sem campos"),
-                new ProductSummary(2L, "Com campos")
+                new ProductSummary(2L, "Com campos", "https://cdn.example.com/nova.jpg")
         ), 1, 50, 100, true, null);
         PersonalizationRule configured = rule(2L, "Com campos");
         PersonalizationRule fromLaterPage = rule(90L, "Outro configurado");
 
         assertThat(AdminController.prioritizedProducts(page, List.of(configured, fromLaterPage), List.of(2L, 90L)))
-                .extracting(ProductSummary::id)
-                .containsExactly(2L, 90L, 1L);
+                .containsExactly(new ProductSummary(2L, "Com campos", "https://cdn.example.com/nova.jpg"),
+                        new ProductSummary(90L, "Outro configurado"), new ProductSummary(1L, "Sem campos"));
     }
 
     @Test

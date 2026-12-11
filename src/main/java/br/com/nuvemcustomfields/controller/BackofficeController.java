@@ -6,8 +6,10 @@ import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Role;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.PaymentProviderType;
 import br.com.nuvemcustomfields.entity.PaymentEnvironment;
+import br.com.nuvemcustomfields.entity.PaymentSubscription;
 import br.com.nuvemcustomfields.entity.SupportTicketStatus;
 import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.repository.FeatureFlagRepository;
 import br.com.nuvemcustomfields.repository.IntegrationLogRepository;
 import br.com.nuvemcustomfields.repository.PlanEventRepository;
@@ -163,14 +165,25 @@ public class BackofficeController {
         model.addAttribute("buyerStorageEffective", buyerFileStorageRouter.forStore(storeId).provider());
         model.addAttribute("events", planEventRepository.findTop20ByStoreIdOrderByCreatedAtDesc(storeId));
         model.addAttribute("logs", integrationLogRepository.findTop20ByStoreIdOrderByCreatedAtDesc(storeId));
-        model.addAttribute("paymentSubscription", paymentSubscriptionRepository.findByStoreId(storeId).orElse(null));
+        var paymentSubscription = paymentSubscriptionRepository.findByStoreId(storeId).orElse(null);
+        model.addAttribute("paymentSubscription", paymentSubscription);
         var renewalEmail = renewalEmails.preview(storeId);
         model.addAttribute("renewalEmail", renewalEmail);
         model.addAttribute("renewalAutomaticState", renewalEmails.automaticState(storeId));
-        if (renewalEmail.eligible()) model.addAttribute("renewalEmailToken",
-                BackofficeRenewalFailureEmailController.token(session, storeId, renewalEmail.fingerprint()));
+        if (renewalEmail.eligible()) {
+            model.addAttribute("renewalEmailToken",
+                    BackofficeRenewalFailureEmailController.token(session, storeId, renewalEmail.fingerprint()));
+            model.addAttribute("renewalWhatsAppMessage", renewalWhatsAppMessage(store.getStoreCountryCode()));
+        }
         LOGGER.debug("backoffice.store.loaded store_id={}", storeId);
         return "backoffice/store";
+    }
+
+    private static String renewalWhatsAppMessage(String country) {
+        boolean spanish = "es".equals(StoreLocale.forCountry(country).getLanguage());
+        return spanish
+                ? "¡Hola! Somos del equipo de Campos Personalizados. No pudimos confirmar el pago de la renovación de tu suscripción. Podés revisar el pago en Planes, dentro de la app. Si ya lo resolviste o necesitás ayuda, respondé por acá."
+                : "Olá! Aqui é a equipe do Campos Personalizados. Não conseguimos confirmar o pagamento da renovação da sua assinatura. Você pode conferir a cobrança na seção Planos do app. Se já regularizou ou precisar de ajuda, responda por aqui.";
     }
 
     @PostMapping("/backoffice/stores/{storeId}/payment/reconcile")

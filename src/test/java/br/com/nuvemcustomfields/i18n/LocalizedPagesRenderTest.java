@@ -5,7 +5,6 @@ import br.com.nuvemcustomfields.dto.ProductPage;
 import br.com.nuvemcustomfields.dto.ProductSummary;
 import br.com.nuvemcustomfields.entity.PersonalizationFieldHistory;
 import br.com.nuvemcustomfields.entity.Store;
-import br.com.nuvemcustomfields.repository.MerchantInterfacePreferenceRepository;
 import br.com.nuvemcustomfields.repository.PersonalizationFieldHistoryRepository;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.NuvemshopApiClient;
@@ -16,7 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -59,6 +58,9 @@ class LocalizedPagesRenderTest {
             "/admin/products/5001/fields",
             "/admin/buyer-uploads",
             "/admin/onboarding",
+            "/admin/templates",
+            "/admin/templates/new",
+            "/admin/suggestions",
             "/admin/help",
             "/admin/settings/style"
     };
@@ -73,9 +75,6 @@ class LocalizedPagesRenderTest {
     private StoreRepository storeRepository;
 
     @Autowired
-    private MerchantInterfacePreferenceRepository interfacePreferences;
-
-    @Autowired
     private PersonalizationFieldHistoryRepository fieldHistory;
 
     @MockitoBean
@@ -83,7 +82,6 @@ class LocalizedPagesRenderTest {
 
     @BeforeEach
     void setUp() {
-        interfacePreferences.deleteById(STORE_ID);
         storeRepository.findByStoreId(STORE_ID).ifPresent(storeRepository::delete);
         when(apiClient.listProducts(any(Store.class), anyInt(), anyInt(), nullable(String.class)))
                 .thenReturn(new ProductPage(
@@ -116,7 +114,7 @@ class LocalizedPagesRenderTest {
         String body = render("/admin/products", sessionForStoreIn("BR"));
         assertThat(body).contains("src=\"https://cdn.example.com/caneca.jpg\"", "loading=\"lazy\"");
         assertThat(body.split("class=\"merchant-product-thumbnail\"", -1)).hasSize(3);
-        assertThat(body.split("<img ", -1)).hasSize(2);
+        assertThat(body.substring(body.indexOf("<main"), body.indexOf("</main>")).split("<img ", -1)).hasSize(2);
     }
 
     @ParameterizedTest
@@ -201,6 +199,28 @@ class LocalizedPagesRenderTest {
     }
 
     @Test
+    @Transactional
+    void showsAnswersByPartnerOrderIdAndExportsOnlyTheSelectedOrderIds() throws Exception {
+        var session = sessionForStoreIn("BR");
+        fieldHistory.saveAndFlush(new PersonalizationFieldHistory(STORE_ID, PRODUCT_ID, "Nome"));
+        var json = new ObjectMapper();
+        when(apiClient.getOrder(any(Store.class), org.mockito.ArgumentMatchers.eq(300L))).thenReturn(json.readTree("""
+                {"id":300,"number":108,"products":[{"product_id":5001,"quantity":1,"properties":{"Nome":"Ana"}}]}
+                """));
+        when(apiClient.getOrder(any(Store.class), org.mockito.ArgumentMatchers.eq(301L))).thenReturn(json.readTree("""
+                {"id":301,"number":109,"products":[{"product_id":5001,"quantity":1,"properties":{"Nome":"Bruno"}}]}
+                """));
+        String page = render("/admin/dashboard?orderId=300", session);
+        assertThat(page).contains("108", "<p>Ana</p>").doesNotContain("<p>Bruno</p>");
+        var result = mockMvc.perform(get("/admin/dashboard/export.csv").session(session).param("orderId", "301", "300", "301"))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        String csv = result.getContentAsString();
+        assertThat(csv).contains("\"109\"", "\"Bruno\"", "\"108\"", "\"Ana\"");
+        assertThat(csv.split("\r\n")).hasSize(3);
+        org.mockito.Mockito.verify(apiClient, org.mockito.Mockito.never()).listRecentOrders(any(Store.class));
+    }
+
+    @Test
     void doesNotExportAnEmptyCsvWhenTheOrderApiFails() throws Exception {
         var session=sessionForStoreIn("BR");
         when(apiClient.listRecentOrders(any(Store.class))).thenThrow(new org.springframework.web.client.RestClientException("offline"));
@@ -271,7 +291,7 @@ class LocalizedPagesRenderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"BR", "AR"})
+    @ValueSource(strings = {"BR", "AR", "CL", "CO", "MX"})
     void rendersThePreviewShellAfterOptingIn(String country) throws Exception {
         MockHttpSession session = sessionForStoreIn(country);
         render("/admin", session);
@@ -281,7 +301,10 @@ class LocalizedPagesRenderTest {
         for (String page : MERCHANT_PAGES) {
             String body = render(page, session);
             assertNoMissingKeys(page, country, body);
-            if ("AR".equals(country)) assertNoPortugueseLeaked(page, country, body);
+            if (!"BR".equals(country)) {
+                assertThat(body).contains("lang=\"es\"");
+                assertNoPortugueseLeaked(page, country, body);
+            }
             assertThat(body).as("%s deve usar a navegação nova", page)
                     .contains("class=\"merchant-topbar\"", "/styles/merchant.css?v=" + appVersion,
                             "/styles/app.css?v=" + appVersion, "merchant-sidebar", "value=\"classic\"")

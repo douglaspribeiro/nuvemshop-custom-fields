@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.dto.StoreProfile;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
@@ -60,7 +61,7 @@ class NuvemshopAuthServiceTest {
                 mock(WebhookRegistrationService.class),
                 mock(ScriptInstallService.class),
                 mock(IntegrationLogService.class),
-                RestClient.builder(), mock(WinbackTrackingService.class)
+                TestRestClients.jackson2Builder(), mock(WinbackTrackingService.class)
         );
 
         assertThat(service.buildAuthorizationUrl("csrf-code"))
@@ -84,7 +85,7 @@ class NuvemshopAuthServiceTest {
                 "https://www.tiendanube.com/apps/{clientId}/authorize", "https://www.tiendanube.com/apps/authorize/token",
                 "https://api.tiendanube.com", "https://app.example.com", "read_orders", "NuvemCustomFields tests",
                 "", "", "");
-        var builder = RestClient.builder();
+        var builder = TestRestClients.jackson2Builder();
         var server = MockRestServiceServer.bindTo(builder).build();
         var stores = mock(StoreRepository.class);
         var api = mock(NuvemshopApiClient.class);
@@ -127,7 +128,7 @@ class NuvemshopAuthServiceTest {
                 "https://www.tiendanube.com/apps/{clientId}/authorize", "https://www.tiendanube.com/apps/authorize/token",
                 "https://api.tiendanube.com", "https://app.example.com", "read_orders", "NuvemCustomFields tests",
                 "", "", "");
-        var builder = RestClient.builder();
+        var builder = TestRestClients.jackson2Builder();
         var server = MockRestServiceServer.bindTo(builder).build();
         var stores = mock(StoreRepository.class);
         var api = mock(NuvemshopApiClient.class);
@@ -177,7 +178,7 @@ class NuvemshopAuthServiceTest {
                 "",
                 ""
         );
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         StoreRepository storeRepository = mock(StoreRepository.class);
         WebhookRegistrationService webhookRegistrationService = mock(WebhookRegistrationService.class);
@@ -279,7 +280,7 @@ class NuvemshopAuthServiceTest {
                 "",
                 ""
         );
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         StoreRepository storeRepository = mock(StoreRepository.class);
         IntegrationLogService integrationLogService = mock(IntegrationLogService.class);

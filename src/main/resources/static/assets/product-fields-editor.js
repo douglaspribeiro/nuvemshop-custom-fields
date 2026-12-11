@@ -1,4 +1,10 @@
 (() => {
+    document.querySelector('[data-variant-editor]')?.addEventListener('change', event => {
+        const select = event.currentTarget;
+        const url = new URL(select.dataset.variantEditor, window.location.origin);
+        url.searchParams.set('variantId', select.value);
+        window.location.assign(url);
+    });
     const productPreview = document.querySelector('[data-product-preview]');
     const productControls = productPreview?.querySelector('[data-product-preview-fields]');
     const productEmpty = productPreview?.querySelector('[data-product-preview-empty]');
@@ -25,6 +31,8 @@
         form.dataset.fieldEditorInitialized="true";
         const get = name => form.querySelector(`[name="${name}"]`);
         const type = get('fieldType');
+        const temporalTypes = new Map([['DATE', 'date'], ['TIME', 'time'], ['DATE_TIME', 'datetime-local']]);
+        const temporal = form.querySelector('.field-temporal');
         let previousRequired = get('required').checked;
         let wasSelect = false;
         const position = form.querySelector('.field-position');
@@ -91,9 +99,63 @@
             render();
         });
         custom.addEventListener('input', () => { syncFormat(); render(); });
+        const bounds = [...(temporal?.querySelectorAll('[data-temporal-bound]') ?? [])];
+        let previousTemporalType;
+        function syncBound(bound) {
+            const display = bound.querySelector('[data-temporal-mask]');
+            const today = bound.querySelector('[data-temporal-today]');
+            const canonical = bound.querySelector('[type=hidden]');
+            const digits = display.value.replace(/[^0-9]/g, '').slice(0, type.value === 'DATE_TIME' ? 12 : type.value === 'DATE' ? 8 : 4);
+            const time = type.value === 'TIME';
+            const date = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join('/');
+            const clockDigits = time ? digits : digits.slice(8);
+            const clock = [clockDigits.slice(0, 2), clockDigits.slice(2, 4)].filter(Boolean).join(':');
+            const masked = time ? clock : [date, clock].filter(Boolean).join(' ');
+            if (display.value !== masked) display.value = masked;
+            const complete = digits.length === (time ? 4 : type.value === 'DATE' ? 8 : 12);
+            const isoDate = digits.slice(4, 8) + '-' + digits.slice(2, 4) + '-' + digits.slice(0, 2);
+            display.disabled = canonical.disabled || (!today.disabled && today.checked);
+            display.setCustomValidity(digits && !complete && !display.disabled ? temporal.dataset.invalid : '');
+            canonical.value = !today.disabled && today.checked ? 'today' : !complete ? '' :
+                time ? clock : type.value === 'DATE' ? isoDate : isoDate + 'T' + clock;
+        }
+        for (const bound of bounds) {
+            bound.addEventListener('input', event => {
+                if (event.target.matches('[data-temporal-mask], [data-temporal-today]')) syncBound(bound);
+            });
+        }
+        temporal?.addEventListener('invalid', () => { temporal.open = true; }, true);
         function visibility() {
             if(type.value === 'FILE_UPLOAD' && !get('optionsText').value.trim()) get('optionsText').value='JPEG\nPNG\nPDF';
             const text = ['TEXT', 'TEXTAREA', 'NUMBER'].includes(type.value);
+            if (temporal) {
+                const inputType = temporalTypes.get(type.value);
+                temporal.hidden = !inputType;
+                for (const input of temporal.querySelectorAll('input')) {
+                    const label = input.closest('label');
+                    const available = Boolean(inputType)
+                        && (!label?.hasAttribute('data-temporal-date') || type.value !== 'TIME')
+                        && (!label?.hasAttribute('data-temporal-zone') || type.value === 'DATE_TIME');
+                    if (label) label.hidden = Boolean(inputType) && !available;
+                    input.disabled = !available;
+                }
+                for (const bound of bounds) {
+                    const display = bound.querySelector('[data-temporal-mask]');
+                    const today = bound.querySelector('[data-temporal-today]');
+                    const canonical = bound.querySelector('[type=hidden]');
+                    if (!inputType) continue;
+                    display.placeholder = type.value === 'TIME' ? 'HH:MM' : type.value === 'DATE' ? 'DD/MM/AAAA' : 'DD/MM/AAAA HH:MM';
+                    if (previousTemporalType !== type.value) {
+                        const value = previousTemporalType ? '' : canonical.value;
+                        today.checked = value === 'today';
+                        const [date, time] = value.split('T');
+                        display.value = today.checked ? '' : type.value === 'TIME' ? value :
+                            [date.split('-').reverse().join('/'), time].filter(Boolean).join(' ');
+                    }
+                    syncBound(bound);
+                }
+                if (inputType && bounds.length) previousTemporalType = type.value;
+            }
             const required = get('required');
             if (type.value === 'SELECT') {
                 if (!wasSelect) previousRequired = required.checked;
@@ -105,7 +167,9 @@
             wasSelect = type.value === 'SELECT';
             const requiredHelp = form.querySelector('.field-select-required');
             if (requiredHelp) requiredHelp.hidden = !wasSelect;
-            get('maxLength').closest('label').hidden = !text;
+            const maxLength = get('maxLength');
+            maxLength.closest('label').hidden = !text;
+            maxLength.disabled = !text;
             const placeholderLabel = get('placeholder').closest('label');
             placeholderLabel.hidden = !text && type.value !== 'SELECT';
             placeholderLabel.querySelectorAll('[data-select-text]').forEach(element => {
@@ -271,7 +335,10 @@
                 wrapper.className = 'field-preview-checkbox';
                 wrapper.prepend(input); target.append(wrapper); return;
             }
-            if (type.value === 'SELECT') {
+            if (temporalTypes.has(type.value)) {
+                input = document.createElement('input');
+                input.type = temporalTypes.get(type.value);
+            } else if (type.value === 'SELECT') {
                 input = document.createElement('select');
                 const prompt = document.createElement('option');
                 prompt.value = ''; prompt.textContent = get('placeholder').value.trim() || preview.dataset.selectPrompt; input.append(prompt);
@@ -329,6 +396,34 @@
     }
     window.ncfInitFieldEditor=initialize;
     document.querySelectorAll('.field-editor-form').forEach(initialize);
+    const examples = document.querySelector('[data-field-examples]');
+    if (examples) {
+        const form = examples.parentElement.querySelector('.field-editor-form');
+        const type = form.elements.fieldType;
+        const buttons = [...examples.querySelectorAll('[data-example-type]')];
+        for (const button of buttons) {
+            const option = [...type.options].find(item => item.value === button.dataset.exampleType);
+            button.hidden = !option || option.disabled;
+        }
+        examples.hidden = !buttons.some(button => !button.hidden) || Boolean(form.elements.label.value);
+        function dismiss(event) {
+            if (!event.target.closest('.field-live-preview')) examples.hidden = true;
+        }
+        form.addEventListener('input', dismiss);
+        form.addEventListener('change', dismiss);
+        examples.addEventListener('click', event => {
+            const button = event.target.closest('[data-example-type]');
+            if (!button || button.hidden || examples.hidden) return;
+            const values = button.dataset;
+            type.value = values.exampleType;
+            form.elements.label.value = values.exampleLabel;
+            form.elements.placeholder.value = values.examplePlaceholder || '';
+            form.elements.optionsText.value = values.exampleOptions || '';
+            type.dispatchEvent(new Event('change', {bubbles: true}));
+            form.elements.label.focus();
+            form.elements.label.select();
+        });
+    }
     document.querySelectorAll('[data-field-jump]').forEach(link => link.addEventListener('click', () => {
         const target = document.getElementById(link.hash.slice(1));
         if (!target) return;

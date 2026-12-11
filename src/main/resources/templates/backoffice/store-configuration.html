@@ -73,6 +73,10 @@
                     <div><dt>Limite de caracteres</dt><dd th:text="${field.maxLength}"></dd></div>
                     <div><dt>Exemplo de preenchimento</dt><dd th:text="${field.placeholder ?: 'Não informado'}"></dd></div>
                     <div><dt>Regra de validação</dt><dd><code th:text="${field.validationPattern ?: 'Sem restrição adicional'}"></code></dd></div>
+                    <div th:if="${field.temporalMin != null}"><dt>Mínimo temporal</dt><dd th:text="${field.temporalMin}"></dd></div>
+                    <div th:if="${field.temporalMax != null}"><dt>Máximo temporal</dt><dd th:text="${field.temporalMax}"></dd></div>
+                    <div th:if="${field.temporalDays != null}"><dt>Dias permitidos</dt><dd th:text="${field.temporalDays}"></dd></div>
+                    <div th:if="${field.temporalZone != null}"><dt>Fuso horário</dt><dd th:text="${field.temporalZone}"></dd></div>
                 </dl>
                 <div th:if="${field.optionsText != null and !#strings.isEmpty(field.optionsText)}"><strong>Opções cadastradas</strong><p class="configuration-text" th:text="${field.optionsText}"></p></div>
                 <div th:if="${field.fieldType.name() == 'IMAGE_SELECT'}"><strong>Opções com imagens</strong><ul><li th:each="label : ${field.imageLabels()}" th:text="${label}"></li></ul></div>

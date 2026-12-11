@@ -5,16 +5,19 @@ import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.StoreRepository;
+import br.com.nuvemcustomfields.service.NuvemshopApiClient;
 import br.com.nuvemcustomfields.service.StoreAdminEmailService;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -29,6 +32,7 @@ class BackofficeStoreEmailPageTest {
     @Autowired br.com.nuvemcustomfields.repository.PlanEventRepository planEvents;
     @Autowired br.com.nuvemcustomfields.service.RenewalFailureEmailService renewalEmails;
     @MockitoBean StoreAdminEmailService emails;
+    @MockitoBean NuvemshopApiClient apiClient;
 
     private void assertNoEmailSent() {
         verify(emails,never()).send(any(),any(),any());
@@ -58,7 +62,20 @@ class BackofficeStoreEmailPageTest {
         var session = new MockHttpSession(); backofficeAdmin(session);
         mvc.perform(get(path).session(session)).andExpect(status().isOk())
             .andExpect(content().string(containsString("Enviar aviso de renovação falhou")))
-            .andExpect(content().string(containsString("Reativar meu plano Ultra")));
+            .andExpect(content().string(containsString("Reativar meu plano Ultra")))
+            .andExpect(content().string(containsString("Confira o telefone do pagador na assinatura vigente")))
+            .andExpect(content().string(containsString("id=\"renewal-whatsapp-phone\"")))
+            .andExpect(content().string(containsString("/js/renewal-whatsapp.js")))
+            .andExpect(content().string(not(containsString("Abrir WhatsApp com mensagem pronta"))));
+        when(apiClient.getStoreContactPhones(any(Store.class))).thenReturn(List.of("(11) 98888-8888", "+55 11 3333-3333"));
+        mvc.perform(get(path).session(session)).andExpect(status().isOk())
+            .andExpect(content().string(not(containsString("https://wa.me/"))))
+            .andExpect(content().string(containsString("id=\"renewal-whatsapp-phone\"")));
+        sub.capturePayerPhone("+55 (11) 99999-9999");
+        subscriptions.saveAndFlush(sub);
+        mvc.perform(get(path).session(session)).andExpect(status().isOk())
+            .andExpect(content().string(containsString("id=\"renewal-whatsapp-phone\"")))
+            .andExpect(content().string(not(containsString("https://wa.me/"))));
         assertNoEmailSent();
         var notice = renewalEmails.preview(store.getStoreId());
         String token = BackofficeRenewalFailureEmailController.token(session, store.getStoreId(), notice.fingerprint());
@@ -108,7 +125,7 @@ class BackofficeStoreEmailPageTest {
         var session=new MockHttpSession();backofficeAdmin(session);
         String html=mvc.perform(get("/backoffice/stores/987654329").session(session)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         int start=html.indexOf("<h2>Assinatura externa</h2>");String card=html.substring(start,html.indexOf("</section>",start));
-        org.assertj.core.api.Assertions.assertThat(card).contains("Configuração manual").doesNotContain("CANCELED","remoto:");
+        org.assertj.core.api.Assertions.assertThat(card).contains("Status: <strong>Manual</strong>").doesNotContain("CANCELED","remoto:");
         org.assertj.core.api.Assertions.assertThat(subscriptions.findByStoreId(store.getStoreId()).orElseThrow().getStatus())
                 .isEqualTo(br.com.nuvemcustomfields.entity.PaymentSubscriptionStatus.CANCELED);
         assertNoEmailSent();

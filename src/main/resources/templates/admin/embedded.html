@@ -16,7 +16,7 @@
         <a class="button" data-nexo-install-link th:href="@{/install}" target="_top" hidden th:text="#{common.install}">Instalar ou reconectar</a>
     </section>
 </main>
-<script defer th:src="@{/assets/nuvemshop-admin-nexo.js}"
+<script defer th:src="@{/assets/nuvemshop-admin-nexo.js(v=${assetVersion})}"
         th:attr="data-client-id=${nuvemshopClientId},data-mode='bootstrap',data-error-connect=#{admin.embedded.error.connect},data-error-session=#{admin.embedded.error.session}"></script>
 </body>
 </html>

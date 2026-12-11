@@ -287,6 +287,7 @@ public class PaymentSubscriptionService {
         local.captureAnalytics();
         local.setAnalyticsFirstPaymentId(null);
         local.setPayerEmail(payer.email());
+        local.setPayerName(payer.name());
         local.capturePayerPhone("+55" + payer.phone());
         local.setPlan(plan);
         local.setCurrency("BRL");
@@ -308,7 +309,7 @@ public class PaymentSubscriptionService {
             local.setProviderPriceId(efi.planId(plan));
             if (winbackDiscounts != null) winbackDiscounts.bindSubscription(local);
             subscriptions.saveAndFlush(local);
-            var paid = efi.pay(id, payer, paymentToken);
+            var paid = efi.pay(id, payer, paymentToken, store.getStoreName());
             var charge = paid == null ? null : paid.path("charge");
             String chargeId = paid == null ? null : paid.path("charge_id").asText(null);
             if (!hasText(chargeId) && charge != null) chargeId = charge.path("id").asText(null);
@@ -569,6 +570,7 @@ public class PaymentSubscriptionService {
         subscription.applyWinbackCoupon(null, null, null);
         subscription.setProvider(gateway.provider());
         subscription.setPayerEmail(null);
+        subscription.setPayerName(null);
         subscription.setProviderSubscriptionId(null);
         subscription.setProviderCheckoutId(null);
         subscription.setExternalReference(reference);
@@ -639,12 +641,14 @@ public class PaymentSubscriptionService {
         GatewaySubscription remote = gateway.getSubscription(local.getProviderSubscriptionId());
         validateRemote(local, remote);
         if (local.isCancellationPending()) {
-            if (!canceled(remote.status()) && remote.cancellationEffectiveAt() == null) {
-                gateway.cancel(local.getProviderSubscriptionId());
+            boolean immediate = canCancelUnpaidDodoSubscription(local, remote, gateway);
+            if (immediate || (!canceled(remote.status()) && remote.cancellationEffectiveAt() == null)) {
+                if (immediate) gateway.cancelImmediately(remote.id());
+                else gateway.cancel(remote.id());
                 remote = gateway.getSubscription(local.getProviderSubscriptionId());
                 validateRemote(local, remote);
             }
-            if (!canceled(remote.status()) && remote.cancellationEffectiveAt() == null) {
+            if (!canceled(remote.status()) && (immediate || remote.cancellationEffectiveAt() == null)) {
                 throw new PaymentGatewayException("Aguardando a confirmação do cancelamento pelo provedor.");
             }
         }
@@ -658,6 +662,17 @@ public class PaymentSubscriptionService {
             return local;
         }
         return synchronize(local, remote, invoice.orElse(null), "PAYMENT_RECONCILE");
+    }
+
+    private boolean canCancelUnpaidDodoSubscription(PaymentSubscription local, GatewaySubscription remote,
+            PaymentGateway gateway) {
+        if (!local.getProvider().isDodo() || local.isAccessActive() || local.getPaidStartedAt() != null
+                || !"pending".equals(remote.status())) return false;
+        requireProvider(local, local.getProvider());
+        return gateway.getLatestInvoice(remote.id())
+                .filter(invoice -> remote.id().equals(invoice.subscriptionId()))
+                .map(invoice -> "requires_payment_method".equals(invoice.paymentStatus()))
+                .orElse(false);
     }
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)

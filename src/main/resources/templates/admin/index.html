@@ -8,36 +8,44 @@
     <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
     <th:block th:replace="~{fragments/local-time :: script}"></th:block>
 </head>
-<body class="merchant-page">
-<th:block th:replace="~{fragments/merchant-shell :: navigation('overview')}"></th:block>
-<main class="shell">
+<body class="merchant-page merchant-home">
+<th:block th:replace="~{fragments/merchant-shell :: homeNavigation('overview')}"></th:block>
+<main id="merchant-home-main" tabindex="-1" class="shell">
     <section class="page-header">
         <div>
-            <p class="eyebrow" th:text="#{merchant.nav.overview}">Visão geral</p>
             <h1 th:text="#{common.app.name}">Campos Personalizados</h1>
             <p th:text="#{complements.nc.detail}">Configure os campos preenchidos pelos compradores.</p>
         </div>
-        <div class="merchant-overview-actions">
-            <a th:if="${configuredFields == 0 and setupRule != null}" class="button primary"
-               th:href="@{/admin/products/{productId}/fields(productId=${setupRule.productId})}"
-               th:text="#{merchant.ftue.create.cta}">Criar primeiro campo</a>
-            <a th:unless="${configuredFields == 0 and setupRule != null}" class="button primary" th:href="@{/admin/products}"
-               th:text="${configuredFields == 0} ? #{merchant.ftue.firstProduct} : #{admin.index.action.products}">Configurar produtos</a>
+        <div class="row-actions">
+            <a th:if="${configuredFields > 0}" class="button primary" data-home-primary th:href="@{/admin/products}"
+               th:text="#{admin.index.action.products}">Configurar produtos</a>
+            <th:block th:replace="~{fragments/nexo :: openTab}"></th:block>
         </div>
+        <svg class="field-cover-art" aria-hidden="true" viewBox="0 0 224 150" fill="none">
+            <ellipse cx="109" cy="83" rx="107" ry="45" transform="rotate(-18 109 83)" stroke="#d4c1ff" opacity=".32"/>
+            <g transform="rotate(9 142 76)"><rect x="79" y="25" width="116" height="93" rx="12" fill="#a390ca"/><rect x="85" y="31" width="104" height="81" rx="9" stroke="#cfbde9"/></g>
+            <g transform="rotate(-8 110 81)"><rect x="43" y="37" width="132" height="94" rx="13" fill="#f5efff"/>
+                <rect x="57" y="51" width="44" height="5" rx="2.5" fill="#76638f"/>
+                <rect x="57" y="64" width="103" height="18" rx="5" fill="#fff" stroke="#c4b4d8"/>
+                <path d="M65 69v8" stroke="#76638f"/>
+                <circle cx="65" cy="103" r="8" fill="#7763a5"/><path d="m61 103 3 3 5-6" stroke="#fff" stroke-width="1.8"/>
+                <circle cx="89" cy="103" r="8" fill="#c5dcbe"/><circle cx="113" cy="103" r="8" fill="#e9c9af"/>
+            </g>
+        </svg>
     </section>
-    <p class="notice" th:if="${message}" th:text="${message}">Mensagem</p>
-    <p class="notice error" th:if="${error}" th:text="${error}">Erro</p>
+    <p class="notice" role="status" th:if="${message}" th:text="${message}">Mensagem</p>
+    <p class="notice error" role="alert" th:if="${error}" th:text="${error}">Erro</p>
     <th:block th:if="${!backofficeStoreMode and store.effectivePlan.billable and !store.manualPlanOverride and !store.courtesyPremium}"><th:block th:replace="~{fragments/rate-box :: box}"></th:block></th:block>
     <section class="panel notice warning" role="status" th:if="${billingAlert != null or (planPausedProductIds != null and !#sets.isEmpty(planPausedProductIds))}">
-        <h2 th:text="#{merchant.status.title}">Atenção à sua assinatura e personalizações</h2>
+        <h2 th:text="${store.manualPlanOverride} ? #{plan.pause.status} : #{merchant.status.title}">Atenção à sua assinatura e personalizações</h2>
         <p th:if="${billingAlert != null}" th:text="#{'merchant.status.' + ${billingAlert.kind}}">Verifique sua assinatura.</p>
         <p th:if="${billingAlert != null and billingAlert.graceUntil != null}">
             <span th:text="#{merchant.status.graceUntil}">Prazo para regularizar:</span>
             <strong th:attr="data-local-time=${billingAlert.graceUntil},data-time-fallback=${#temporals.format(billingAlert.graceUntil, 'dd/MM/yyyy HH:mm', 'America/Sao_Paulo')}" data-time-format="datetime" th:text="${#temporals.format(billingAlert.graceUntil, 'dd/MM/yyyy HH:mm', 'America/Sao_Paulo')}"></strong>
         </p>
         <p th:if="${planPausedProductIds != null and !#sets.isEmpty(planPausedProductIds)}" th:text="#{merchant.status.paused(${#sets.size(planPausedProductIds)})}">Há configurações pausadas.</p>
-        <p th:text="#{merchant.status.preserved}">Seus campos e pedidos continuam salvos.</p>
-        <a class="button primary" th:href="${billingAlert != null ? billingAlert.actionPath : '/admin/billing'}" th:text="#{merchant.status.action}">Regularizar assinatura</a>
+        <p th:text="${store.manualPlanOverride} ? #{plan.pause.detail.manual} : #{merchant.status.preserved}">Seus campos e pedidos continuam salvos.</p>
+        <a class="button primary" th:unless="${store.manualPlanOverride}" th:href="${billingAlert != null ? billingAlert.actionPath : '/admin/billing'}" th:text="#{merchant.status.action}">Regularizar assinatura</a>
         <a class="button" th:if="${planPausedProductIds != null and !#sets.isEmpty(planPausedProductIds)}" th:href="@{/admin/products}" th:text="#{merchant.status.products}">Ver configurações</a>
     </section>
     <section class="notice" th:if="${store.premiumBonusActive}" th:with="bonusPlanName=#{'plan.' + ${store.premiumBonusPlan.name()}}">
@@ -50,23 +58,65 @@
         <h2 th:text="#{admin.index.storemode.title}">Modo loja pelo backoffice</h2><p class="muted" th:text="#{admin.index.storemode.description}">As alterações serão aplicadas nesta loja.</p>
         <form th:action="@{/backoffice/store-mode/exit}" method="post"><button class="button" type="submit" th:text="#{admin.index.storemode.exit}">Voltar ao backoffice</button></form>
     </section>
-    <section class="merchant-stat-grid">
-        <div class="panel merchant-stat"><span class="stat-label" th:text="#{merchant.overview.products}">Produtos personalizados</span><strong th:text="${usage.productsUsed}">0</strong><span class="stat-note" th:text="${usage.unlimitedProducts()} ? #{usage.products.unlimited(${usage.productsUsed})} : #{usage.products.limited(${usage.productsUsed}, ${usage.productLimit})}">0 de 1</span></div>
-        <div class="panel merchant-stat"><span class="stat-label" th:text="#{merchant.overview.fields}">Campos configurados</span><strong th:text="${configuredFields}">0</strong><span class="stat-note" th:text="#{merchant.nav.products}">Produtos e campos</span></div>
-        <div class="panel merchant-stat"><span class="stat-label" th:text="#{merchant.overview.plan}">Plano em uso</span><strong th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="${planName}">FREE</strong><a class="stat-note" th:href="@{/admin/billing}" th:text="#{merchant.nav.billing}">Planos e cobrança</a></div>
-    </section>
     <section class="merchant-overview-hero" th:classappend="${configuredFields > 0} ? ' is-configured'">
-        <div class="panel hero-primary" th:if="${configuredFields == 0}">
-            <p class="eyebrow" th:text="#{merchant.overview.next}">Próximos passos</p>
-            <h2 th:if="${configuredFields == 0 and usage.productsUsed > 0}" th:text="#{merchant.overview.addfield}">Adicione o primeiro campo</h2>
-            <h2 th:if="${configuredFields == 0 and usage.productsUsed == 0}" th:text="#{merchant.overview.start}">Comece pelo primeiro produto</h2>
-            <p th:if="${configuredFields == 0 and usage.productsUsed > 0}" th:text="#{merchant.overview.addfield.description}">Defina os dados que o cliente vai preencher.</p>
-            <p th:if="${configuredFields == 0 and usage.productsUsed == 0}" th:text="#{merchant.overview.start.description}">Configure um produto.</p>
+        <div class="panel merchant-home-start" th:if="${configuredFields == 0}" aria-labelledby="merchant-home-start-title">
+            <h2 id="merchant-home-start-title" th:text="#{merchant.ftue.title}">Configure seu primeiro produto</h2>
+            <p class="muted" th:text="${setupRule == null} ? #{merchant.ftue.progress.none} : #{merchant.ftue.progress.selected}">Passo 1 de 2</p>
+            <ol class="merchant-steps">
+                <li th:classappend="${setupRule == null} ? ' is-current' : ' is-done'"
+                    th:aria-current="${setupRule == null} ? 'step'">
+                    <span class="merchant-step-number" aria-hidden="true" th:text="${setupRule == null} ? '1' : '✓'">1</span>
+                    <div>
+                        <strong th:text="#{merchant.ftue.select}">Escolha um produto</strong>
+                        <p th:text="#{merchant.ftue.select.detail}">Selecione o produto que receberá o campo.</p>
+                        <span th:if="${setupRule != null}" class="merchant-ftue-complete"
+                              th:text="${#strings.isEmpty(setupRule.productName) ? #messages.msg('merchant.ftue.selected') : setupRule.productName}">Produto selecionado</span>
+                    </div>
+                </li>
+                <li th:classappend="${setupRule != null} ? ' is-current'" th:aria-current="${setupRule != null} ? 'step'">
+                    <span class="merchant-step-number" aria-hidden="true">2</span>
+                    <div><strong th:text="#{merchant.ftue.create}">Crie o primeiro campo</strong>
+                        <p th:text="#{merchant.ftue.create.detail}">Defina o que o cliente deve informar.</p></div>
+                </li>
+            </ol>
+            <a th:if="${setupRule == null}" class="button primary" data-home-primary th:href="@{/admin/products}"
+               th:text="#{merchant.ftue.firstProduct}">Configurar primeiro produto</a>
+            <a th:if="${setupRule != null}" class="button primary" data-home-primary
+               th:href="@{/admin/products/{productId}/fields(productId=${setupRule.productId})}"
+               th:text="#{merchant.ftue.create.cta}">Criar primeiro campo</a>
         </div>
         <div class="panel merchant-health">
             <span class="health-label" th:text="#{merchant.overview.health}">Estado da integração</span>
-            <strong><span class="health-dot" th:classappend="${!store.active} ? ' is-off'"></span><span th:text="${store.active} ? #{merchant.overview.connected} : #{merchant.overview.inactive}">Loja conectada</span></strong>
+            <strong><span class="health-dot" aria-hidden="true" th:classappend="${!store.active} ? ' is-off'"></span><span th:text="${store.active} ? #{merchant.overview.connected} : #{merchant.overview.inactive}">Loja conectada</span></strong>
             <p th:text="${store.active} ? #{merchant.overview.health.description} : #{merchant.overview.health.inactive}">A conexão está ativa.</p>
+        </div>
+    </section>
+    <section class="merchant-stat-grid" th:if="${configuredFields > 0}" th:aria-label="#{merchant.home.summary}">
+        <a class="panel merchant-stat merchant-stat-link" th:href="@{/admin/products}">
+            <span class="stat-label" th:text="#{merchant.overview.products}">Produtos personalizados</span>
+            <strong th:text="${usage.productsUsed}">0</strong>
+            <span class="stat-note" th:text="${usage.unlimitedProducts()} ? #{usage.products.unlimited(${usage.productsUsed})} : #{usage.products.limited(${usage.productsUsed}, ${usage.productLimit})}">1 de 50 produtos personalizados</span>
+            <span class="stat-action" th:text="#{merchant.home.products.all}">Ver produtos ↗</span>
+        </a>
+        <article class="panel merchant-stat">
+            <span class="stat-label" th:text="#{merchant.overview.fields}">Campos configurados</span>
+            <strong th:text="${configuredFields}">0</strong>
+            <a class="stat-note" th:href="@{/admin/products}" th:text="#{admin.products.edit}">Editar campos</a>
+        </article>
+        <article class="panel merchant-stat">
+            <span class="stat-label" th:text="#{merchant.overview.plan}">Plano em uso</span>
+            <strong th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="${planName}">FREE</strong>
+            <a class="stat-note" th:href="@{/admin/billing}" th:text="#{merchant.nav.billing}">Planos e cobrança</a>
+        </article>
+    </section>
+    <section class="panel home-products" th:if="${configuredFields > 0 and !#lists.isEmpty(homeProducts)}">
+        <div class="panel-title"><h2 th:text="#{merchant.home.products.title}"></h2><a th:href="@{/admin/products}" th:text="#{merchant.home.products.all}"></a></div>
+        <div class="home-product-list">
+            <a th:each="product : ${homeProducts}" th:href="@{/admin/products/{productId}/fields(productId=${product.productId})}">
+                <div th:replace="~{fragments/merchant-shell :: productThumbnail(${homeProductImages[product.productId]})}"></div>
+                <strong th:text="${#strings.isEmpty(product.productName)} ? #{admin.fields.product.fallback(${product.productId})} : ${product.productName}"></strong>
+                <span class="home-product-action" th:text="#{merchant.home.products.edit}"></span>
+            </a>
         </div>
     </section>
     <section class="panel merchant-news" th:if="${!#lists.isEmpty(merchantNews)}" data-merchant-news
@@ -85,58 +135,37 @@
         </ul>
     </section>
     <script th:if="${!#lists.isEmpty(merchantNews)}" th:src="@{/assets/merchant-news.js(v=${assetVersion})}" defer></script>
-    <section class="panel merchant-upgrade">
+    <section class="panel merchant-upgrade" th:if="${configuredFields > 0 and !usage.unlimitedProducts() and usage.productsUsed >= usage.productLimit}">
         <div><span class="eyebrow" th:text="#{merchant.upgrade.eyebrow}">Seu plano</span>
             <h2 th:text="${configuredFields > 0 and usage.productsUsed >= usage.productLimit and !usage.unlimitedProducts()} ? #{merchant.upgrade.full} : #{merchant.upgrade.available}">Veja o que seu plano permite</h2>
             <p th:text="${configuredFields > 0 and usage.productsUsed >= usage.productLimit and !usage.unlimitedProducts()} ? #{merchant.upgrade.full.detail} : #{merchant.upgrade.available.detail}">Consulte os limites e compare planos.</p>
         </div>
         <a class="button" th:href="@{/admin/billing}" th:text="${configuredFields > 0 and usage.productsUsed >= usage.productLimit and !usage.unlimitedProducts()} ? #{merchant.upgrade.cta} : #{merchant.upgrade.view}">Ver planos</a>
     </section>
-    <section class="merchant-section-grid">
-        <div class="panel">
-            <div th:if="${configuredFields == 0}" class="merchant-ftue">
-                <p class="eyebrow" th:text="#{merchant.ftue.eyebrow}">Primeiros passos</p>
-                <h2 th:text="#{merchant.ftue.title}">Configure seu primeiro produto</h2>
-                <p class="muted" th:text="${setupRule == null} ? #{merchant.ftue.progress.none} : #{merchant.ftue.progress.selected}">Passo 1 de 2</p>
-                <ol class="merchant-steps">
-                    <li th:classappend="${setupRule == null} ? ' is-current' : ' is-done'">
-                        <span class="merchant-step-number" aria-hidden="true" th:text="${setupRule == null} ? '1' : '✓'">1</span>
-                        <div><strong th:text="#{merchant.ftue.select}">Escolha um produto</strong><p th:text="#{merchant.ftue.select.detail}">Selecione o produto que receberá o campo.</p>
-                            <a th:if="${setupRule == null}" th:href="@{/admin/products}" th:text="#{merchant.ftue.select.cta}">Escolher produto</a>
-                            <span th:unless="${setupRule == null}" class="merchant-ftue-complete" th:text="${#strings.isEmpty(setupRule.productName) ? #messages.msg('merchant.ftue.selected') : setupRule.productName}">Produto selecionado</span>
-                        </div>
-                    </li>
-                    <li th:classappend="${setupRule != null} ? ' is-current'">
-                        <span class="merchant-step-number" aria-hidden="true">2</span>
-                        <div><strong th:text="#{merchant.ftue.create}">Crie o primeiro campo</strong><p th:text="#{merchant.ftue.create.detail}">Defina o que o cliente deve informar.</p>
-                            <a th:if="${setupRule != null}" th:href="@{/admin/products/{productId}/fields(productId=${setupRule.productId})}" th:text="#{merchant.ftue.create.cta}">Criar primeiro campo</a>
-                        </div>
-                    </li>
-                </ol>
-                <p class="merchant-ftue-note" th:text="#{merchant.ftue.note}">Você poderá editar tudo depois.</p>
-            </div>
-            <div th:unless="${configuredFields == 0}">
-                <h2 th:text="#{merchant.overview.next}">Próximos passos</h2>
-                <ol class="merchant-steps">
-                    <li><span class="merchant-step-number">1</span><div><strong th:text="#{merchant.ftue.verify}">Confira na loja</strong><p th:text="#{merchant.ftue.verify.detail}">Abra a página do produto e verifique o campo.</p><a th:href="@{/admin/products}" th:text="#{merchant.overview.open}">Abrir</a></div></li>
-                    <li><span class="merchant-step-number">2</span><div><strong th:text="#{merchant.overview.step.appearance}">Revise a aparência</strong><p th:text="#{merchant.overview.step.appearance.detail}">Ajuste as cores.</p><a th:href="@{/admin/settings/style}" th:text="#{merchant.overview.open}">Abrir</a></div></li>
-                    <li><span class="merchant-step-number">3</span><div><strong th:text="#{merchant.overview.step.orders}">Acompanhe os pedidos</strong><p th:text="#{merchant.overview.step.orders.detail}">Confira os dados.</p><a th:href="@{/admin/dashboard}" th:text="#{merchant.overview.open}">Abrir</a></div></li>
-                </ol>
-            </div>
+    <section class="merchant-section-grid" th:classappend="${configuredFields == 0} ? ' merchant-home-single-column'">
+        <div class="panel" th:if="${configuredFields > 0}">
+            <h2 th:text="#{merchant.overview.next}">Próximos passos</h2>
+            <ul class="merchant-steps merchant-home-task-list">
+                <li><div><strong th:text="#{merchant.ftue.verify}">Confira na loja</strong>
+                    <p th:text="#{merchant.ftue.verify.detail}">Abra a página do produto e verifique o campo.</p></div>
+                    <a th:href="@{/admin/products}" th:text="#{merchant.nav.products}">Produtos e campos</a></li>
+                <li><div><strong th:text="#{merchant.overview.step.appearance}">Revise a aparência</strong>
+                    <p th:text="#{merchant.overview.step.appearance.detail}">Ajuste as cores.</p></div>
+                    <a th:href="@{/admin/settings/style}" th:text="#{merchant.nav.appearance}">Aparência</a></li>
+                <li><div><strong th:text="#{merchant.overview.step.orders}">Acompanhe os pedidos</strong>
+                    <p th:text="#{merchant.overview.step.orders.detail}">Confira os dados.</p></div>
+                    <a th:href="@{/admin/dashboard}" th:text="#{merchant.nav.orders}">Pedidos personalizados</a></li>
+            </ul>
         </div>
         <div class="panel"><h2 th:text="#{merchant.overview.shortcuts}">Acesso rápido</h2>
             <div class="merchant-quicklinks">
                 <a th:href="@{/admin/onboarding}"><span th:text="#{merchant.overview.templates}">Começar com um modelo</span><span aria-hidden="true">↗</span></a>
-                <a th:href="@{/admin/dashboard}"><span th:text="#{merchant.nav.orders}">Pedidos personalizados</span><span aria-hidden="true">↗</span></a>
+                <a th:if="${configuredFields == 0}" th:href="@{/admin/dashboard}"><span th:text="#{merchant.nav.orders}">Pedidos personalizados</span><span aria-hidden="true">↗</span></a>
                 <a th:href="@{/support/}"><span th:text="#{merchant.support}">Falar com o suporte</span><span aria-hidden="true">↗</span></a>
                 <a th:href="@{/admin/suggestions}"><span th:text="#{suggestions.title}">Sugerir uma melhoria</span><span aria-hidden="true">↗</span></a>
             </div>
             <details class="merchant-technical"><summary th:text="#{merchant.overview.technical}">Detalhes técnicos da loja</summary><p><span th:text="#{admin.index.store.id}">Store ID</span>: <span th:text="${store.storeId}">0</span></p></details>
         </div>
-    </section>
-    <section class="panel merchant-suggestion-callout">
-        <div><h2 th:text="#{suggestions.title}">Sugerir uma melhoria</h2><p th:text="#{suggestions.intro}"></p></div>
-        <a class="button" th:href="@{/admin/suggestions}" th:text="#{suggestions.title}">Sugerir uma melhoria</a>
     </section>
 </main>
 <th:block th:replace="~{fragments/nexo :: adminBridge}"></th:block>

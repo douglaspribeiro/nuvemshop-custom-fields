@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.controller;
 
+import java.util.List;
 import br.com.nuvemcustomfields.service.StorefrontCache;
 import br.com.nuvemcustomfields.config.StorefrontTrafficMetricsFilter;
 import br.com.nuvemcustomfields.dto.FieldResponse;
@@ -123,9 +124,20 @@ public class PublicPersonalizationController {
         }
 
         int imageOptionLimit = planLimitService.imageOptionLimit(store.getEffectivePlan());
-        var fields = planLimitService.storefrontFields(store, rule.getFields()).stream()
-                .map(field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan()))
-                .toList();
+        var variantFields = new java.util.LinkedHashMap<Long, List<FieldResponse>>();
+        var activeFields = rule.activeFields();
+        List<FieldResponse> fields = List.of();
+        if (rule.usesIndependentVariants()) {
+            var groups = activeFields.stream().collect(java.util.stream.Collectors.groupingBy(field -> field.getVariantId()));
+            groups.forEach((variantId, group) -> {
+                var visible = planLimitService.storefrontFields(store, group).stream()
+                        .map(field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan())).toList();
+                if (!visible.isEmpty()) variantFields.put(variantId, visible);
+            });
+        } else {
+            fields = planLimitService.storefrontFields(store, activeFields).stream()
+                    .map(field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan())).toList();
+        }
         LOGGER.debug(
                 "public.personalization.enabled store_id={} product_id={} rule_id={} fields_count={} country={} locale={}",
                 storeId,
@@ -135,14 +147,17 @@ public class PublicPersonalizationController {
                 store.getStoreCountryCode(),
                 StoreLocale.tagFor(store.getStoreCountryCode())
         );
-        if (fields.isEmpty()) return new CachedPersonalization(true, rule.getFields().isEmpty()
+        if (fields.isEmpty() && variantFields.isEmpty()) return new CachedPersonalization(true, activeFields.isEmpty()
                 ? PersonalizationResponse.disabled()
                 : PersonalizationResponse.paused(StoreLocale.tagFor(store.getStoreCountryCode()), PersonalizationStyleResponse.from(store)));
         return new CachedPersonalization(true, new PersonalizationResponse(
                 true,
                 fields,
                 PersonalizationStyleResponse.from(store),
-                StoreLocale.tagFor(store.getStoreCountryCode())
+                StoreLocale.tagFor(store.getStoreCountryCode()),
+                false, false, rule.isVariantRestricted(),
+                rule.usesIndependentVariants() ? List.copyOf(variantFields.keySet()) : rule.getVariantIds(),
+                variantFields
         ));
     }
 

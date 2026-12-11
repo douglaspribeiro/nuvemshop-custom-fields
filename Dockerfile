@@ -5,12 +5,8 @@
 # apenas extrai as camadas do JAR e monta o runtime.
 #
 # Versoes alinhadas com o projeto:
-#   Java runtime: 25, porque pom.xml compila com <release>25</release>
-#   Tomcat: 10.1.41 embarcado pelo spring-boot-starter-web 3.5.0
-#
-# Nao usamos imagem externa de Tomcat aqui. A aplicacao Spring Boot ja inclui o
-# Tomcat correto dentro do JAR; usar tomcat:11 quebraria o alinhamento de versoes
-# e ainda exigiria um WAR que o Maven nao gera.
+#   Java runtime: 25, conforme a versao definida no pom.xml.
+#   Tomcat 11 embarcado no JAR pelo Spring Boot 4.2.
 
 ARG SOURCE_DATE_EPOCH=1577836800
 

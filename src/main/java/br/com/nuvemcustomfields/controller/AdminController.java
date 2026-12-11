@@ -16,6 +16,7 @@ import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.payment.EfiGateway;
 import br.com.nuvemcustomfields.payment.PaymentGatewayException;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
+import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.service.AdminStoreService;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
 import br.com.nuvemcustomfields.service.PaymentSubscriptionService;
@@ -32,6 +33,7 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Controller;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.validation.BindingResult;
 import org.springframework.ui.Model;
@@ -44,6 +46,8 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.text.NumberFormat;
 import java.time.Duration;
@@ -78,6 +82,7 @@ public class AdminController {
     private final PaymentSubscriptionService paymentSubscriptionService;
     private final Messages messages;
     private final MerchantNewsService merchantNews;
+    private final FeatureAccessProperties featureAccess;
 
     public AdminController(
             AdminStoreService adminStoreService,
@@ -90,7 +95,8 @@ public class AdminController {
             NuvemshopProperties nuvemshopProperties,
             PaymentSubscriptionService paymentSubscriptionService,
             Messages messages,
-            MerchantNewsService merchantNews
+            MerchantNewsService merchantNews,
+            FeatureAccessProperties featureAccess
     ) {
         this.adminStoreService = adminStoreService;
         this.integrationLogService = integrationLogService;
@@ -103,6 +109,7 @@ public class AdminController {
         this.paymentSubscriptionService = paymentSubscriptionService;
         this.messages = messages;
         this.merchantNews = merchantNews;
+        this.featureAccess = featureAccess;
     }
 
     @ModelAttribute("nuvemshopClientId")
@@ -129,15 +136,31 @@ public class AdminController {
         }
         LOGGER.debug("admin.index.open store_id={}", store.getStoreId());
         var rules = personalizationAdminService.listRules(store.getStoreId());
+        var configuredFields = personalizationAdminService.countFields(store.getStoreId());
+        var homeProducts = rules.stream().limit(3).toList();
         model.addAttribute("store", store);
         model.addAttribute("rules", rules);
         model.addAttribute("merchantNews", merchantNews.forStore(store));
-        model.addAttribute("configuredFields", personalizationAdminService.countFields(store.getStoreId()));
+        model.addAttribute("configuredFields", configuredFields);
         model.addAttribute("setupRule", rules.isEmpty() ? null : rules.get(0));
+        model.addAttribute("homeProducts", homeProducts);
+        model.addAttribute("homeProductImages", configuredFields > 0 && store.getLayoutVersion() == 2
+                && featureAccess.allows(store.getStoreId(), FeatureAccessProperties.Feature.MERCHANT_INTERFACE_PREVIEW)
+                ? homeProductImages(store, homeProducts) : Map.of());
         model.addAttribute("usage", planLimitService.usage(store, 0));
         model.addAttribute("backofficeStoreMode", Boolean.TRUE.equals(session.getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY)));
         LOGGER.debug("admin.index.loaded store_id={} rules_count={}", store.getStoreId(), rules.size());
         return "admin/index";
+    }
+
+    private Map<Long, String> homeProductImages(Store store, List<PersonalizationRule> products) {
+        try {
+            return apiClient.productImages(store, products.stream().map(PersonalizationRule::getProductId).toList());
+        } catch (RestClientException ex) {
+            LOGGER.debug("admin.index.product_images.unavailable store_id={} error={}",
+                    store.getStoreId(), ex.getClass().getSimpleName());
+            return Map.of();
+        }
     }
 
     @GetMapping("/admin/settings/style")
@@ -188,11 +211,18 @@ public class AdminController {
     }
 
     @GetMapping("/admin/dashboard")
-    public String dashboard(HttpSession session, Model model) {
+    public String dashboard(HttpSession session, Model model, @RequestParam(defaultValue = "") String orderNumber,
+                            @RequestParam(required = false) Long orderId) {
+        if (orderId != null && orderId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         Store store = adminStoreService.requireCurrentStore(session);
         LOGGER.debug("admin.dashboard.open store_id={}", store.getStoreId());
         model.addAttribute("store", store);
-        model.addAttribute("summary", reportService.dashboard(store));
+        String number = orderNumber.strip().replaceFirst("^#(?=[0-9])", "");
+        model.addAttribute("orderNumber", number);
+        model.addAttribute("orderId", orderId);
+        model.addAttribute("summary", orderId == null
+                ? (number.isEmpty() ? reportService.dashboard(store) : reportService.dashboard(store, number))
+                : reportService.dashboardForOrders(store, List.of(orderId)));
         return "admin/dashboard";
     }
 
@@ -627,11 +657,35 @@ public class AdminController {
         return "redirect:/admin/templates/review?key=catalog:" + templateId + "&productId=" + productId;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private br.com.nuvemcustomfields.service.VariantPersonalizationService variantPersonalization;
+
+    @PostMapping("/admin/products/{productId}/variants")
+    public String saveVariantCondition(@PathVariable Long productId,
+            @RequestParam(defaultValue = "false") boolean restricted,
+            @RequestParam(required = false) List<Long> variantIds,
+            @RequestParam(required = false) Long variantId,
+            @RequestParam(defaultValue = "false") boolean independent, HttpSession session,
+            org.springframework.web.servlet.mvc.support.RedirectAttributes redirect) {
+        Store store = adminStoreService.requireCurrentStore(session);
+        try {
+            variantPersonalization.save(store, productId, restricted, variantIds, independent, variantId);
+            redirect.addFlashAttribute("message", messages.get("variant.saved"));
+            return editorRedirect(restricted && independent ? variantId : null);
+        } catch (IllegalArgumentException ex) {
+            redirect.addFlashAttribute("error", messages.get("variant.selection.invalid"));
+        } catch (RuntimeException ex) {
+            redirect.addFlashAttribute("error", messages.get("variant.load.failed"));
+        }
+        return "redirect:/admin/products/" + productId + "/fields";
+    }
+
     @GetMapping("/admin/products/{productId}/fields")
     public String fields(
             @PathVariable Long productId,
             @RequestParam(required = false) String productName,
             @RequestParam(required = false) Long duplicateFieldId,
+            @RequestParam(required = false) Long variantId,
             HttpSession session,
             Model model
     ) {
@@ -640,11 +694,11 @@ public class AdminController {
         if (duplicateFieldId != null) {
             var rule = personalizationAdminService.findRuleWithFields(store.getStoreId(), productId)
                     .orElseThrow(AdminController::duplicateSourceNotFound);
-            var source = rule.getFields().stream()
+            var source = rule.fieldsForVariant(variantId).stream()
                     .filter(field -> field.getId().equals(duplicateFieldId)).findFirst()
                     .orElseThrow(AdminController::duplicateSourceNotFound);
             var initial = DuplicateFieldDraft.create(source, rule.getFields(), messages.get("editor.duplicate.suffix"));
-            populateFieldsModel(store, productId, model, initial);
+            populateFieldsModel(store, productId, model, initial, variantId);
             retainDuplicateDraft(model, duplicateFieldId);
             return "admin/fields";
         }
@@ -666,7 +720,7 @@ public class AdminController {
         }
         PersonalizationRule rule = personalizationAdminService.ensureRule(store.getStoreId(), productId, productName);
         LOGGER.info("admin.fields.rule_ready store_id={} product_id={} rule_id={}", store.getStoreId(), productId, rule.getId());
-        populateFieldsModel(store, productId, model, new FieldForm());
+        populateFieldsModel(store, productId, model, new FieldForm(), variantId);
         return "admin/fields";
     }
 
@@ -676,6 +730,7 @@ public class AdminController {
             @Valid @ModelAttribute("fieldForm") FieldForm fieldForm,
             BindingResult bindingResult,
             @RequestParam(required = false) Long duplicateFieldId,
+            @RequestParam(required = false) Long variantId,
             HttpSession session,
             Model model,
             RedirectAttributes redirectAttributes
@@ -683,34 +738,35 @@ public class AdminController {
         Store store = adminStoreService.requireCurrentStore(session);
         if (duplicateFieldId != null) {
             personalizationAdminService.findRuleWithFields(store.getStoreId(), productId)
-                    .filter(rule -> rule.getFields().stream().anyMatch(field -> field.getId().equals(duplicateFieldId)))
+                    .filter(rule -> rule.fieldsForVariant(variantId).stream().anyMatch(field -> field.getId().equals(duplicateFieldId)))
                     .orElseThrow(AdminController::duplicateSourceNotFound);
             retainDuplicateDraft(model, duplicateFieldId);
         }
         LOGGER.info("admin.fields.add store_id={} product_id={} label={}", store.getStoreId(), productId, fieldForm.getLabel());
         if (bindingResult.hasErrors()) {
             LOGGER.warn("admin.fields.add.validation_error store_id={} product_id={}", store.getStoreId(), productId);
-            model.addAttribute("error", messages.get(fieldForm.isCheckboxSelectionsValid() ? "flash.field.invalid" : fieldForm.getFieldType() == FieldType.QUANTITY_SELECT ? "quantity.limits.invalid" : "checkbox.selections.invalid"));
-            populateFieldsModel(store, productId, model, fieldForm);
+            model.addAttribute("error", messages.get(fieldValidationError(fieldForm)));
+            populateFieldsModel(store, productId, model, fieldForm, variantId);
             return "admin/fields";
         }
         PersonalizationRule rule = personalizationAdminService.requireRuleWithFields(store.getStoreId(), productId);
-        if (!planLimitService.canAddField(store, rule.getId())) {
+        validateFieldScope(store, rule, variantId);
+        if (!canAddScopedField(store, rule, variantId)) {
             LOGGER.warn("admin.fields.add.limit_reached store_id={} product_id={} rule_id={}", store.getStoreId(), productId, rule.getId());
             model.addAttribute("error", messages.get("flash.field.limit"));
-            populateFieldsModel(store, productId, model, fieldForm);
+            populateFieldsModel(store, productId, model, fieldForm, variantId);
             return "admin/fields";
         }
-        try { personalizationAdminService.addField(store.getStoreId(), productId, fieldForm, duplicateFieldId); }
+        try { personalizationAdminService.addField(store.getStoreId(), productId, fieldForm, duplicateFieldId, variantId); }
         catch (IllegalArgumentException exception) {
             model.addAttribute("error", imageConfigurationError(exception));
-            populateFieldsModel(store, productId, model, fieldForm);
+            populateFieldsModel(store, productId, model, fieldForm, variantId);
             return "admin/fields";
         }
         LOGGER.info("admin.fields.add.done store_id={} product_id={}", store.getStoreId(), productId);
         redirectAttributes.addFlashAttribute("message", messages.get("flash.field.created"));
         redirectAttributes.addFlashAttribute("fieldSaved", true);
-        return "redirect:/admin/products/{productId}/fields";
+        return editorRedirect(variantId);
     }
 
     private static org.springframework.web.server.ResponseStatusException duplicateSourceNotFound() {
@@ -726,6 +782,7 @@ public class AdminController {
     public String updateField(
             @PathVariable Long productId,
             @PathVariable Long fieldId,
+            @RequestParam(required = false) Long variantId,
             @Valid @ModelAttribute FieldForm fieldForm,
             BindingResult bindingResult,
             HttpSession session,
@@ -733,18 +790,23 @@ public class AdminController {
             RedirectAttributes redirectAttributes
     ) {
         Store store = adminStoreService.requireCurrentStore(session);
+        var rule = personalizationAdminService.requireRuleWithFields(store.getStoreId(), productId);
+        validateFieldScope(store, rule, variantId);
+        if (rule.fieldsForVariant(variantId).stream().noneMatch(field -> fieldId.equals(field.getId()))) {
+            throw duplicateSourceNotFound();
+        }
         LOGGER.info("admin.fields.update store_id={} product_id={} field_id={}", store.getStoreId(), productId, fieldId);
         if (bindingResult.hasErrors()) {
             LOGGER.warn("admin.fields.update.validation_error store_id={} product_id={} field_id={}", store.getStoreId(), productId, fieldId);
-            populateFieldsModel(store, productId, model, new FieldForm());
+            populateFieldsModel(store, productId, model, new FieldForm(), variantId);
             model.addAttribute("editedFieldId", fieldId);
             model.addAttribute("editedFieldForm", fieldForm);
-            model.addAttribute("error", messages.get(fieldForm.isCheckboxSelectionsValid() ? "flash.field.invalid" : fieldForm.getFieldType() == FieldType.QUANTITY_SELECT ? "quantity.limits.invalid" : "checkbox.selections.invalid"));
+            model.addAttribute("error", messages.get(fieldValidationError(fieldForm)));
             return "admin/fields";
         }
         try { personalizationAdminService.updateField(store.getStoreId(), productId, fieldId, fieldForm); }
         catch (IllegalArgumentException exception) {
-            populateFieldsModel(store, productId, model, new FieldForm());
+            populateFieldsModel(store, productId, model, new FieldForm(), variantId);
             model.addAttribute("editedFieldId", fieldId);
             model.addAttribute("editedFieldForm", fieldForm);
             model.addAttribute("error", imageConfigurationError(exception));
@@ -753,21 +815,27 @@ public class AdminController {
         LOGGER.info("admin.fields.update.done store_id={} product_id={} field_id={}", store.getStoreId(), productId, fieldId);
         redirectAttributes.addFlashAttribute("message", messages.get("flash.field.updated"));
         redirectAttributes.addFlashAttribute("fieldSaved", true);
-        return "redirect:/admin/products/{productId}/fields";
+        return editorRedirect(variantId);
     }
 
     @PostMapping("/admin/products/{productId}/fields/{fieldId}/delete")
     public String deleteField(
             @PathVariable Long productId,
             @PathVariable Long fieldId,
+            @RequestParam(required = false) Long variantId,
             HttpSession session,
             RedirectAttributes redirectAttributes
     ) {
         Store store = adminStoreService.requireCurrentStore(session);
+        var rule = personalizationAdminService.requireRuleWithFields(store.getStoreId(), productId);
+        validateFieldScope(store, rule, variantId);
+        if (rule.fieldsForVariant(variantId).stream().noneMatch(field -> fieldId.equals(field.getId()))) {
+            throw duplicateSourceNotFound();
+        }
         LOGGER.info("admin.fields.delete store_id={} product_id={} field_id={}", store.getStoreId(), productId, fieldId);
         personalizationAdminService.deleteField(store.getStoreId(), productId, fieldId);
         redirectAttributes.addFlashAttribute("message", messages.get("flash.field.deleted"));
-        return "redirect:/admin/products/{productId}/fields";
+        return editorRedirect(variantId);
     }
 
     @PostMapping("/admin/products/{productId}/delete")
@@ -779,11 +847,17 @@ public class AdminController {
         return "redirect:/admin/products";
     }
 
+    private static String fieldValidationError(FieldForm form) {
+        if (!form.isTemporalConfigurationValid()) return "temporal.configuration.invalid";
+        if (form.isCheckboxSelectionsValid()) return "flash.field.invalid";
+        return form.getFieldType() == FieldType.QUANTITY_SELECT ? "quantity.limits.invalid" : "checkbox.selections.invalid";
+    }
+
     private String imageConfigurationError(IllegalArgumentException error) {
         if ("editor.duplicate.unavailable".equals(error.getMessage()) || "flash.field.limit".equals(error.getMessage())) {
             return messages.get(error.getMessage());
         }
-        if ("color.options.invalid".equals(error.getMessage()) || "checkbox.selections.invalid".equals(error.getMessage())
+        if ("temporal.configuration.invalid".equals(error.getMessage()) || "color.options.invalid".equals(error.getMessage()) || "checkbox.selections.invalid".equals(error.getMessage())
                 || "quantity.plan.unavailable".equals(error.getMessage()) || "quantity.limits.invalid".equals(error.getMessage()) || "quantity.columns.invalid".equals(error.getMessage())) return messages.get(error.getMessage());
         if (error instanceof ImagePlanLimitException limit) return messages.get(limit.getMessage(), limit.arguments());
         if (("upload.unavailable".equals(error.getMessage()) || "upload.formats.invalid".equals(error.getMessage()) || "upload.files.invalid".equals(error.getMessage()) || "upload.multiple.ultra".equals(error.getMessage()))) {
@@ -796,19 +870,20 @@ public class AdminController {
     @PostMapping("/admin/products/{productId}/fields/order")
     @ResponseBody
     public org.springframework.http.ResponseEntity<?> reorderFields(@PathVariable Long productId,
-            @RequestBody List<Long> ids, HttpSession session, jakarta.servlet.http.HttpServletRequest request) {
+            @RequestBody List<Long> ids, @RequestParam(required = false) Long variantId, HttpSession session, jakarta.servlet.http.HttpServletRequest request) {
         if (!"field-order".equals(request.getHeader("X-NCF-Action")))
             return org.springframework.http.ResponseEntity.badRequest().build();
         Store store = adminStoreService.requireCurrentStore(session);
         try {
-            personalizationAdminService.reorderFields(store.getStoreId(), productId, ids);
+            validateFieldScope(store, personalizationAdminService.requireRuleWithFields(store.getStoreId(), productId), variantId);
+            personalizationAdminService.reorderFields(store.getStoreId(), productId, ids, variantId);
             return org.springframework.http.ResponseEntity.ok(java.util.Map.of("saved", true));
         } catch (IllegalArgumentException error) {
             return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of("error", messages.get("fields.order.invalid")));
         }
     }
 
-    private void populateFieldsModel(Store store, Long productId, Model model, FieldForm fieldForm) {
+    private void populateFieldsModel(Store store, Long productId, Model model, FieldForm fieldForm, Long variantId) {
         PersonalizationRule rule = personalizationAdminService.requireRuleWithFields(store.getStoreId(), productId);
         LOGGER.info(
                 "admin.fields.model store_id={} product_id={} rule_id={} fields_count={}",
@@ -819,6 +894,27 @@ public class AdminController {
         );
         model.addAttribute("store", store);
         model.addAttribute("rule", rule);
+        Long selected = null;
+        try {
+            var variants = apiClient.listProductVariants(store, productId);
+            model.addAttribute("productVariants", variants);
+            if (rule.usesIndependentVariants()) {
+                selected = variants.stream().map(NuvemshopApiClient.ProductVariant::id)
+                        .filter(id -> variantId == null || variantId.equals(id)).findFirst().orElse(null);
+            }
+            model.addAttribute("hasProductVariants", variants.size() > 1
+                    || variants.stream().anyMatch(variant -> !variant.name().isBlank()));
+            var available = variants.stream().map(NuvemshopApiClient.ProductVariant::id).collect(java.util.stream.Collectors.toSet());
+            model.addAttribute("missingVariantIds", rule.getVariantIds().stream().filter(id -> !available.contains(id)).toList());
+        } catch (RuntimeException ex) {
+            model.addAttribute("variantLoadFailed", true);
+        }
+
+        if (variantId != null && !variantId.equals(selected)) throw duplicateSourceNotFound();
+        var editorFields = rule.usesIndependentVariants() && selected == null
+                ? List.<br.com.nuvemcustomfields.entity.PersonalizationField>of() : rule.fieldsForVariant(selected);
+        model.addAttribute("selectedVariant", selected);
+        model.addAttribute("editorFields", editorFields);
         model.addAttribute("fieldTypes", FieldType.values());
         var unavailableFieldTypes = new java.util.EnumMap<FieldType, String>(FieldType.class);
         if (!store.getEffectivePlan().supportsQuantityOptions()) {
@@ -841,8 +937,27 @@ public class AdminController {
         model.addAttribute("imageProductsUsed", planLimitService.imageProductIds(store.getStoreId()).size());
         model.addAttribute("imageOptionLimit", planLimitService.imageOptionLimit(store.getEffectivePlan()));
         model.addAttribute("fieldForm", fieldForm);
-        model.addAttribute("usage", planLimitService.usage(store, rule.getFields().size()));
-        model.addAttribute("canAddField", planLimitService.canAddField(store, rule.getId()));
+        model.addAttribute("usage", planLimitService.usage(store, editorFields.size()));
+        model.addAttribute("canAddField", (!rule.usesIndependentVariants() || selected != null)
+                && canAddScopedField(store, rule, selected));
+    }
+
+    private boolean canAddScopedField(Store store, PersonalizationRule rule, Long variantId) {
+        if (variantId == null) return planLimitService.canAddField(store, rule.getId());
+        long limit = planLimitService.fieldLimit(store.getEffectivePlan());
+        return limit < 0 || rule.fieldsForVariant(variantId).size() < limit;
+    }
+
+    private void validateFieldScope(Store store, PersonalizationRule rule, Long variantId) {
+        if (rule.usesIndependentVariants() != (variantId != null) || (variantId != null
+                && apiClient.listProductVariants(store, rule.getProductId()).stream()
+                        .noneMatch(variant -> variantId.equals(variant.id())))) {
+            throw duplicateSourceNotFound();
+        }
+    }
+
+    private String editorRedirect(Long variantId) {
+        return "redirect:/admin/products/{productId}/fields" + (variantId == null ? "" : "?variantId=" + variantId);
     }
 
     private Set<Long> configuredProductIds(Iterable<PersonalizationRule> rules) {
@@ -873,14 +988,16 @@ public class AdminController {
                 if (!configured.contains(rule.getProductId())) {
                     continue;
                 }
-                String name = rule.getProductName();
-                if (name == null || name.isBlank()) {
-                    name = page.items().stream()
-                            .filter(product -> product.id().equals(rule.getProductId()))
-                            .map(ProductSummary::name)
-                            .findFirst().orElse(Long.toString(rule.getProductId()));
+                ProductSummary catalogProduct = page.items().stream()
+                        .filter(product -> product.id().equals(rule.getProductId()))
+                        .findFirst().orElse(null);
+                if (catalogProduct != null) {
+                    products.add(catalogProduct);
+                    continue;
                 }
-                products.add(new ProductSummary(rule.getProductId(), name));
+                String name = rule.getProductName();
+                products.add(new ProductSummary(rule.getProductId(),
+                        name == null || name.isBlank() ? rule.getProductId().toString() : name));
             }
         }
         page.items().stream().filter(product -> !configured.contains(product.id())).forEach(products::add);

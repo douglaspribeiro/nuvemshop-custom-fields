@@ -75,6 +75,13 @@
     installQuickBuyFields();
     ready(initialize);
 
+    function normalizeVariantFields(config) {
+        if (!config?.variantFields) return config;
+        const fields = Object.entries(config.variantFields).flatMap(([id, list]) =>
+            list.map(field => ({ ...field, variantId: Number(id) })));
+        return { ...config, fields, independentVariants: true };
+    }
+
     function installQuickBuyFields() {
         const policies = new Map();
         const replaying = new WeakSet();
@@ -95,7 +102,7 @@
                     if (typeof config?.enabled !== "boolean" || (config.enabled && !Array.isArray(config.fields))) {
                         throw new Error("quick_buy_policy_invalid");
                     }
-                    return config;
+                    return normalizeVariantFields(config);
                 }).catch(() => {
                     // Sem política, a página do produto é o caminho para conferir os campos.
                     policies.delete(productId);
@@ -144,19 +151,22 @@
                 if (config.enabled && config.fields.length > 0) {
                     if (!form.querySelector(".ncf-personalization")) {
                         rememberFieldLabels(config.fields);
-                        renderFields(form, config.fields, config.style || styleConfig);
+                        renderFields(form, config.fields, config.style || styleConfig, config);
                         bindProductValidation(form, config.fields);
                     }
                     prepared.add(form);
-                    track("quick_buy_fields", { storeId: storeId, productId: card.dataset.productId });
-                    // Opening the theme panel is safe; an add/submit must wait for buyer input.
-                    const opener = card.querySelector(".js-item-buy-open, .js-quickshop-modal-open, .js-quickshop-open");
-                    const opening = event.type === "click" && control === opener;
-                    if (!opening) {
-                        if (opener) { replaying.add(opener); try { opener.click(); } finally { replaying.delete(opener); } }
-                        const input = form.querySelector(".ncf-personalization input:not([type=hidden]), .ncf-personalization select, .ncf-personalization textarea");
-                        if (input) input.focus();
-                        return;
+                    const allowed = form.ncfSyncVariant ? form.ncfSyncVariant() !== false : true;
+                    if (allowed) {
+                        track("quick_buy_fields", { storeId: storeId, productId: card.dataset.productId });
+                        // Opening the theme panel is safe; an add/submit must wait for buyer input.
+                        const opener = card.querySelector(".js-item-buy-open, .js-quickshop-modal-open, .js-quickshop-open");
+                        const opening = event.type === "click" && control === opener;
+                        if (!opening) {
+                            if (opener) { replaying.add(opener); try { opener.click(); } finally { replaying.delete(opener); } }
+                            const input = form.querySelector(".ncf-personalization input:not([type=hidden]), .ncf-personalization select, .ncf-personalization textarea");
+                            if (input) input.focus();
+                            return;
+                        }
                     }
                 }
                 replaying.add(control);
@@ -209,6 +219,7 @@
 
         track("load_config", { storeId: storeId, productId: productId });
         loadConfig(productId, async function (config) {
+            config = normalizeVariantFields(config);
             const catalog = config?.complements ? await loadComplements(productId) : null;
             if (!form.isConnected) return;
             if (config && config.paused === true) {
@@ -240,7 +251,7 @@
                 // Outra inicialização pode ter concluído durante a consulta/espera pelo SDK.
                 if (form.dataset.ncfInjected === "true" || form.querySelector(".ncf-personalization")) return;
                 form.dataset.ncfInjected = "true";
-                renderFields(form, config.fields, styleConfig);
+                renderFields(form, config.fields, styleConfig, config);
                 if (!installComplements(form, config.fields, catalog)) bindProductValidation(form, config.fields);
                 renderCartProperties();
                 syncCartPropertyColors();
@@ -315,7 +326,7 @@
             }
             const unitPrice = document.createElement("strong");
             unitPrice.className = "ncf-complement-unit-price";
-            unitPrice.textContent = price(Number(item.price)) + " " + say("por unidade", "por unidad");
+            unitPrice.textContent = "+ " + price(Number(item.price)) + " " + say("por unidade", "por unidad");
             description.appendChild(unitPrice);
             const details = document.createElement("div");
             details.className = "ncf-complement-details";
@@ -363,8 +374,7 @@
             quantity.addEventListener("input", update);
             controls.append(decrease, quantity, increase);
             details.append(quantityLabel, controls, subtotal, quantityHint);
-            description.appendChild(details);
-            row.appendChild(description);
+            row.append(description, details);
             panel.appendChild(row);
             update();
             return {item, checkbox, quantity, update};
@@ -763,16 +773,79 @@
         return meta && meta.content ? meta.content : null;
     }
 
-    function renderFields(targetForm, fields, style) {
+    function renderFields(targetForm, fields, style, config) {
         const container = document.createElement("div");
         container.className = "ncf-personalization";
         applyProductTextColor(container, style);
-
-        fields.forEach((field) => {
-            container.appendChild(renderField(field));
-        });
+        const locale = config?.locale || style?.locale || document.documentElement.lang || "";
+        function populate(activeFields = fields) {
+            const nodes = activeFields.map(field => renderField(field, locale, !config?.variantRestricted));
+            if (activeFields.length > 1) {
+                const heading = document.createElement("h3");
+                heading.className = "ncf-fields-title";
+                heading.textContent = locale.toLowerCase().startsWith("es")
+                    ? "Personaliza tu producto" : "Personalize seu produto";
+                nodes.unshift(heading);
+            }
+            container.replaceChildren(...nodes);
+        }
 
         insertBeforePurchase(targetForm, container);
+        targetForm.ncfVariantConfig = config || null;
+        if (!config?.variantRestricted) {
+            populate();
+            return;
+        }
+
+        let previous;
+        const sync = () => {
+            const selected = Number(formVariantId(targetForm));
+            const allowed = config.variantIds?.includes(selected) === true;
+            const conflictNotice = targetForm.querySelector(".ncf-cart-conflict");
+            if (conflictNotice) conflictNotice.remove();
+            const scope = config.independentVariants ? selected : allowed;
+            if (!Object.is(previous, scope)) {
+                container.querySelectorAll(".ncf-field").forEach(widget =>
+                    widget.dispatchEvent(new Event("ncf-upload-consumed")));
+                container.replaceChildren();
+                container.hidden = !allowed;
+                previous = scope;
+                if (allowed) populate(config.independentVariants ? fields.filter(field => field.variantId === selected) : fields);
+            }
+            return allowed;
+        };
+        targetForm.ncfSyncVariant = sync;
+        targetForm.addEventListener("change", event => {
+            if (!container.contains(event.target)) {
+                sync();
+                setTimeout(sync, 0);
+            }
+        });
+        const observer = new MutationObserver(() => {
+            if (!targetForm.isConnected) observer.disconnect();
+            else sync();
+        });
+        observer.observe(targetForm, {subtree:true, attributes:true, attributeFilter:["value", "checked", "selected"]});
+        sync();
+    }
+
+    function formVariantId(form) {
+        const variant = form.elements.namedItem("variant_id") || form.elements.namedItem("variation_id");
+        if (variant?.value) return variant.value;
+        const raw = form.closest("[data-variants]")?.getAttribute("data-variants");
+        if (!raw) return form.dataset.variantId || null;
+        try {
+            const variants = JSON.parse(raw);
+            const options = [...form.querySelectorAll("select[name^='variation['], input[name^='variation[']:checked")];
+            if (!options.length) return variants.length === 1 ? variants[0].id : null;
+            const matches = variants.filter(candidate => options.every(option => {
+                const index = /^variation\[(\d+)\]$/.exec(option.name)?.[1];
+                return index && String(candidate["option" + index]) === option.value;
+            }));
+            return matches.length === 1 ? matches[0].id : null;
+        } catch {
+            return null;
+        }
     }
 
     function insertBeforePurchase(targetForm, container) {
@@ -817,7 +890,7 @@
         }
         const style = document.createElement("style");
         style.id = "ncf-personalization-style";
-        style.textContent = ".ncf-personalization{display:block;box-sizing:border-box;width:100%;clear:both;margin:16px 0 14px;color:var(--ncf-product-text-color,inherit)}.ncf-field{display:block;margin:0 0 12px}.ncf-label{display:block;margin:0 0 6px;font-weight:700}.ncf-field input,.ncf-field textarea,.ncf-field select{box-sizing:border-box;display:block;width:100%;max-width:100%;min-height:40px;padding:8px 10px;border:1px solid #c8d3d8;border-radius:6px;background:#fff;font:inherit}.ncf-field textarea{min-height:88px;resize:vertical}.ncf-cart-property{color:var(--ncf-cart-property-color,inherit)!important}.ncf-cart-property--dark{color:var(--ncf-cart-property-color,rgba(255,255,255,.88))!important}.ncf-cart-property-list{display:block;margin-top:4px;font-size:.875em;line-height:1.35}.ncf-cart-property-line{display:block}.ncf-cart-property-line b{font-weight:700}[data-testid*='cart' i] [data-testid='product-name-qty'] .text-foreground-medium,.summary-details [data-testid='product-name-qty'] .text-foreground-medium{color:var(--ncf-cart-property-color,inherit)!important}[data-testid*='cart' i] [data-testid='product-name-qty'] .text-sm,.summary-details [data-testid='product-name-qty'] .text-sm{color:var(--ncf-cart-property-color,inherit)!important}";
+        style.textContent = ".ncf-personalization{display:block;box-sizing:border-box;width:100%;clear:both;margin:16px 0 14px;color:var(--ncf-product-text-color,inherit)}.ncf-fields-title{margin:0 0 16px;color:inherit;font-family:inherit;font-size:1.125em;line-height:1.35;font-weight:600}.ncf-field{display:block;margin:0 0 16px}.ncf-label{display:block;margin:0 0 6px;font-weight:700}.ncf-field input,.ncf-field textarea,.ncf-field select{box-sizing:border-box;display:block;width:100%;max-width:100%;min-height:40px;padding:8px 10px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 40%,transparent);border-radius:var(--border-radius,6px);background:var(--main-background,transparent);color:inherit;font:inherit}.ncf-field :is(input,textarea,select,button):focus-visible{outline:2px solid currentColor;outline-offset:2px}.ncf-field select option{background:var(--main-background,Canvas);color:var(--main-foreground,CanvasText)}.ncf-field textarea{min-height:88px;resize:vertical}.ncf-cart-property{color:var(--ncf-cart-property-color,inherit)!important}.ncf-cart-property--dark{color:var(--ncf-cart-property-color,rgba(255,255,255,.88))!important}.ncf-cart-property-list{display:block;margin-top:4px;font-size:.875em;line-height:1.35}.ncf-cart-property-line{display:block}.ncf-cart-property-line b{font-weight:700}[data-testid*='cart' i] [data-testid='product-name-qty'] .text-foreground-medium,.summary-details [data-testid='product-name-qty'] .text-foreground-medium{color:var(--ncf-cart-property-color,inherit)!important}[data-testid*='cart' i] [data-testid='product-name-qty'] .text-sm,.summary-details [data-testid='product-name-qty'] .text-sm{color:var(--ncf-cart-property-color,inherit)!important}";
         style.textContent += `
             .ncf-complements{min-width:0;border:0;padding:0;margin-inline:0}
             .ncf-complements-title{padding:0;margin-bottom:8px;font-size:16px;line-height:1.3;font-weight:700}
@@ -825,21 +898,21 @@
             .ncf-complement+.ncf-complement{margin-top:8px}
             .ncf-complement-borderless{border-color:transparent}
             .ncf-complement-choice{display:flex;align-items:center;gap:8px;margin:0;color:inherit;font-size:17px;line-height:1.3;cursor:pointer}
-            .ncf-complement>img{flex:1 1 38%;width:0;min-width:0;max-height:260px;aspect-ratio:1.08;object-fit:cover;border-radius:12px}
-            .ncf-complement-description{display:grid;flex:1.6 1 180px;min-width:0;gap:6px;overflow-wrap:anywhere;font-size:14px}
+            .ncf-complement>img{flex:0 1 80px;width:min(24%,80px);max-width:24%;min-width:0;aspect-ratio:1;object-fit:cover;border-radius:12px}
+            .ncf-complement-description{display:grid;flex:1 1 0;min-width:0;gap:6px;overflow-wrap:anywhere;font-size:14px}
             .ncf-complement-choice input[type=checkbox]{appearance:auto;position:static;opacity:1;width:20px;height:20px;min-height:0;margin:0;padding:0;flex:none;border-radius:3px;accent-color:var(--ncf-complement-check,var(--ncf-accent));outline:1px solid var(--ncf-complement-check,var(--ncf-accent));outline-offset:-1px}
             .ncf-complement-choice input[type=checkbox]:focus-visible{outline:2px solid var(--ncf-complement-check,currentColor);outline-offset:2px}
             .ncf-complement-details[hidden]{display:none}
-            .ncf-complement-details:not([hidden]){display:grid;gap:6px;margin-top:4px;font-size:13px}
-            .ncf-complement-controls{display:flex;align-items:center;width:fit-content;max-width:100%;border:1px solid var(--ncf-accent);border-radius:8px;overflow:hidden}
-            .ncf-complement-controls button,.ncf-complement-controls input{box-sizing:border-box;height:36px;min-height:36px;margin:0;padding:0;font:inherit;font-weight:700;color:inherit;background:transparent;border:0;border-radius:0;text-align:center;box-shadow:none}
-            .ncf-complement-controls button{width:36px;min-width:0;flex:0 1 36px;background:var(--ncf-tint);font-size:18px;cursor:pointer}
+            .ncf-complement-details:not([hidden]){display:grid;flex:1 0 100%;box-sizing:border-box;min-width:0;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;padding-top:12px;border-top:1px solid var(--ncf-tint);font-size:13px}
+            .ncf-complement-details>strong:first-child,.ncf-complement-details>span{grid-column:1/-1}.ncf-complement-controls{display:flex;align-items:center;width:fit-content;max-width:100%;border:1px solid var(--ncf-accent);border-radius:8px;overflow:hidden}
+            .ncf-complement-controls button,.ncf-complement-controls input{box-sizing:border-box;height:44px;min-height:44px;margin:0;padding:0;font:inherit;font-weight:700;color:inherit;background:transparent;border:0;border-radius:0;text-align:center;box-shadow:none}
+            .ncf-complement-controls button{width:44px;min-width:0;flex:0 1 44px;background:var(--ncf-tint);font-size:18px;cursor:pointer}
             .ncf-complement-controls button:disabled{opacity:.5;cursor:default}
             .ncf-complement-controls :focus-visible{outline:2px solid var(--ncf-accent);outline-offset:-2px}
             .ncf-complement-controls input{appearance:textfield;flex:0 1 54px;min-width:0;width:54px;border-inline:1px solid var(--ncf-accent)}
             .ncf-complement-controls input::-webkit-inner-spin-button{appearance:none}
             .ncf-complement-unit-price,.ncf-complement-total{color:var(--ncf-accent);font-size:16px}
-            .ncf-complement-total{margin-top:4px;padding:6px 9px;border-radius:8px;background:var(--ncf-tint)}
+            .ncf-complement-total{justify-self:end;max-width:100%;overflow-wrap:anywhere;padding:6px 9px;border-radius:8px;background:var(--ncf-tint)}
             .ncf-complement-total:empty{display:none}
             .ncf-complement-square,.ncf-complement-square img,.ncf-complement-square .ncf-complement-controls,.ncf-complement-square .ncf-complement-total{border-radius:0}
             .ncf-complements-status{margin:8px 0 0;font-size:14px}
@@ -876,11 +949,52 @@
         }
         targetForm.dataset.ncfValidationBound = "true";
         let checkingUploads=false,uploadsApproved=false;
+        function legacyCartConflict(form, activeFields) {
+            const variantCfg = form.ncfVariantConfig;
+            if (!variantCfg?.variantRestricted) return false;
+            const variant = Number(formVariantId(form));
+            const prodId = Number(findProductId(form) || findGlobalProductId());
+            if (!Number.isSafeInteger(variant) || variant <= 0 || !Number.isSafeInteger(prodId) || prodId <= 0) return false;
+            const draftProps = {};
+            const controls = Array.from(form.elements);
+            function includeProperty(key) {
+                const input = controls.find(element => element.name === "properties[" + key + "]");
+                const value = input && !input.disabled && typeof input.value === "string" ? input.value.trim() : "";
+                if (value) draftProps[key] = value;
+            }
+            for (const field of activeFields) {
+                includeProperty(field.propertyName || field.label);
+                if (field.id != null && ["DATE", "TIME", "DATE_TIME"].includes(field.fieldType)) {
+                    includeProperty("_ncf_temporal_" + field.id);
+                }
+            }
+            const sig = props => JSON.stringify(Object.entries(props).sort(([a], [b]) => a.localeCompare(b)));
+            const normalizeItemProps = raw => {
+                if (Array.isArray(raw)) return Object.fromEntries(raw.filter(p => p && typeof p === "object")
+                    .map(p => [p.name ?? p.label ?? p.key, String(p.value ?? p.text ?? "").trim()]).filter(([k, v]) => k && v));
+                if (raw && typeof raw === "object") return Object.fromEntries(Object.entries(raw)
+                    .map(([k, v]) => [k, String(v ?? "").trim()]).filter(([k, v]) => k && v));
+                return {};
+            };
+            const items = cartItemsFromEvent || window.LS?.cart?.items || window.LS?.cart?.products || [];
+            const expected = sig(draftProps);
+            return items.some(item => Number(item.product_id ?? item.productId) === prodId
+                && Number(item.variant_id ?? item.variantId) === variant
+                && sig(normalizeItemProps(item.properties)) !== expected);
+        }
+
         const validateFields = (event) => {
-            for (const field of fields) {
+            const allowed = targetForm.ncfSyncVariant?.() !== false;
+            const selected = Number(formVariantId(targetForm));
+            const currentFields = !allowed ? [] : targetForm.ncfVariantConfig?.independentVariants
+                ? fields.filter(field => field.variantId === selected) : fields;
+            const staleConflict = targetForm.querySelector(".ncf-cart-conflict");
+            if (staleConflict) staleConflict.remove();
+            for (const field of currentFields) {
                 const name = "properties[" + (field.propertyName || field.label) + "]";
-                const input = Array.from(targetForm.elements).find(element => element.name === name);
+                const input = Array.from(targetForm.elements).find(element => element.dataset.ncfTemporalProperty === name || element.name === name);
                 if (!input) continue;
+                input.ncfSyncTemporal?.();
                 if(field.fieldType === "FILE_UPLOAD" && ((field.required && !input.value) || (input.value && !/NCF-FILE:[a-f0-9-]{36}$/.test(input.value)))) {
                     event.preventDefault();event.stopImmediatePropagation();
                     const picker=input.closest(".ncf-field").querySelector("input[type=file]");
@@ -905,15 +1019,31 @@
                     return;
                 }
             }
-            const uploads=fields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>Array.from(targetForm.elements).find(element=>element.name==="properties["+(field.propertyName||field.label)+"]")).filter(input=>input&&input.value);
+            if (legacyCartConflict(targetForm, currentFields)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                const notice = document.createElement("p");
+                notice.className = "ncf-cart-conflict";
+                notice.setAttribute("role", "alert");
+                notice.textContent = (targetForm.ncfVariantConfig?.locale || document.documentElement.lang || "").toLowerCase().startsWith("es")
+                    ? "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar."
+                    : "Esta variante já está no carrinho com outros dados. Revise o carrinho antes de continuar.";
+                const anchor = targetForm.querySelector(".ncf-personalization");
+                if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(notice, anchor.nextSibling);
+                else targetForm.appendChild(notice);
+                return;
+            }
+            const uploads=currentFields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>Array.from(targetForm.elements).find(element=>element.name==="properties["+(field.propertyName||field.label)+"]")).filter(input=>input&&input.value);
             if(uploads.length && !uploadsApproved) {
                 event.preventDefault();event.stopImmediatePropagation();if(checkingUploads)return;checkingUploads=true;
                 const button=event.type === "click" ? event.target.closest("button[type='submit'], input[type='submit'], .js-addtocart, .js-buy-now") : event.submitter;
+                const selectedVariant = formVariantId(targetForm);
                 Promise.all(uploads.map(input=>{
                     const widget=input.closest(".ncf-field");
                     if(!widget?.ncfValidateUpload)throw new Error("Envio indisponível. Atualize a página e tente novamente.");
                     return widget.ncfValidateUpload();
                 })).then(()=>{
+                    if (formVariantId(targetForm) !== selectedVariant || targetForm.ncfSyncVariant?.() === false) return;
                     uploadsApproved=true;
                     try{if(button)button.click();else targetForm.requestSubmit();}
                     finally{setTimeout(()=>{uploadsApproved=false;},0);}
@@ -924,7 +1054,7 @@
             }
             if (purchaseComplements?.(event)) return;
             if(event.type === "submit") queueMicrotask(()=>{
-                consumeUploads(targetForm, fields);
+                consumeUploads(targetForm, currentFields);
             });
         };
         targetForm.addEventListener("submit", validateFields, true);
@@ -1249,7 +1379,133 @@
             ? color : surface >= 0.18 ? "#000000" : "#ffffff";
     }
 
-    function renderField(field) {
+    function renderTemporalField(field, wrapper, propertyName, locale) {
+        const input = document.createElement("input");
+        input.type = {DATE: "date", TIME: "time", DATE_TIME: "datetime-local"}[field.fieldType];
+        input.required = Boolean(field.required);
+        if (field.temporalMin) input.min = field.temporalMin;
+        if (field.temporalMax) input.max = field.temporalMax;
+        input.dataset.ncfTemporalProperty = "properties[" + propertyName + "]";
+        const display = document.createElement("input");
+        const canonical = document.createElement("input");
+        display.type = canonical.type = "hidden";
+        display.name = input.dataset.ncfTemporalProperty;
+        if (field.id != null) canonical.name = "properties[_ncf_temporal_" + field.id + "]";
+        const spanish = locale.toLowerCase().startsWith("es");
+        const say = (pt, es) => spanish ? es : pt;
+
+        input.ncfSyncTemporal = () => {
+            input.setCustomValidity("");
+            display.disabled = canonical.disabled = true;
+            const value = input.value;
+            if (!value) return;
+            const type = field.fieldType;
+            const hasDate = type !== "TIME";
+            const hasTime = type !== "DATE";
+            const [date, time] = type === "DATE_TIME" ? value.split("T") : hasDate ? [value, ""] : ["", value];
+            if (type === "DATE_TIME" && value !== date + "T" + time) {
+                input.setCustomValidity(say("Informe uma data ou hora válida no formato indicado.", "Ingresá una fecha u hora válida en el formato indicado."));
+                return;
+            }
+            if (hasTime && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time || "")) {
+                input.setCustomValidity(say("Informe uma data ou hora válida no formato indicado.", "Ingresá una fecha u hora válida en el formato indicado."));
+                return;
+            }
+            const dateStamp = Date.parse(date + "T00:00:00Z");
+            if (hasDate && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith("0000") || !Number.isFinite(dateStamp) || new Date(dateStamp).toISOString().slice(0, 10) !== date)) {
+                input.setCustomValidity(say("Informe uma data ou hora válida no formato indicado.", "Ingresá una fecha u hora válida en el formato indicado."));
+                return;
+            }
+            if ((field.temporalMin && value < field.temporalMin) || (field.temporalMax && value > field.temporalMax)) {
+                input.setCustomValidity(say("Informe um valor dentro dos limites permitidos.", "Ingresá un valor dentro de los límites permitidos."));
+                return;
+            }
+            const weekday = new Date(dateStamp).getUTCDay() || 7;
+            if (hasDate && field.temporalDays && !field.temporalDays.split(",").includes(String(weekday))) {
+                input.setCustomValidity(say("Selecione um dia da semana permitido.", "Seleccioná un día de la semana permitido."));
+                return;
+            }
+            const zone = type === "DATE_TIME" ? field.temporalZone : null;
+            const instant = zone ? resolveTemporalInstant(value, zone) : value;
+            if (!instant) {
+                input.setCustomValidity(say("Escolha um horário que ocorra uma única vez no fuso da loja.", "Elegí un horario que ocurra una sola vez en la zona horaria de la tienda."));
+                return;
+            }
+            const localized = [hasDate ? date.split("-").reverse().join("/") : "", time].filter(Boolean).join(" ");
+            display.value = zone ? localized + " (" + zone + ")" : localized;
+            canonical.value = instant;
+            display.disabled = canonical.disabled = false;
+        };
+        input.addEventListener("input", input.ncfSyncTemporal);
+        input.addEventListener("change", input.ncfSyncTemporal);
+        input.ncfSyncTemporal();
+        wrapper.append(input, display, canonical);
+        const hintText = formatTemporalRestrictionsHint(field, spanish);
+        if (hintText) {
+            const hint = document.createElement("small");
+            hint.className = "ncf-temporal-help";
+            hint.textContent = hintText;
+            wrapper.append(hint);
+        }
+        return wrapper;
+    }
+
+    function formatTemporalBound(value) {
+        const parts = String(value).split("T");
+        if (/^\d{4}-\d{2}-\d{2}$/.test(parts[0])) {
+            const date = parts[0].split("-").reverse().join("/");
+            return parts[1] ? date + " " + parts[1] : date;
+        }
+        return String(value);
+    }
+
+    function formatTemporalRestrictionsHint(field, spanish) {
+        const parts = [];
+        if (field.temporalMin && field.temporalMax) {
+            parts.push("De " + formatTemporalBound(field.temporalMin) + " a " + formatTemporalBound(field.temporalMax));
+        } else if (field.temporalMin) {
+            parts.push((spanish ? "Desde " : "A partir de ") + formatTemporalBound(field.temporalMin));
+        } else if (field.temporalMax) {
+            parts.push((spanish ? "Hasta " : "Até ") + formatTemporalBound(field.temporalMax));
+        }
+        if (field.fieldType !== "TIME" && field.temporalDays) {
+            const names = spanish
+                ? ["", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+                : ["", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+            const days = field.temporalDays.split(",").map(day => names[Number(day)]).filter(Boolean);
+            if (days.length) {
+                parts.push((spanish ? "Días permitidos: " : "Dias permitidos: ") + days.join(", "));
+            }
+        }
+        if (field.fieldType === "DATE_TIME" && field.temporalZone) {
+            parts.push((spanish ? "Zona horaria: " : "Fuso: ") + field.temporalZone);
+        }
+        return parts.join(" · ");
+    }
+
+    // Keep the legacy instant resolution in sync with storefront/temporal-fields.ts.
+    function resolveTemporalInstant(local, zone) {
+        try {
+            const clock = new Intl.DateTimeFormat("en-CA", {
+                timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+                hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+            });
+            const wallAt = stamp => {
+                const parts = Object.fromEntries(clock.formatToParts(stamp).map(part => [part.type, part.value]));
+                return parts.year.padStart(4, "0") + "-" + parts.month + "-" + parts.day + "T" + parts.hour + ":" + parts.minute + ":" + parts.second;
+            };
+            const localSeconds = local + ":00";
+            const wall = Date.parse(localSeconds + "Z");
+            const day = 86400000;
+            const offsets = new Set([wall - day, wall, wall + day].map(stamp => Date.parse(wallAt(stamp) + "Z") - stamp));
+            const matches = [...offsets].map(offset => wall - offset).filter(stamp => wallAt(stamp) === localSeconds);
+            return matches.length === 1 ? new Date(matches[0]).toISOString() : null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function renderField(field, locale, restoreUploads = true) {
         if (field.fieldType === "FILE_UPLOAD") {
             const host=document.createElement("div");host.className="ncf-field";
             const blocked=document.createElement("input");blocked.name="properties["+(field.propertyName||field.label)+"]";
@@ -1258,7 +1514,7 @@
             const text=document.createElement("p");text.textContent=field.label+" — Carregando envio de arquivo…";host.append(text,blocked);
             const mount=()=>{
                 if(!window.ncfBuyerUploadControl || !host.isConnected)return;
-                const control=window.ncfBuyerUploadControl(Number(storeId),Number(field.productId || findProductId(findProductForm())),field);
+                const control=window.ncfBuyerUploadControl(Number(storeId),Number(field.productId || findProductId(host.closest("form"))),field,restoreUploads);
                 host.replaceChildren(control.wrapper);
             };
             if(window.ncfBuyerUploadControl) setTimeout(mount,0);
@@ -1280,6 +1536,10 @@
         text.className = "ncf-label";
         text.textContent = field.label;
         wrapper.appendChild(text);
+
+        if (["DATE", "TIME", "DATE_TIME"].includes(field.fieldType)) {
+            return renderTemporalField(field, wrapper, field.propertyName || field.label, locale);
+        }
 
         const input = createInput(field);
         input.name = "properties[" + (field.propertyName || field.label) + "]";
@@ -1320,7 +1580,7 @@
             const button=document.createElement('button');button.type='button';button.dataset.value=option.label;
             button.style.cssText='display:flex;align-items:center;gap:8px;min-height:44px;max-width:100%;overflow-wrap:anywhere;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit;font:inherit;padding:8px 12px;cursor:pointer';
             const chip=document.createElement('span');chip.setAttribute('aria-hidden','true');
-            chip.style.cssText='display:inline-block;width:28px;height:28px;flex-shrink:0;border:1px solid #777;border-radius:50%';chip.style.backgroundColor=option.color;
+            chip.style.cssText='display:inline-block;width:28px;height:28px;flex-shrink:0;border:1px solid currentColor;border-radius:50%';chip.style.backgroundColor=option.color;
             const name=document.createElement('span');name.textContent=option.label;button.append(chip,name);
             button.addEventListener('click',()=>{select.value=option.label;select.dispatchEvent(new Event('change',{bubbles:true}));});
             buttons.push(button);group.append(button);
@@ -1478,7 +1738,7 @@
         (field.imageOptions || []).forEach(option => {
             const card = document.createElement("div");
             const button = document.createElement("button");button.type = "button";button.dataset.value = option.label;
-            button.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;padding:8px;border:1px solid #c8d3d8;border-radius:8px;background:transparent;color:inherit;font:inherit";
+            button.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;padding:8px;border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:8px;background:transparent;color:inherit;font:inherit";
             const image = document.createElement("img");image.src = new URL(option.thumbnailUrl, apiOrigin).href;image.alt = option.label;
             image.loading = "lazy";image.width = 120;image.height = 120;image.style.objectFit = "contain";
             const name = document.createElement("span");name.textContent = option.label;button.append(image,name);
@@ -1492,7 +1752,7 @@
             }
             grid.append(card);buttons.push(button);
         });
-        function highlight() {buttons.forEach(button => {const selected = button.dataset.value === select.value;button.setAttribute("aria-pressed",String(selected));button.style.border = selected ? "2px solid #1976d2" : "1px solid #c8d3d8";});}
+        function highlight() {buttons.forEach(button => {const selected = button.dataset.value === select.value;button.setAttribute("aria-pressed",String(selected));button.style.border = selected ? "2px solid currentColor" : "1px solid color-mix(in srgb,currentColor 40%,transparent)";});}
         select.addEventListener("change",highlight);highlight();
         return grid;
     }

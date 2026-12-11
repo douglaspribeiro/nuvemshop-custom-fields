@@ -4,6 +4,7 @@
 <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}"><th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>    <th:block th:replace="~{fragments/local-time :: script}"></th:block>
     <th:block th:replace="~{fragments/analytics :: googleAnalytics}"></th:block>
     <th:block th:replace="~{fragments/analytics :: billingEvents('upgrade_review')}"></th:block>
+    <th:block th:replace="~{fragments/merchant-shell :: workspaceStylesheet}"></th:block>
 </head>
 <body class="merchant-page"><main class="shell merchant-upgrade-page">
 <div class="flash error" th:if="${error}" th:text="${error}" role="alert"></div>

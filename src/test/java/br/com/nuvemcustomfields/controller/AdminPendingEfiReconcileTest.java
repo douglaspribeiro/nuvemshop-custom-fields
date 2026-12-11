@@ -57,7 +57,8 @@ class AdminPendingEfiReconcileTest {
         final AdminController controller = new AdminController(stores, mock(IntegrationLogService.class),
                 mock(NuvemshopApiClient.class), mock(NicheTemplateService.class), mock(PlanLimitService.class),
                 personalization, mock(ReportService.class),
-                mock(NuvemshopProperties.class), payments, mock(Messages.class), mock(MerchantNewsService.class));
+                mock(NuvemshopProperties.class), payments, mock(Messages.class), mock(MerchantNewsService.class),
+                mock(br.com.nuvemcustomfields.properties.FeatureAccessProperties.class));
 
         Fixture() {
             Store store = new Store();

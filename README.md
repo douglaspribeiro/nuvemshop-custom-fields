@@ -22,7 +22,7 @@ As definicoes de produto e arquitetura estao mantidas no roadmap do portfolio:
 ## Stack
 
 - Java 25
-- Spring Boot 3.5
+- Spring Boot 4.2
 - Maven
 - Spring MVC + Thymeleaf
 - Spring Data JPA
@@ -40,6 +40,12 @@ o Node local e as dependências em `node_modules/` são preservados.
 
 Use o build sem `-Dskip.frontend=true` depois de limpar: essa opção pula a geração
 dos bundles e, com `dist/` removido, eles não serão incluídos no pacote.
+
+`scripts/push-docker-stag.sh --bundles-only [commit]` gera os scripts do
+Partner Portal para staging a partir do commit indicado (por padrão, `HEAD`).
+Os arquivos ficam em `src/main/frontend/dist-stag/sha-<commit>/`. O build da
+imagem de staging também exporta para esse diretório antes de publicar a imagem.
+`NC_STAG_BUNDLE_DIR` permite escolher outro destino.
 
 ## E-mail de resposta do suporte (AWS SES)
 

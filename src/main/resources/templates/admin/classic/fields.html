@@ -25,8 +25,7 @@
     <p class="notice" th:if="${message}" th:text="${message}">Mensagem</p>
     <p class="notice error" th:if="${error}" th:text="${error}">Erro</p>
 
-    <p class="notice warning" th:if="${planPausedProductIds != null and planPausedProductIds.contains(rule.productId)}" th:text="#{plan.pause.detail}">Configuração pausada pelo plano.</p>
-    <section class="panel merchant-ftue-banner" th:if="${#lists.isEmpty(rule.fields)}">
+    <section class="panel merchant-ftue-banner" th:if="${#lists.isEmpty(editorFields)}">
         <span class="merchant-step-number" aria-hidden="true">2</span>
         <div><strong th:text="#{merchant.ftue.create}">Crie o primeiro campo</strong>
             <p th:text="#{merchant.ftue.fields.detail}">Dê um nome ao campo, escolha o tipo e salve. Você poderá editar depois.</p></div>
@@ -37,11 +36,12 @@
             <nav class="panel field-jump-card" th:aria-label="#{editor.navigation}">
                 <h2 th:text="#{admin.fields.list.title}"></h2>
                 <ul>
-                    <li th:each="field : ${rule.fields}"><a data-field-jump th:href="${'#configured-field-' + field.id}" th:text="${field.label}"></a></li>
+                    <li th:each="field : ${editorFields}"><a data-field-jump th:href="${'#configured-field-' + field.id}" th:text="${field.label}"></a></li>
                     <li th:if="${canAddField}"><a class="field-jump-add" data-field-jump href="#new-field"><span aria-hidden="true">＋ </span><span th:text="#{editor.add}"></span></a></li>
                     <li th:unless="${canAddField}"><a class="field-jump-add" href="#field-limit" th:text="#{editor.add}"></a></li>
                 </ul>
             </nav>
+            <th:block th:replace="~{fragments/field-editor :: variants}"></th:block>
             <section class="panel field-plan-summary" th:classappend="${planNeedsAttention} ? 'field-plan-attention'">
                     <div>
                         <h2 th:with="planName=#{'plan.' + ${store.effectivePlan.name()}}" th:text="#{plan.title(${planName})}">Plano FREE</h2>
@@ -62,23 +62,24 @@
         <div class="field-editor-main">
 
 
-        <div class="panel" th:unless="${#lists.isEmpty(rule.fields)}">
+        <div class="panel" th:unless="${#lists.isEmpty(editorFields)}">
             <div class="panel-title">
                 <h2 th:text="${canAddField} ? #{admin.fields.list.title} : #{merchant.fields.edit.title}">Editar campos existentes</h2>
-                <span class="muted" th:text="#{admin.fields.list.count(${#lists.size(rule.fields)})}">0 campos</span>
+                <span class="muted" th:text="#{admin.fields.list.count(${#lists.size(editorFields)})}">0 campos</span>
             </div>
             <p class="muted" th:unless="${canAddField}" th:text="#{merchant.fields.edit.description}">Você pode editar e salvar os campos atuais normalmente.</p>
 
-            <div class="empty" th:if="${#lists.isEmpty(rule.fields)}" th:text="#{admin.fields.list.empty}">
+            <div class="empty" th:if="${#lists.isEmpty(editorFields)}" th:text="#{admin.fields.list.empty}">
                 Este produto ainda nao tem campos.
             </div>
 
             <div class="field-list">
-                <details class="field-item" th:id="${'configured-field-' + field.id}" th:each="field, position : ${rule.fields}" th:open="${position.first or (editedFieldId != null and editedFieldId == field.id)}" th:with="draft=${editedFieldId != null and editedFieldId == field.id ? editedFieldForm : field}">
+                <details class="field-item" th:id="${'configured-field-' + field.id}" th:each="field, position : ${editorFields}" th:open="${position.first or (editedFieldId != null and editedFieldId == field.id)}" th:with="draft=${editedFieldId != null and editedFieldId == field.id ? editedFieldForm : field}">
                     <summary class="field-summary"><span><strong th:text="${draft.label}"></strong><small th:text="#{'field.type.' + ${draft.fieldType}}"></small></span><span class="field-edit-label" th:text="#{editor.edit}"></span></summary>
                     <form class="form field-editor-form image-options-form"
                           th:action="@{/admin/products/{productId}/fields/{fieldId}(productId=${rule.productId},fieldId=${field.id})}"
                           method="post">
+                        <input type="hidden" name="variantId" th:if="${selectedVariant != null}" th:value="${selectedVariant}">
                         <label>
                             <span th:text="#{admin.fields.label}">Label</span>
                     <small class="field-help" th:text="#{editor.label.help}"></small>
@@ -113,6 +114,7 @@
                         <label class="field-checkbox-limits" hidden><span th:attr="data-checkbox-text=#{checkbox.max.selections},data-quantity-text=#{quantity.max.total}" th:text="#{checkbox.max.selections}"></span><input name="maxSelections" type="number" min="1" th:value="${draft.maxSelections}" th:placeholder="#{checkbox.selections.unlimited}"></label>
                         <small class="field-help field-checkbox-limits" hidden th:attr="data-checkbox-text=#{checkbox.selections.help},data-quantity-text=#{quantity.help}" th:text="#{checkbox.selections.help}"></small>
                         <input type="hidden" name="validationPattern" th:value="${draft.validationPattern}">
+                        <th:block th:replace="~{fragments/field-editor :: temporal(${draft})}"></th:block>
                         <th:block th:replace="~{fragments/field-editor :: validation}"></th:block>
                         <label class="field-quantity-layout" hidden><span th:text="#{quantity.columns}"></span><select name="quantityColumns"><option value="1" th:selected="${draft.quantityColumns == 1}" th:text="#{quantity.columns.1}"></option><option value="2" th:selected="${draft.quantityColumns == 2}" th:text="#{quantity.columns.2}"></option><option value="3" th:selected="${draft.quantityColumns == 3}" th:text="#{quantity.columns.3}"></option></select><small class="field-help" th:text="#{quantity.columns.help}"></small></label>
 <small class="field-help field-quantity-help" hidden th:text="#{quantity.plan.help}"></small>
@@ -166,17 +168,19 @@
                     </form>
                     <form th:action="@{/admin/products/{productId}/fields/{fieldId}/delete(productId=${rule.productId},fieldId=${field.id})}"
                           method="post">
+                        <input type="hidden" name="variantId" th:if="${selectedVariant != null}" th:value="${selectedVariant}">
                         <button class="button danger small" type="submit" th:text="#{admin.fields.delete}">Excluir campo</button>
                     </form>
                 </details>
             </div>
         </div>
 
-        <details id="new-field" class="panel field-create-panel" th:if="${canAddField}" th:open="${#lists.isEmpty(rule.fields) or (error != null and editedFieldId == null)}">
+        <details id="new-field" class="panel field-create-panel" th:if="${canAddField}" th:open="${#lists.isEmpty(editorFields) or (error != null and editedFieldId == null)}">
             <summary class="field-create-summary"><span th:text="#{editor.add}">Adicionar novo campo</span><small th:text="#{editor.add.help}"></small></summary>
             <p class="field-help" th:text="#{editor.new.help}"></p>
             <form class="form field-editor-form preview-source image-options-form" th:action="@{/admin/products/{productId}/fields(productId=${rule.productId})}"
                   th:object="${fieldForm}" method="post">
+                    <input type="hidden" name="variantId" th:if="${selectedVariant != null}" th:value="${selectedVariant}">
                 <label>
                     <span th:text="#{admin.fields.label}">Label</span>
                     <small class="field-help" th:text="#{editor.label.help}"></small>
@@ -208,6 +212,7 @@
                 <label class="field-checkbox-limits" hidden><span th:attr="data-checkbox-text=#{checkbox.max.selections},data-quantity-text=#{quantity.max.total}" th:text="#{checkbox.max.selections}"></span><input name="maxSelections" type="number" min="1" th:value="${fieldForm.maxSelections}" th:placeholder="#{checkbox.selections.unlimited}"></label>
                 <small class="field-help field-checkbox-limits" hidden th:attr="data-checkbox-text=#{checkbox.selections.help},data-quantity-text=#{quantity.help}" th:text="#{checkbox.selections.help}"></small>
                 <input type="hidden" th:field="*{validationPattern}">
+                <th:block th:replace="~{fragments/field-editor :: temporal(${fieldForm})}"></th:block>
                 <th:block th:replace="~{fragments/field-editor :: validation}"></th:block>
                 <label class="field-quantity-layout" hidden><span th:text="#{quantity.columns}"></span><select name="quantityColumns"><option value="1" th:selected="${fieldForm.quantityColumns == 1}" th:text="#{quantity.columns.1}"></option><option value="2" th:selected="${fieldForm.quantityColumns == 2}" th:text="#{quantity.columns.2}"></option><option value="3" th:selected="${fieldForm.quantityColumns == 3}" th:text="#{quantity.columns.3}"></option></select><small class="field-help" th:text="#{quantity.columns.help}"></small></label>
 <small class="field-help field-quantity-help" hidden th:text="#{quantity.plan.help}"></small>
@@ -270,7 +275,7 @@
     <section class="panel field-template-save-panel">
         <h2 th:text="#{template.save.product}">Salvar como template</h2>
         <p class="muted" th:text="#{template.save.product.help}"></p>
-        <button type="button" class="button" data-save-product-template th:attr="data-product-id=${rule.productId},data-name=${rule.productName}" th:text="#{template.save.product}"></button>
+        <button type="button" class="button" data-save-product-template th:unless="${rule.usesIndependentVariants()}" th:attr="data-product-id=${rule.productId},data-name=${rule.productName}" th:text="#{template.save.product}"></button>
         <p id="template-status" role="status" aria-live="polite"></p>
     </section>
 </main>

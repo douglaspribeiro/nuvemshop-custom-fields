@@ -3,8 +3,8 @@
 <body>
 <header class="merchant-topbar" th:fragment="navigation(active)">
     <div class="merchant-topbar-inner">
-        <a class="merchant-brand" th:href="@{/admin}" aria-label="Campos Personalizados">
-            <span class="merchant-brand-mark" aria-hidden="true">C</span>
+        <a class="merchant-brand" th:href="@{/admin}" th:aria-label="#{common.app.name}">
+            <img th:src="@{/images/logo.gif}" width="36" height="36" alt="">
             <span class="merchant-brand-copy"><strong th:text="#{common.app.name}">Campos Personalizados</strong><small th:text="#{merchant.brand.subtitle}">Painel da loja</small></span>
         </a>
         <div class="merchant-store" th:if="${store != null}">
@@ -27,8 +27,9 @@
     </nav>
     <div class="shell notice warning" role="status" th:if="${active != 'overview' and planPausedProductIds != null and !#sets.isEmpty(planPausedProductIds)}">
         <strong th:text="#{plan.pause.status}">Pausado pelo plano</strong>
-        <span th:text="#{plan.pause.detail}">Suas configurações continuam salvas.</span>
-        <a th:href="@{/admin/billing}" th:text="#{plan.pause.action}">Reativar assinatura</a>
+        <span th:text="${store?.manualPlanOverride == true} ? #{plan.pause.detail.manual} : #{plan.pause.detail}">Suas configurações continuam salvas.</span>
+        <a th:if="${store?.manualPlanOverride == true}" th:href="@{/admin/products}" th:text="#{merchant.status.products}">Ver configurações</a>
+        <a th:unless="${store?.manualPlanOverride == true}" th:href="@{/admin/billing}" th:text="#{plan.pause.action}">Reativar assinatura</a>
     </div>
 </header>
 </body>

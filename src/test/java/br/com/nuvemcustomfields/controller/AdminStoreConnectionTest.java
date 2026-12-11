@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpSession;
@@ -92,6 +92,13 @@ class AdminStoreConnectionTest {
                         : not(containsString("href=\"/admin/reconnect/authorize\""))));
         assertThat(stores.findActiveByStoreId(STORE_ID)).isPresent();
         assertThat(syncs.findById(STORE_ID).orElseThrow().getLastError()).isEqualTo(error);
+    }
+
+    @Test
+    void iframeEntryUsesNexoBootstrapEvenWithAnExistingSession() throws Exception {
+        mvc.perform(get("/admin/embedded").header("Sec-Fetch-Dest", "iframe").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-mode=\"bootstrap\"")));
     }
 
     @Test

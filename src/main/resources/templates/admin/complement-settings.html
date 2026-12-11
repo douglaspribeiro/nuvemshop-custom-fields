@@ -6,11 +6,12 @@
     <title th:text="#{complements.settings.title}">Configurações</title>
     <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
     <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
+    <th:block th:replace="~{fragments/merchant-shell :: workspaceStylesheet}"></th:block>
 </head>
 <body class="merchant-page">
 <th:block th:replace="~{fragments/merchant-shell :: navigation('complements-settings')}"></th:block>
 <main class="shell">
-    <h1 th:text="#{complements.settings.title}">Configurações</h1>
+    <header class="page-header"><h1 th:text="#{complements.settings.title}">Configurações</h1></header>
     <section class="panel">
         <h2 th:text="#{complements.settings.installation}">Instalação</h2>
         <p th:text="#{complements.settings.active}">Ativa nesta loja</p>

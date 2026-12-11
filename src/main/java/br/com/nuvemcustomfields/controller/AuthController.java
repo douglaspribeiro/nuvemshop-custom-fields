@@ -33,12 +33,6 @@ public class AuthController {
         this.authService = authService;
     }
 
-    @GetMapping("/")
-    public String root() {
-        LOGGER.debug("public.landing.open");
-        return "public/landing";
-    }
-
     @GetMapping("/install")
     public RedirectView install(HttpSession session) {
         session.removeAttribute(OAUTH_RECONNECT_STORE);
