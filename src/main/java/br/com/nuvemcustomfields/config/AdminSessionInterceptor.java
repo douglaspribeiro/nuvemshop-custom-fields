@@ -39,13 +39,14 @@ public class AdminSessionInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
-        if (ComplementInstallations.standalone(request.getSession(false))
-                && !Boolean.TRUE.equals(request.getSession(false).getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY))) {
-            String path = request.getRequestURI().substring(request.getContextPath().length());
-            if (path.equals(ComplementInstallations.PANEL_PATH)
-                    || path.startsWith(ComplementInstallations.PANEL_PATH + "/")) return true;
-            response.sendRedirect(request.getContextPath() + ComplementInstallations.PANEL_PATH);
-            return false;
+        if (ComplementInstallations.standalone(request.getSession(false))) {
+            if (!Boolean.TRUE.equals(request.getSession(false).getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY))) {
+                String path = request.getRequestURI().substring(request.getContextPath().length());
+                if (path.equals(ComplementInstallations.PANEL_PATH)
+                        || path.startsWith(ComplementInstallations.PANEL_PATH + "/")) return true;
+                response.sendRedirect(request.getContextPath() + ComplementInstallations.PANEL_PATH);
+                return false;
+            }
         }
         Object storeId = request.getSession().getAttribute(STORE_SESSION_KEY);
         if (storeId instanceof Long id) {
