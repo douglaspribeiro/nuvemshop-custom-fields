@@ -64,34 +64,41 @@ class NuvemshopApiClientTest {
         server.verify();
     }
 
-    @Test
-    void emptyOrdersRangeIsReturnedAsEmptyArray() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {1, 2})
+    void returnsEmptyArrayWhenApiReportsThePreviousPageAsLast(int page) {
         RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
-        server.expect(requestTo("https://api.example.com/v1/123/orders?page=1&per_page=200"))
+        server.expect(requestTo("https://api.example.com/v1/123/orders?page=" + page + "&per_page=200"))
                 .andRespond(withStatus(HttpStatus.NOT_FOUND)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"code\":404,\"description\":\"Last page is 0\"}"));
+                        .body("{\"code\":404,\"description\":\"Last page is " + (page - 1) + "\"}"));
 
-        assertThat(client.listOrdersForSales(store(), 1, 200, null, null, null, null))
+        assertThat(client.listOrdersForSales(store(), page, 200, null, null, null, null))
                 .isEmpty();
         server.verify();
     }
 
-    @Test
-    void otherOrdersNotFoundErrorsArePropagated() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "{\"code\":404,\"description\":\"Store not found\"}",
+            "{\"code\":404,\"description\":\"Last page is 0\"}",
+            "{\"code\":404,\"description\":\"Last page is 1 (cached)\"}",
+            "not-json"
+    })
+    void otherOrdersNotFoundErrorsArePropagated(String response) {
         RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
-        server.expect(requestTo("https://api.example.com/v1/123/orders?page=1&per_page=200"))
+        server.expect(requestTo("https://api.example.com/v1/123/orders?page=2&per_page=200"))
                 .andRespond(withStatus(HttpStatus.NOT_FOUND)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"code\":404,\"description\":\"Store not found\"}"));
+                        .body(response));
 
-        assertThatThrownBy(() -> client.listOrdersForSales(store(), 1, 200, null, null, null, null))
+        assertThatThrownBy(() -> client.listOrdersForSales(store(), 2, 200, null, null, null, null))
                 .isInstanceOf(HttpClientErrorException.NotFound.class);
         server.verify();
     }
