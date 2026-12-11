@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -28,7 +29,10 @@ public class WebhookRegistrationService {
     private final NuvemshopApiClient apiClient;
     private final NuvemshopProperties properties;
 
-    public WebhookRegistrationService(NuvemshopApiClient apiClient, NuvemshopProperties properties) {
+    private final FeatureAccessProperties features;
+    public WebhookRegistrationService(NuvemshopApiClient apiClient, NuvemshopProperties properties,
+            FeatureAccessProperties features) {
+        this.features = features;
         this.apiClient = apiClient;
         this.properties = properties;
     }
@@ -44,7 +48,10 @@ public class WebhookRegistrationService {
             return;
         }
         JsonNode existing = apiClient.listWebhooks(store);
-        for (String event : REQUIRED_EVENTS) {
+        var events = new java.util.LinkedHashSet<>(REQUIRED_EVENTS);
+        if (features.allows(store.getStoreId(),FeatureAccessProperties.Feature.RESTOCK))
+            events.add("product/updated");
+        for (String event : events) {
             if (!hasWebhook(existing, event)) {
                 LOGGER.info("webhook.registration.create store_id={} event={}", store.getStoreId(), event);
                 apiClient.createWebhook(store, event, properties.appBaseUrl() + "/webhooks/nuvemshop");

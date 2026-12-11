@@ -6,6 +6,7 @@ import br.com.nuvemcustomfields.entity.LivePreviewComposition;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
+import java.util.Map;
 
 /**
  * `locale` viaja junto porque o script de vitrine roda em Web Worker sem acesso ao DOM:
@@ -20,17 +21,18 @@ public record PersonalizationResponse(
         @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean complements,
         @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean variantRestricted,
         @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Long> variantIds,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<Long, List<FieldResponse>> variantFields,
         @JsonInclude(JsonInclude.Include.NON_NULL) Preview livePreview,
         @JsonInclude(JsonInclude.Include.NON_EMPTY) List<PreviewFace> livePreviewFaces,
         @JsonInclude(JsonInclude.Include.NON_NULL) String livePreviewRevision
 ) {
 
     public PersonalizationResponse(boolean enabled, List<FieldResponse> fields, PersonalizationStyleResponse style, String locale) {
-        this(enabled, fields, style, locale, false, false, false, List.of(), null, List.of(), null);
+        this(enabled, fields, style, locale, false, false, false, List.of(), Map.of(), null, List.of(), null);
     }
 
     public PersonalizationResponse withComplements() {
-        return new PersonalizationResponse(enabled, fields, style, locale, paused, true, variantRestricted, variantIds, livePreview, livePreviewFaces, livePreviewRevision);
+        return new PersonalizationResponse(enabled, fields, style, locale, paused, true, variantRestricted, variantIds, variantFields, livePreview, livePreviewFaces, livePreviewRevision);
     }
 
     public record Preview(String imageUrl, Long fieldId, int left, int top, int width, int height) {}
@@ -40,12 +42,12 @@ public record PersonalizationResponse(
     public record PreviewVariantImage(Long variantId, String imageUrl) {}
 
     public PersonalizationResponse withLivePreview(LivePreview value) {
-        return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, variantRestricted, variantIds, legacy(value), List.of(), livePreviewRevision);
+        return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, variantRestricted, variantIds, variantFields, legacy(value), List.of(), livePreviewRevision);
     }
 
     public PersonalizationResponse withLivePreviewFaces(List<LivePreviewComposition.Face> faces) {
         if (faces.isEmpty()) return this;
-        return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, variantRestricted, variantIds,
+        return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, variantRestricted, variantIds, variantFields,
                 legacy(faces.getFirst().legacy()),
                 faces.stream().map(face -> new PreviewFace(face.name(), face.imageUrl(), face.areas(),
                         face.variantImages().stream().map(image -> new PreviewVariantImage(image.variantId(), image.imageUrl())).toList())).toList(), livePreviewRevision);
@@ -53,7 +55,7 @@ public record PersonalizationResponse(
 
     public PersonalizationResponse withLivePreviewRevision(String revision) {
         return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, variantRestricted,
-                variantIds, livePreview, livePreviewFaces, revision);
+                variantIds, variantFields, livePreview, livePreviewFaces, revision);
     }
 
     private static Preview legacy(LivePreview value) {
@@ -61,7 +63,7 @@ public record PersonalizationResponse(
     }
 
     public static PersonalizationResponse paused(String locale, PersonalizationStyleResponse style) {
-        return new PersonalizationResponse(false, List.of(), style, locale, true, false, false, List.of(), null, List.of(), null);
+        return new PersonalizationResponse(false, List.of(), style, locale, true, false, false, List.of(), Map.of(), null, List.of(), null);
     }
 
     public static PersonalizationResponse disabled() {

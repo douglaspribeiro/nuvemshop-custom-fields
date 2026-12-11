@@ -12,7 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
@@ -112,6 +112,22 @@ class BackofficeUninstalledStoresPageTest {
     void menuRequiresBackofficeSession() throws Exception {
         mockMvc.perform(get("/backoffice/stores").param("status", "uninstalled"))
                 .andExpect(redirectedUrl("/backoffice/login"));
+    }
+
+    @Test
+    @Transactional
+    void bothStoreListsShowManualForAPlanOverrideWithoutASubscription() throws Exception {
+        Store store = stores.findByStoreId(ACTIVE_ID).orElseThrow();
+        store.setPlan(br.com.nuvemcustomfields.entity.PlanType.PREMIUM_PLUS);
+        store.setManualPlanOverride(true);
+        stores.saveAndFlush(store);
+
+        for (String path : List.of("/backoffice", "/backoffice/stores")) {
+            mockMvc.perform(get(path).session(session).param("q", "Teste Menu Ativa"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("<span>Manual</span>")))
+                    .andExpect(content().string(not(containsString("class=\"status-muted\">Sem assinatura"))));
+        }
     }
 
     @Test

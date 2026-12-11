@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.payment;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.properties.CreemProperties;
 import br.com.nuvemcustomfields.properties.WinbackProperties;
@@ -26,7 +27,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class CreemGatewayTest {
     final ObjectMapper mapper = new ObjectMapper();
     final PaymentCatalogPriceRepository catalog = mock(PaymentCatalogPriceRepository.class);
-    final RestClient.Builder builder = RestClient.builder();
+    final RestClient.Builder builder = TestRestClients.jackson2Builder();
     final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     CreemGateway gateway(boolean enabled) { return gateway(enabled, true, "42"); }
     CreemGateway gateway(boolean enabled, boolean sandbox, String allowedStoreIds) {

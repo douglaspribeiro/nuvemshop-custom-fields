@@ -5,7 +5,6 @@ import br.com.nuvemcustomfields.entity.LivePreviewComposition;
 import br.com.nuvemcustomfields.entity.PersonalizationField;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.Store;
-import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -19,18 +18,18 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class LivePreviewService {
-    private final FeatureAccessProperties features;
+    private final LivePreviewAccess access;
     private final PersonalizationRuleRepository rules;
     private final NuvemshopApiClient api;
 
-    public LivePreviewService(FeatureAccessProperties features, PersonalizationRuleRepository rules, NuvemshopApiClient api) {
-        this.features = features;
+    public LivePreviewService(LivePreviewAccess access, PersonalizationRuleRepository rules, NuvemshopApiClient api) {
+        this.access = access;
         this.rules = rules;
         this.api = api;
     }
 
     public boolean available(Store store) {
-        return store.isActive() && features.allows(store.getStoreId(), FeatureAccessProperties.Feature.LIVE_PREVIEW);
+        return store.isActive() && access.allows(store.getStoreId());
     }
 
     @Transactional(readOnly = true)

@@ -23,6 +23,19 @@ class ReportServiceTest {
         assertThat(summary.ordersUnavailableReason()).isEqualTo("load_failed");
     }
 
+    @Test
+    void orderLookupRequiresPermissionAndAValidNumber() {
+        var api = mock(NuvemshopApiClient.class);
+        var service = new ReportService(mock(PersonalizationRuleRepository.class),
+                mock(PersonalizationFieldRepository.class), api);
+        var store = new Store();
+        store.setStoreId(1L);
+        assertThat(service.dashboard(store, "123").ordersAvailable()).isFalse();
+        store.setScope("read_orders");
+        assertThat(service.dashboard(store, "abc").ordersUnavailableReason()).isEqualTo("invalid_number");
+        verifyNoInteractions(api);
+    }
+
     @Test void malformedResponseIsUnavailableButEmptyArrayIsKnownEmpty() throws Exception {
         var rules = mock(PersonalizationRuleRepository.class);
         var fields = mock(PersonalizationFieldRepository.class);
@@ -145,7 +158,7 @@ class ReportServiceTest {
             new br.com.nuvemcustomfields.controller.PersonalizedOrdersExportController(stores, reports,
                     new br.com.nuvemcustomfields.i18n.Messages(source),
                     mock(OrderProductionService.class), mock(OrderProductionExportService.class))
-                    .exportCsv(null, null, null, session, response);
+                    .exportCsv(null, null, null, null, session, response);
         } finally { org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext(); }
         String csv = response.getContentAsString();
         assertThat(csv).contains(language.equals("es") ? "Respuesta" : "Resposta", labels[0], labels[1], labels[2],

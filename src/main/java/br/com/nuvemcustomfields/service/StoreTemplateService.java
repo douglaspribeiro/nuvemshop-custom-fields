@@ -98,6 +98,7 @@ public class StoreTemplateService {
     public Preview preview(long store,String key,long product) {
         lock(store);if(product<=0)throw error("template.product.invalid");
         var source=source(store,key);var rule=rules.findWithFieldsByStoreIdAndProductId(store,product).orElse(null);
+        if (rule != null && rule.usesIndependentVariants()) throw error("variant.template.unavailable");
         return new Preview(source,product,rule==null?List.of():ordered(rule).stream().map(TemplateFieldDefinition::from).toList(),token(store,product,source,rule));
     }
     @Transactional
@@ -119,6 +120,7 @@ public class StoreTemplateService {
         }
         var source=source(store,key);
         var rule=rules.findWithFieldsByStoreIdAndProductId(store,product).orElse(null);
+        if (rule != null && rule.usesIndependentVariants()) throw error("variant.template.unavailable");
         if(product<=0 || !Objects.equals(reviewToken,token(store,product,source,rule)))throw error("template.stale");
         if(mode==Mode.REPLACE && !confirmed)throw error("template.confirm");
         var definitions=validate(reviewedDefinitions==null?source.fields():reviewedDefinitions);
@@ -222,7 +224,7 @@ public class StoreTemplateService {
                 List.copyOf(json.readValue(template.fieldsJson,new TypeReference<List<TemplateFieldDefinition>>(){})));}
         catch(Exception e){throw error("template.fields.invalid");}
     }
-    private List<PersonalizationField> ordered(PersonalizationRule rule) {return rule.getFields().stream().sorted(Comparator.comparing(PersonalizationField::getSortOrder).thenComparing(PersonalizationField::getId)).toList();}
+    private List<PersonalizationField> ordered(PersonalizationRule rule) {return rule.fieldsForVariant(null).stream().sorted(Comparator.comparing(PersonalizationField::getSortOrder).thenComparing(PersonalizationField::getId)).toList();}
     private String token(long store,long product,Model source,PersonalizationRule rule) {
         String state=store+":"+product+":"+source.key()+":"+source.revision()+":"+write(source.fields())+":"+(rule==null?"new":rule.getId()+":"+ordered(rule).stream().map(f->f.getId()+":"+write(TemplateFieldDefinition.from(f))).toList());
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(state.getBytes(StandardCharsets.UTF_8)));}

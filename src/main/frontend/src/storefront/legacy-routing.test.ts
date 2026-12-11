@@ -7,7 +7,10 @@ const source = readFileSync(new URL("../../../resources/static/assets/nuvemshop-
 let dom: JSDOM;
 afterEach(() => dom?.window.close());
 
-it("initializes one form when two legacy script IDs load before the policy returns", async () => {
+it.each([
+    ["legado-js", "legadov2", 0],
+    ["legadov2", "legado-js", 1],
+] as const)("reports one execution and initializes one form when %s loads first", async (first, second, firstIndex) => {
     dom = new JSDOM(`<html><head>
         <script src="https://apps-scripts.tiendanube.com/campos-personalizados7/legado-js/9.js?store=8389134"></script>
         <script src="https://apps-scripts.tiendanube.com/campos-personalizados7/legadov2/2.js?store=8389134"></script>
@@ -19,11 +22,18 @@ it("initializes one form when two legacy script IDs load before the policy retur
         : Promise.resolve({ok: true, json: async () => ({})}));
     Object.assign(dom.window, {fetch, LS: {theme: {code: "idea"}}});
     Object.defineProperty(dom.window.document, "readyState", {value: "complete", configurable: true});
-    let current = dom.window.document.scripts[0];
+    const firstVersion = first + ".js?v=20261201000000";
+    const secondVersion = second + ".js?v=20261201000000";
+    let current = dom.window.document.scripts[firstIndex];
     Object.defineProperty(dom.window.document, "currentScript", {get: () => current});
-    dom.window.eval(source);
-    current = dom.window.document.scripts[1];
-    dom.window.eval(source);
+    dom.window.eval(source.replace("__NCF_SCRIPT_VERSION__", firstVersion));
+    current = dom.window.document.scripts[1 - firstIndex];
+    const secondSource = source.replace("__NCF_SCRIPT_VERSION__", secondVersion);
+    dom.window.eval(secondSource);
+    const executionVersions = () => fetch.mock.calls.map(([url]) => new URL(url).searchParams)
+        .filter(params => params.get("event") === "script_execution")
+        .map(params => params.get("scriptVersion"));
+    expect(executionVersions()).toEqual([firstVersion]);
     expect(fetch.mock.calls.filter(([url]) => url.includes("/personalization?"))).toHaveLength(1);
     finish({ok: true, json: async () => ({enabled: true, fields: [
         {label: "Nome", propertyName: "Nome", fieldType: "TEXT", required: true},
@@ -31,7 +41,8 @@ it("initializes one form when two legacy script IDs load before the policy retur
     await vi.waitFor(() => expect(dom.window.document.querySelectorAll(".ncf-personalization")).toHaveLength(1));
     const input = dom.window.document.querySelector<HTMLInputElement>("[name='properties[Nome]']")!;
     input.value = "Maria";
-    dom.window.eval(source);
+    dom.window.eval(secondSource);
+    expect(executionVersions()).toEqual([firstVersion]);
     expect(dom.window.document.querySelectorAll(".ncf-personalization")).toHaveLength(1);
     expect(new dom.window.FormData(dom.window.document.querySelector("form")!).getAll("properties[Nome]"))
         .toEqual(["Maria"]);
@@ -420,4 +431,35 @@ it("blocks legacy submit with visible alert when cart already has same variant w
     form.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
     expect(form.querySelector(".ncf-cart-conflict")?.textContent).toContain("já está no carrinho com outros dados");
+});
+
+it("renders distinct fields and clears answers between two configured combinations", async () => {
+    dom = new JSDOM(`<head><script src="https://campos-personalizados.wzhub.pro/assets/nuvemshop-personalizer.js?store=123"></script></head>
+        <body><form id="product_form" data-product-id="456"><input name="variant_id" value="101"><button type="submit">Comprar</button></form></body>`,
+        { url: "https://store.test/products/test", runScripts: "outside-only" });
+    const name = { label: "Nome", propertyName: "Nome", fieldType: "TEXT", required: true };
+    Object.assign(dom.window, { fetch: vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+        enabled: true, variantRestricted: true, variantIds: [101, 102], fields: [], style: {},
+        variantFields: { 101: [name], 102: [name, { ...name, label: "Número", propertyName: "Número" }] }
+    }) }) });
+    Object.defineProperty(dom.window.document, "readyState", { value: "complete", configurable: true });
+    dom.window.eval(source);
+    const form = dom.window.document.querySelector("form")!;
+    const field = (key: string) => form.querySelector<HTMLInputElement>(`[name="properties[${key}]"]`);
+    const change = (id: string) => {
+        const input = form.querySelector<HTMLInputElement>('[name="variant_id"]')!;
+        input.value = id;
+        input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    };
+    await vi.waitFor(() => expect(field("Nome"), form.outerHTML).not.toBeNull());
+    field("Nome")!.value = "Ana";
+    expect(field("Número")).toBeNull();
+    change("102");
+    expect(field("Nome")?.value).toBe("");
+    expect(field("Número")).not.toBeNull();
+    change("103");
+    expect(field("Nome")).toBeNull();
+    change("101");
+    expect(field("Nome")?.value).toBe("");
+    expect(field("Número")).toBeNull();
 });

@@ -1,1 +1,18 @@
 .finance-shell{max-width:1500px}.finance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem}.finance-form label{display:flex;flex-direction:column;gap:.4rem}.finance-form input,.finance-form select{padding:.65rem;border:1px solid #c3cbd5;border-radius:6px;max-width:100%;background:white;color:#17202d}.finance-form button{margin-top:1rem}.finance-table{overflow-x:auto}.finance-table table{width:100%;border-collapse:collapse}.finance-table th,.finance-table td{padding:.7rem;text-align:left;border-bottom:1px solid #d9dfe7;vertical-align:top}.finance-table small{display:block;overflow-wrap:anywhere}.finance-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.5rem}.finance-day{border:1px solid #d9dfe7;border-radius:8px;padding:.6rem;overflow-wrap:anywhere}.finance-day h3{font-size:.95rem}.finance-day a{display:block;font-size:.8rem;margin:.4rem 0}.finance-alert{display:block;color:#9a3d08;font-size:.9rem}.finance-shell details{padding:.7rem 0}.finance-shell pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}.finance-shell .panel{margin:1rem 0}.finance-shell code{overflow-wrap:anywhere}@media(max-width:900px){.finance-calendar{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.finance-calendar{grid-template-columns:1fr}.finance-grid{grid-template-columns:1fr}}
+
+.finance-comparison-filter{display:flex;align-items:end;gap:.75rem;flex-wrap:wrap}
+.finance-comparison-filter button{margin-top:0}
+.finance-comparison-chart{max-width:52rem;margin:1rem 0}
+.finance-comparison-chart svg{display:block;width:100%;height:auto}
+.finance-comparison-axis{fill:none;stroke:#8994a2}
+.finance-comparison-chart g path{fill:none;stroke:currentColor;stroke-width:2}
+.finance-comparison-chart circle{fill:currentColor}
+.finance-comparison-legend{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;padding:0;list-style:none}
+.finance-comparison-legend li::before{content:"";display:inline-block;width:1.3em;margin-right:.45em;border-top:2px solid;vertical-align:middle}
+.finance-comparison-previous{color:#374d74}
+.finance-comparison-current{color:#8a391c}
+.finance-comparison-chart .finance-comparison-current path,.finance-comparison-legend .finance-comparison-current::before{stroke-dasharray:6 3;border-top-style:dashed}
+.finance-comparison-days{text-anchor:middle;font-size:15px;fill:#293548}
+#pagamentos-confirmados summary{cursor:pointer}
+#pagamentos-confirmados :focus-visible{outline:2px solid #244e84;outline-offset:3px}
+#pagamentos-confirmados caption{text-align:left;padding:.65rem 0;font-weight:600}

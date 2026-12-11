@@ -769,13 +769,13 @@ describe("SDK storefront without a legacy script", () => {
         expect(JSON.stringify(rendered)).toContain("já está no carrinho com outros dados");
     });
 
-    it("Patagonia boot without ?variant= preserves draft across personalized variants and clears when switching to simple", async () => {
+    it.each([false, true])("Patagonia scopes drafts when independent variants are %s", async independent => {
         const restricted = {
             ...{ ...DISABLED, enabled: true, fields: [{ label: "Nome", propertyName: "Nome", fieldType: "TEXT" as const, required: true, maxLength: 30, placeholder: null, validationPattern: null, options: [] }] },
             variantRestricted: true,
             variantIds: [101, 103],
         };
-        vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => restricted } as Response);
+        vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => independent ? { ...restricted, fields: [], variantFields: { 101: restricted.fields, 103: restricted.fields } } : restricted } as Response);
         state = {
             ...state,
             store: { id: 7606340, language: "pt", theme: "patagonia" },
@@ -812,9 +812,9 @@ describe("SDK storefront without a legacy script", () => {
         const nameField = () => findNode(latestTree(), n => n.name === "Nome");
         // Enter draft on initial personalized variant 101 (no ?variant= in URL!)
         nameField()!.onChange!({ value: "Rascunho" });
-        // Switch from personalized 101 -> personalized 103: draft must be preserved!
+        // Switching between configured variants keeps the draft only for shared fields.
         findNode(latestTree(), n => n.name === "ncf-variant-0")!.onChange!({ value: "Verde" });
-        expect(nameField()?.value).toBe("Rascunho");
+        expect(nameField()?.value ?? "").toBe(independent ? "" : "Rascunho");
 
         // Switch from personalized 103 -> simple 102: fields disappear and draft is cleared!
         findNode(latestTree(), n => n.name === "ncf-variant-0")!.onChange!({ value: "Simples" });
