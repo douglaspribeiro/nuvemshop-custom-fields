@@ -80,7 +80,7 @@ class BackofficeStoreEmailPageTest {
         mvc.perform(post(path + "/payment/renewal-failure-email").session(session)
             .param("actionToken", token).param("fingerprint", notice.fingerprint()).param("recipient", "other@example.com"))
             .andExpect(redirectedUrl(path + "#renewal-failure-email")).andExpect(flash().attributeExists("message"));
-        verify(emails).sendAction(store.getStoreId(), notice.subject(), notice.body(), notice.actionLabel(), notice.actionUrl());
+        verify(emails).sendAction(eq(store.getStoreId()), eq(notice.subject()), eq(notice.body()), eq(notice.actionLabel()), eq(notice.actionUrl()), eq("RENEWAL_FAILURE"), any());
         mvc.perform(post(path + "/payment/renewal-failure-email").session(session)
             .param("actionToken", token).param("fingerprint", notice.fingerprint())).andExpect(status().isForbidden());
     }

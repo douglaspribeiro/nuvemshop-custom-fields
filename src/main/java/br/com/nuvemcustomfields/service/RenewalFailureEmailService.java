@@ -23,6 +23,9 @@ public class RenewalFailureEmailService {
     private RenewalFailureEmailRepository automaticEmails;
     @org.springframework.beans.factory.annotation.Autowired
     void setAutomaticEmails(RenewalFailureEmailRepository repository) { automaticEmails=repository; }
+    private EmailDispatchGuardService onceGuard;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setOnceGuard(EmailDispatchGuardService guard) { this.onceGuard = guard; }
     public String automaticState(Long storeId) {
         return automaticEmails == null ? null : automaticEmails.findFirstByStoreIdOrderByIdDesc(storeId).map(row -> row.getState().name()).orElse(null);
     }
@@ -59,6 +62,8 @@ public class RenewalFailureEmailService {
             List.of("EFI_CHECKOUT", "PAYMENT_RECONCILE", "PAYMENT_WEBHOOK", "PAYMENT_UPGRADE",
                 "STRIPE_CHECKOUT", "CREEM_CHECKOUT", "PENDING_TIMEOUT_RECONCILE"));
         if (!previousPayment) return unavailable("Não há histórico de pagamento confirmado para classificar esta falha como renovação.");
+        if (onceGuard != null && onceGuard.alreadyDispatched(storeId, "RENEWAL_FAILURE"))
+            return unavailable("O aviso de falha de renovação já foi enviado uma vez para esta loja.");
         if (!text(store.getStoreEmail())) return unavailable("A loja não possui e-mail cadastrado.");
         boolean es = "es".equals(StoreLocale.forCountry(store.getStoreCountryCode()).getLanguage());
         String deadline = grace ? java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
@@ -104,7 +109,15 @@ public class RenewalFailureEmailService {
         if (!current.eligible()) throw new IllegalArgumentException(current.unavailableReason());
         if (!current.fingerprint().equals(expectedFingerprint))
             throw new IllegalArgumentException("O pagamento ou o cadastro mudou. Reabra o detalhe da loja antes de enviar.");
-        emails.sendAction(storeId, current.subject(), current.body(), current.actionLabel(), current.actionUrl());
+        var sub = subscriptions.findByStoreId(storeId).orElse(null);
+        String sourceKey = sub == null ? "renewal:" + storeId
+                : "renewal:" + sub.getProvider().name() + ":" + java.util.Objects.toString(sub.getProviderSubscriptionId(), "")
+                  + ":" + java.util.Objects.toString(sub.getRenewalFailurePaymentId(), java.util.Objects.toString(sub.getLastPaymentId(), ""));
+        if (sourceKey.length() > 120) sourceKey = sourceKey.substring(0, 120);
+        if (onceGuard != null && !onceGuard.tryReserve(storeId, "RENEWAL_FAILURE", sourceKey))
+            throw new EmailDispatchGuardService.DuplicateEmailDispatchException(storeId, "RENEWAL_FAILURE");
+        emails.sendAction(storeId, current.subject(), current.body(), current.actionLabel(), current.actionUrl(),
+                "RENEWAL_FAILURE", sourceKey);
     }
 
     private static Notice unavailable(String reason) { return new Notice(false, reason, null, null, null, null, null, null); }

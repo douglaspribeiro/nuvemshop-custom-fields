@@ -15,6 +15,9 @@ public class TrackedMailSender extends JavaMailSenderImpl {
         for (MimeMessage message:messages) {
             String id;
             try { message.saveChanges(); id=history.begin(message); }
+            catch(EmailDispatchGuardService.DuplicateEmailDispatchException ex) {
+                throw new MailPreparationException("Envio duplicado bloqueado.", ex);
+            }
             catch(Exception ex) { throw new MailPreparationException("Não foi possível registrar o envio de e-mail."); }
             try { deliver(message); }
             catch(RuntimeException ex) { finish(id,false); throw ex; }

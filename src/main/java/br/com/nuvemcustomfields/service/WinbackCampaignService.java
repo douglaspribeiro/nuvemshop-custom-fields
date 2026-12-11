@@ -34,6 +34,9 @@ public class WinbackCampaignService {
     private DodoWinbackService dodoWinback;
     @org.springframework.beans.factory.annotation.Autowired
     public void setDodoWinback(DodoWinbackService service) { dodoWinback=service; }
+    private EmailDispatchGuardService onceGuard;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setOnceGuard(EmailDispatchGuardService guard) { this.onceGuard = guard; }
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.context.MessageSource messageSource;
     private final br.com.nuvemcustomfields.properties.HomologProperties homolog;
@@ -83,6 +86,8 @@ public class WinbackCampaignService {
         });
         if (campaign.getReinstalledAt() != null || campaign.getOptedOutAt() != null)
             throw new WinbackPreparationException("Esta campanha não permite novos contatos.");
+        if (onceGuard != null && onceGuard.alreadyDispatched(storeId, EmailDispatchGuardService.winbackType("FEEDBACK")))
+            return null;
         var existing = emails.findByCampaignIdAndStep(campaign.getId(), "FEEDBACK").orElse(null);
         if (existing != null) return null;
         var mail = new WinbackEmail(campaign.getId(), "FEEDBACK");
@@ -105,6 +110,7 @@ public class WinbackCampaignService {
         if (campaign == null || campaign.getReinstalledAt() != null || campaign.getOptedOutAt() != null) return null;
         if (campaigns.existsByStoreIdAndOptedOutAtIsNotNull(store.getStoreId())) return null;
         if (!StringUtils.hasText(store.getStoreEmail())) return null;
+        if (onceGuard != null && onceGuard.alreadyDispatched(store.getStoreId(), EmailDispatchGuardService.winbackType("FEEDBACK"))) return null;
         var existing = emails.findByCampaignIdAndStep(campaign.getId(), "FEEDBACK");
         if (existing.isPresent()) return null;
         var mail = new WinbackEmail(campaign.getId(), "FEEDBACK");
@@ -186,7 +192,13 @@ public class WinbackCampaignService {
         helper.setText(rendered.text(), rendered.html());
         message.setHeader("X-SES-CONFIGURATION-SET", ses.configurationSet());
         message.setHeader("X-SES-MESSAGE-TAGS", "winback_campaign=" + campaign.getId() + ",winback_email=" + mail.getId());
-        StoreEmailHistoryService.identify(message,store.getStoreId(),"WINBACK_"+mail.getStep(),"winback:"+mail.getId());
+        String emailType = EmailDispatchGuardService.winbackType(mail.getStep());
+        String sourceKey = "winback:" + mail.getId();
+        if (onceGuard != null && !onceGuard.tryReserve(store.getStoreId(), emailType, sourceKey)) {
+            mail.status("CANCELLED");
+            return;
+        }
+        StoreEmailHistoryService.identify(message, store.getStoreId(), emailType, sourceKey);
         sender.send(message);
         mail.sent();
     }
@@ -257,6 +269,10 @@ public class WinbackCampaignService {
                 mail.status("CANCELLED");return null;
             }
             if (dodoWinback!=null && dodoWinback.requiresConfirmation(campaign,store)) return null;
+        }
+        if (onceGuard != null && onceGuard.alreadyDispatched(storeId, EmailDispatchGuardService.winbackType(mail.getStep()))) {
+            mail.status("CANCELLED");
+            return null;
         }
         mail.status("SENDING");
         return mail.getId();

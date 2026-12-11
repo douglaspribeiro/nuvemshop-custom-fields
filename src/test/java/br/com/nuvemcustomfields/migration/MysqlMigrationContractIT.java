@@ -3,9 +3,11 @@ package br.com.nuvemcustomfields.migration;
 import br.com.nuvemcustomfields.dto.FieldResponse;
 import br.com.nuvemcustomfields.config.StorefrontCacheEntityListener;
 import br.com.nuvemcustomfields.entity.PersonalizationField;
+import br.com.nuvemcustomfields.service.EmailDispatchGuardService;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
@@ -13,6 +15,7 @@ import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.orm.jpa.hibernate.SpringBeanContainer;
 
 import java.net.URI;
+import java.sql.Timestamp;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,6 +33,77 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Uses only randomly named disposable schemas on a loopback test server. Never cleans an existing schema.
  */
 class MysqlMigrationContractIT {
+    @Test void backfillsEmailDispatchesFromPopulatedV98AndBlocksReplay() {
+        isolatedDatabase(source -> {
+            var jdbc = new JdbcTemplate(source);
+            assertThat(jdbc.queryForObject("SELECT @@SESSION.sql_mode", String.class))
+                    .contains("STRICT_TRANS_TABLES", "NO_ZERO_DATE");
+            assertThat(flyway(source, "95").migrate().targetSchemaVersion).isEqualTo("95");
+            assertThat(flyway(source, "98").migrate().migrationsExecuted).isEqualTo(3);
+            jdbc.update("INSERT INTO stores(store_id,access_token,plan) VALUES (900099,'fixture','FREE')");
+            jdbc.update("""
+                    INSERT INTO nc39_activation_email_outbox
+                        (store_id, installed_at, step, state, next_attempt_at, template_version, created_at, sent_at)
+                    VALUES
+                        (900099, '2026-01-01', 'D3', 'SENT', NOW(6), 'test', '2026-01-03 12:00:00.123456', NULL),
+                        (900099, '2026-01-02', 'D3', 'SENT', NOW(6), 'test', '2026-01-04 12:00:00.123456', NULL),
+                        (900099, '2026-01-01', 'D7', 'PENDING', NOW(6), 'test', NOW(6), NULL),
+                        (900099, '2026-01-01', 'D11', 'SENT', NOW(6), 'test', '2026-01-05', NULL),
+                        (900099, '2026-01-02', 'D11', 'SENT', NOW(6), 'test', '2026-01-06', '2026-01-07 12:00:00.654321')
+                    """);
+            jdbc.update("INSERT INTO winback_campaigns(id,store_id,uninstalled_at) VALUES ('campaign',900099,NOW(6))");
+            jdbc.update("""
+                    INSERT INTO winback_emails(id,campaign_id,step,status,created_at) VALUES
+                        ('email','campaign','FOLLOWUP','SENT','2026-01-08 12:00:00.123456'),
+                        ('draft','campaign','FEATURE_DELIVERED','DRAFT',NOW(6))
+                    """);
+            jdbc.update("""
+                    INSERT INTO renewal_failure_emails(store_id,provider,subscription_id,payment_id,state,created_at)
+                    VALUES (900099,'EFI','sub','pay','SENT','2026-01-09 12:00:00.123456')
+                    """);
+            jdbc.update("""
+                    INSERT INTO configuration_pause_emails(store_id,state,paused_products,created_at)
+                    VALUES (900099,'SENT','[]','2026-01-10 12:00:00.123456')
+                    """);
+            jdbc.update("""
+                    INSERT INTO store_email_history(id,store_id,category,source_key,state,attempted_at)
+                    VALUES ('legacy',900099,'WINBACK_FEEDBACK','history:legacy','ACCEPTED','2026-01-11 12:00:00.123456'),
+                           ('manual',900099,'MANUAL','history:manual','ACCEPTED',NOW(6)),
+                           ('overlap',900099,'ACTIVATION_D3','history:overlap','ACCEPTED',NOW(6))
+                    """);
+            var original = snapshot(jdbc);
+
+            var upgrade = flyway(source, "99");
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(upgrade.validateWithResult().validationSuccessful).isTrue();
+            assertThat(upgrade.migrate().migrationsExecuted).isZero();
+            assertThat(snapshot(jdbc)).containsAllEntriesOf(original);
+            assertThat(jdbc.queryForList("SELECT email_type FROM email_dispatch_once_guard WHERE store_id=900099", String.class))
+                    .containsExactlyInAnyOrder("ACTIVATION_D3", "ACTIVATION_D11", "WINBACK_FOLLOWUP",
+                            "RENEWAL_FAILURE", "CONFIGURATION_PAUSE", "WINBACK_FEEDBACK");
+            var dates = Map.of("ACTIVATION_D3", "2026-01-03 12:00:00.123456",
+                    "ACTIVATION_D11", "2026-01-07 12:00:00.654321",
+                    "WINBACK_FOLLOWUP", "2026-01-08 12:00:00.123456",
+                    "RENEWAL_FAILURE", "2026-01-09 12:00:00.123456",
+                    "CONFIGURATION_PAUSE", "2026-01-10 12:00:00.123456",
+                    "WINBACK_FEEDBACK", "2026-01-11 12:00:00.123456");
+            var guard = new EmailDispatchGuardService(jdbc, new DataSourceTransactionManager(source));
+            dates.forEach((type, expected) -> {
+                var saved = jdbc.queryForMap("""
+                        SELECT source_key, reserved_at, dispatched_at FROM email_dispatch_once_guard
+                        WHERE store_id=900099 AND email_type=?
+                        """, type);
+                assertThat(saved).containsEntry("reserved_at", Timestamp.valueOf(expected))
+                        .containsEntry("dispatched_at", Timestamp.valueOf(expected));
+                assertThatThrownBy(() -> guard.enforceAtTransport(900099, type, (String) saved.get("source_key")))
+                        .isInstanceOf(EmailDispatchGuardService.DuplicateEmailDispatchException.class);
+                assertThat(guard.tryReserve(900099, type, "another-source")).isFalse();
+            });
+            assertThat(guard.tryReserve(900099, "ACTIVATION_D7", "first-eligible")).isTrue();
+            assertThat(guard.tryReserve(900100, "ACTIVATION_D3", "another-store")).isTrue();
+        });
+    }
+
     @Test void complementsMigrationPreservesExistingStoresAndErasesTheirOffers() {
         isolatedDatabase(source -> {
             var jdbc = new JdbcTemplate(source);
