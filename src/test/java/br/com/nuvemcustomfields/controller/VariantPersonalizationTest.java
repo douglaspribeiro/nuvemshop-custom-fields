@@ -85,7 +85,8 @@ class VariantPersonalizationTest {
                 new NuvemshopApiClient.ProductVariant(103L, "Amarelo / 38", "50.00")));
         var sharedEditor = mvc.perform(get("/admin/products/456/fields").session(session))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(sharedEditor).contains("name=\"variantId\"", "Pink / 39", "Amarelo / 38")
+        assertThat(sharedEditor).contains("name=\"variantId\"", "Pink / 39", "Amarelo / 38",
+                        "Escolha por qual combinação começar", "Clique em Salvar seleção")
                 .doesNotContain("data-variant-editor=");
         mvc.perform(post("/admin/products/456/variants").session(session)
                         .param("restricted", "true").param("variantIds", "101"))
@@ -103,8 +104,9 @@ class VariantPersonalizationTest {
         var preview = mvc.perform(get("/admin/products/456/fields").session(session).param("variantId", "103"))
                 .andExpect(status().isOk()).andExpect(view().name("admin/fields"))
                 .andReturn().getResponse().getContentAsString();
-        assertThat(preview).contains("Crie o primeiro campo", "sem limite de campos")
-                .doesNotContain("Personalização pausada pelo plano", "Reativar assinatura");
+        assertThat(preview).contains("Crie o primeiro campo", "sem limite de campos",
+                        "Escolha a combinação para editar", "data-variant-editor=\"/admin/products/456/fields\"")
+                .doesNotContain("Personalização pausada pelo plano", "Reativar assinatura", "Clique em Salvar seleção");
 
         mvc.perform(post("/admin/products/456/fields").session(session)
                         .param("variantId", "101").param("label", "Nome Pink").param("fieldType", "TEXT"))
