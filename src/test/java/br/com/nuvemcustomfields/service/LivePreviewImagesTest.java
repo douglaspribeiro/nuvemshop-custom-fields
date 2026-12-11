@@ -103,7 +103,7 @@ class LivePreviewImagesTest {
     }
 
     private LivePreviewImages images(boolean enabled) {
-        var access = new FeatureAccessProperties("7:live-preview,8:live-preview", enabled);
+        var access = new LivePreviewAccess(new FeatureAccessProperties("7:live-preview,8:live-preview"), enabled);
         var previews = new LivePreviewService(access, rules, mock(NuvemshopApiClient.class));
         return new LivePreviewImages(jdbc, storage, stores, previews, limits);
     }
