@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-BR" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="#{chargeback.title}">Evidências de cobrança</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+</head>
+<body>
+<main class="shell reports-shell">
+    <header class="page-header">
+        <div>
+            <h1 th:text="#{chargeback.title}"></h1>
+            <p class="report-muted" th:text="#{chargeback.intro}"></p>
+        </div>
+        <a class="button" th:href="@{/backoffice/reports}" th:text="#{chargeback.back}"></a>
+    </header>
+    <section class="panel" aria-labelledby="chargeback-filter">
+        <h2 id="chargeback-filter" th:text="#{chargeback.filter}"></h2>
+        <p id="chargeback-period" class="report-muted" th:text="#{chargeback.period}"></p>
+        <p th:if="${errorKey}" role="alert" th:text="${#messages.msg(errorKey)}"></p>
+        <form method="post" th:action="@{/backoffice/reports/chargeback-evidence}" class="report-dates">
+            <label><span th:text="#{chargeback.store}"></span>
+                <input name="storeId" type="text" inputmode="numeric" pattern="[0-9]{1,19}" maxlength="19"
+                       th:value="${filter?.storeId}" required>
+            </label>
+            <label><span th:text="#{chargeback.provider}"></span>
+                <select name="provider" required>
+                    <option value="" th:text="#{chargeback.choose}"></option>
+                    <option th:each="provider : ${providers}" th:value="${provider}" th:text="${provider}"
+                            th:selected="${provider == filter?.provider}"></option>
+                </select>
+            </label>
+            <label><span th:text="#{chargeback.environment}"></span>
+                <select name="environment" required>
+                    <option value="" th:text="#{chargeback.choose}"></option>
+                    <option th:each="environment : ${environments}" th:value="${environment}"
+                            th:text="${#messages.msg('chargeback.environment.' + environment.name())}"
+                            th:selected="${environment == filter?.environment}"></option>
+                </select>
+            </label>
+            <label><span th:text="#{chargeback.charge}"></span>
+                <input name="charge" type="text" maxlength="120" autocomplete="off" spellcheck="false"
+                       aria-describedby="chargeback-reference-help" th:value="${filter?.charge}" required>
+            </label>
+            <label><span th:text="#{chargeback.from}"></span>
+                <input name="from" type="date" th:value="${filter?.from}" aria-describedby="chargeback-period" required>
+            </label>
+            <label><span th:text="#{chargeback.to}"></span>
+                <input name="to" type="date" th:value="${filter?.to}" aria-describedby="chargeback-period" required>
+            </label>
+            <button class="button primary" type="submit" th:text="#{chargeback.search}"></button>
+            <button class="button" type="submit" th:if="${result}"
+                    th:formaction="@{/backoffice/reports/chargeback-evidence/export.json}"
+                    th:text="#{chargeback.export}"></button>
+        </form>
+        <p id="chargeback-reference-help" class="report-muted" th:text="#{chargeback.referenceHelp}"></p>
+    </section>
+    <th:block th:if="${result}">
+        <section class="panel" aria-labelledby="chargeback-gaps">
+            <h2 id="chargeback-gaps" th:text="#{chargeback.gaps}"></h2>
+            <ul>
+                <li th:each="gap : ${result.gaps}" th:text="${#messages.msg('chargeback.gap.' + gap.name())}"></li>
+            </ul>
+            <ul th:if="${!result.truncatedSources.isEmpty()}">
+                <li th:each="source : ${result.truncatedSources}"
+                    th:text="${#messages.msg('chargeback.source.' + source.name())}"></li>
+            </ul>
+        </section>
+        <section class="panel" aria-labelledby="chargeback-rows">
+            <h2 id="chargeback-rows" th:text="#{chargeback.rows}"></h2>
+            <p class="report-muted" th:text="#{chargeback.scope}"></p>
+            <p th:if="${result.rows.isEmpty()}" th:text="#{chargeback.empty}"></p>
+            <div th:unless="${result.rows.isEmpty()}" class="report-table-scroll" tabindex="0"
+                 role="region" aria-labelledby="chargeback-rows">
+                <table class="report-table">
+                    <thead><tr>
+                        <th scope="col" th:text="#{chargeback.date}"></th>
+                        <th scope="col" th:text="#{chargeback.source}"></th>
+                        <th scope="col" th:text="#{chargeback.details}"></th>
+                        <th scope="col" th:text="#{chargeback.amount}"></th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="row : ${result.rows}">
+                        <td><time th:datetime="${row.date}" th:text="${row.date}"></time>
+                            <small th:text="${#messages.msg('chargeback.basis.' + row.dateBasis.name())}"></small></td>
+                        <td><span th:text="${#messages.msg('chargeback.source.' + row.source.name())}"></span>
+                            <small style="overflow-wrap:anywhere" th:text="${row.recordId}"></small></td>
+                        <td>
+                            <span th:if="${row.type}" th:text="${row.type}"></span>
+                            <small th:if="${row.state}" th:text="${row.state}"></small>
+                            <small th:if="${row.origin}" th:text="${row.origin}"></small>
+                            <small th:if="${row.environment}" th:text="${row.environment}"></small>
+                            <span th:if="${row.personalizedItems != null}"
+                                  th:text="#{chargeback.items(${row.personalizedItems})}"></span>
+                        </td>
+                        <td th:text="${row.amount != null ? row.amount + ' ' + (row.currency ?: '') : '—'}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </th:block>
+</main>
+</body>
+</html>

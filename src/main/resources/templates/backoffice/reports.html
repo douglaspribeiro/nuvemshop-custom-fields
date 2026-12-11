@@ -20,6 +20,7 @@
     <nav class="report-nav" aria-label="Seções do relatório">
         <a href="/backoffice/finance">Agenda financeira →</a><a href="#subscriptions">Assinaturas e conciliação</a><a href="#free">Planos gratuitos</a><a href="#plans">Vendas por plano</a><a href="#uploads">Uploads dos compradores</a><a href="#revenue">Receita do app</a>
         <a th:href="@{/backoffice/reports/adoption}">Adoção e desinstalações →</a>
+        <a th:href="@{/backoffice/reports/chargeback-evidence}" th:text="#{chargeback.title}"></a>
     </nav>
     <section class="panel report-filter">
         <div><h2>Período dos pedidos</h2><p class="report-muted">Últimos 30 dias por padrão · fuso de São Paulo</p></div>
