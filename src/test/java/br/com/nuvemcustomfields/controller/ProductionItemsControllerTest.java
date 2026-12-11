@@ -98,7 +98,8 @@ class ProductionItemsControllerTest {
         assertThat(after.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY)).isNull();
         assertThat(after.getAttribute(BackofficeSessionInterceptor.SESSION_KEY)).isNull();
 
-        var admin = new AdminSessionInterceptor(mock(StoreRepository.class));
+        var admin = new AdminSessionInterceptor(mock(StoreRepository.class),
+                mock(br.com.nuvemcustomfields.service.StoreConnectionService.class));
         for (String url : List.of("/admin/billing", "/admin/products")) {
             request.setRequestURI(url);
             var response = new MockHttpServletResponse();

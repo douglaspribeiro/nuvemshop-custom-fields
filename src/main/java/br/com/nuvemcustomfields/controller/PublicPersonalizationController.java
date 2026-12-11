@@ -172,7 +172,7 @@ public class PublicPersonalizationController {
                 rule.usesIndependentVariants() ? List.copyOf(variantFields.keySet()) : rule.getVariantIds(),
                 variantFields, null, List.of(), null
         );
-        if (!rule.usesIndependentVariants() && features.allows(storeId, FeatureAccessProperties.Feature.LIVE_PREVIEW)) {
+        if (!rule.usesIndependentVariants() && features.allowsLivePreview(storeId)) {
             response = withLivePreview(response, rule, OrderProductionService.allowed(store));
         }
         return new CachedPersonalization(true, response);

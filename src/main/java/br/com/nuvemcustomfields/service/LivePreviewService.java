@@ -31,7 +31,7 @@ public class LivePreviewService {
     }
 
     public boolean available(Store store) {
-        return store.isActive() && features.allows(store.getStoreId(), FeatureAccessProperties.Feature.LIVE_PREVIEW);
+        return store.isActive() && features.allowsLivePreview(store.getStoreId());
     }
 
     @Transactional(readOnly = true)

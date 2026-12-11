@@ -428,7 +428,8 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 	}
 
 	const properties = toCartProperties(activeFields, values, eligibleVariant);
-    const revision = allowed && state?.location?.page?.type === "product" ? config.livePreviewRevision : undefined;
+    const revision = personalizationAllowed(config, eligibleVariant) && state?.location?.page?.type === "product"
+        ? config.livePreviewRevision : undefined;
     const photoContext = revision && store && productId ? {
         store, product: productId, variant: payload.item?.variant_id ?? selectedVariantId(nube),
     } : undefined;

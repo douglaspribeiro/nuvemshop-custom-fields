@@ -65,7 +65,7 @@ class PlanPerformanceReportServiceTest {
         var report = service.report(DAY, DAY);
         assertThat(report.syncIssues()).extracting(StoreRow::syncIssue).containsExactly(
                 "Reconectar loja: token ausente", "Permissão de leitura de pedidos ausente",
-                "Reconectar loja: autorização inválida", "Reconectar loja: autorização inválida");
+                "Reconectar loja: token recusado pela Nuvemshop", "Reconectar loja: token recusado pela Nuvemshop");
         assertThat(report.freeDetails()).extracting(StoreRow::ordersDisplay).containsOnly("—");
     }
 

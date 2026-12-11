@@ -47,6 +47,10 @@ public record FeatureAccessProperties(String allowed, boolean scheduledPixGlobal
         return allowsScheduledPix(store.getStoreId(), store.getStoreCountryCode());
     }
 
+    public boolean allowsLivePreview(Long storeId) {
+        return livePreviewHomologation && allows(storeId, Feature.LIVE_PREVIEW);
+    }
+
     public boolean allowsScheduledPix(Long storeId, String storeCountryCode) {
         return storeId != null && storeId > 0 && isBrazilCountry(storeCountryCode)
                 && (scheduledPixGlobalBr || allows(storeId, Feature.SCHEDULED_PIX));

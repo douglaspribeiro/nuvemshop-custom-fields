@@ -66,7 +66,7 @@ public class FeatureAppsMenuModelAdvice {
     public boolean livePreviewVisible(HttpServletRequest request) {
         var session = request.getSession(false);
         return session != null && session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY) instanceof Long id
-                && features.allows(id, FeatureAccessProperties.Feature.LIVE_PREVIEW);
+                && features.allowsLivePreview(id);
     }
 
     @ModelAttribute("scheduledPixVisible")

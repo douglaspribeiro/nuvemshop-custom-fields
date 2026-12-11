@@ -65,6 +65,7 @@ class LivePreviewPurchasesTest {
         when(rule.getLivePreview()).thenReturn(preview);
         var fields = List.of(field(8L, "Nome", FieldType.TEXT), field(9L, "Arquivo", FieldType.FILE_UPLOAD));
         when(rule.getFields()).thenReturn(fields);
+        when(rule.activeFields()).thenAnswer(call -> rule.getFields());
         when(limits.storefrontFields(store, fields)).thenReturn(fields);
         when(jdbc.update(contains("insert into live_preview_purchases"), anyString(), eq(STORE), eq(PRODUCT),
                 eq(VARIANT), anyString(), any(Timestamp.class), any(Timestamp.class))).thenAnswer(call -> {
