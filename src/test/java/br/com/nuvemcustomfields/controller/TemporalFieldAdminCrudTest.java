@@ -144,6 +144,27 @@ class TemporalFieldAdminCrudTest {
                 .contains("Revisá los límites, los días permitidos y la zona horaria.");
     }
 
+    @Test
+    void keepsTodayInTheEditorAndResolvesItForTheStorefront() throws Exception {
+        var session = setupStore(992204L, "BR");
+        mvc.perform(post("/admin/products/5001/fields").session(session)
+                        .param("label", "Agendamento")
+                        .param("fieldType", "DATE_TIME")
+                        .param("temporalMin", "today")
+                        .param("temporalMax", "today")
+                        .param("sortOrder", "0"))
+                .andExpect(redirectedUrl("/admin/products/5001/fields"));
+        em.flush();
+        var field = fields.findWithRuleByStoreId(992204L).getFirst();
+        assertThat(field.getTemporalMin()).isEqualTo("today");
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var response = mapper.readTree(mapper.writeValueAsBytes(
+                br.com.nuvemcustomfields.dto.FieldResponse.from(field)));
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));
+        assertThat(response.path("temporalMin").asText()).isEqualTo(today + "T00:00");
+        assertThat(response.path("temporalMax").asText()).isEqualTo(today + "T23:59");
+    }
+
     private void assertSavedConfigurationAppears(MockHttpSession session, String template) throws Exception {
         String html = mvc.perform(get("/admin/products/5001/fields").session(session))
                 .andExpect(status().isOk())

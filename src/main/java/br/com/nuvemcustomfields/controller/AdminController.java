@@ -920,14 +920,16 @@ public class AdminController {
                 if (!configured.contains(rule.getProductId())) {
                     continue;
                 }
-                String name = rule.getProductName();
-                if (name == null || name.isBlank()) {
-                    name = page.items().stream()
-                            .filter(product -> product.id().equals(rule.getProductId()))
-                            .map(ProductSummary::name)
-                            .findFirst().orElse(Long.toString(rule.getProductId()));
+                ProductSummary catalogProduct = page.items().stream()
+                        .filter(product -> product.id().equals(rule.getProductId()))
+                        .findFirst().orElse(null);
+                if (catalogProduct != null) {
+                    products.add(catalogProduct);
+                    continue;
                 }
-                products.add(new ProductSummary(rule.getProductId(), name));
+                String name = rule.getProductName();
+                products.add(new ProductSummary(rule.getProductId(),
+                        name == null || name.isBlank() ? rule.getProductId().toString() : name));
             }
         }
         page.items().stream().filter(product -> !configured.contains(product.id())).forEach(products::add);

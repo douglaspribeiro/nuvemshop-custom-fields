@@ -103,6 +103,32 @@
             render();
         });
         custom.addEventListener('input', () => { syncFormat(); render(); });
+        const bounds = [...(temporal?.querySelectorAll('[data-temporal-bound]') ?? [])];
+        let previousTemporalType;
+        function syncBound(bound) {
+            const display = bound.querySelector('[data-temporal-mask]');
+            const today = bound.querySelector('[data-temporal-today]');
+            const canonical = bound.querySelector('[type=hidden]');
+            const digits = display.value.replace(/[^0-9]/g, '').slice(0, type.value === 'DATE_TIME' ? 12 : type.value === 'DATE' ? 8 : 4);
+            const time = type.value === 'TIME';
+            const date = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join('/');
+            const clockDigits = time ? digits : digits.slice(8);
+            const clock = [clockDigits.slice(0, 2), clockDigits.slice(2, 4)].filter(Boolean).join(':');
+            const masked = time ? clock : [date, clock].filter(Boolean).join(' ');
+            if (display.value !== masked) display.value = masked;
+            const complete = digits.length === (time ? 4 : type.value === 'DATE' ? 8 : 12);
+            const isoDate = digits.slice(4, 8) + '-' + digits.slice(2, 4) + '-' + digits.slice(0, 2);
+            display.disabled = canonical.disabled || (!today.disabled && today.checked);
+            display.setCustomValidity(digits && !complete && !display.disabled ? temporal.dataset.invalid : '');
+            canonical.value = !today.disabled && today.checked ? 'today' : !complete ? '' :
+                time ? clock : type.value === 'DATE' ? isoDate : isoDate + 'T' + clock;
+        }
+        for (const bound of bounds) {
+            bound.addEventListener('input', event => {
+                if (event.target.matches('[data-temporal-mask], [data-temporal-today]')) syncBound(bound);
+            });
+        }
+        temporal?.addEventListener('invalid', () => { temporal.open = true; }, true);
         function visibility() {
             if(type.value === 'FILE_UPLOAD' && !get('optionsText').value.trim()) get('optionsText').value='JPEG\nPNG\nPDF';
             const text = ['TEXT', 'TEXTAREA', 'NUMBER'].includes(type.value);
@@ -112,15 +138,27 @@
                 for (const input of temporal.querySelectorAll('input')) {
                     const label = input.closest('label');
                     const available = Boolean(inputType)
-                        && (!label.hasAttribute('data-temporal-date') || type.value !== 'TIME')
-                        && (!label.hasAttribute('data-temporal-zone') || type.value === 'DATE_TIME');
-                    label.hidden = inputType && !available;
+                        && (!label?.hasAttribute('data-temporal-date') || type.value !== 'TIME')
+                        && (!label?.hasAttribute('data-temporal-zone') || type.value === 'DATE_TIME');
+                    if (label) label.hidden = Boolean(inputType) && !available;
                     input.disabled = !available;
                 }
-                if (inputType) {
-                    get('temporalMin').type = inputType;
-                    get('temporalMax').type = inputType;
+                for (const bound of bounds) {
+                    const display = bound.querySelector('[data-temporal-mask]');
+                    const today = bound.querySelector('[data-temporal-today]');
+                    const canonical = bound.querySelector('[type=hidden]');
+                    if (!inputType) continue;
+                    display.placeholder = type.value === 'TIME' ? 'HH:MM' : type.value === 'DATE' ? 'DD/MM/AAAA' : 'DD/MM/AAAA HH:MM';
+                    if (previousTemporalType !== type.value) {
+                        const value = previousTemporalType ? '' : canonical.value;
+                        today.checked = value === 'today';
+                        const [date, time] = value.split('T');
+                        display.value = today.checked ? '' : type.value === 'TIME' ? value :
+                            [date.split('-').reverse().join('/'), time].filter(Boolean).join(' ');
+                    }
+                    syncBound(bound);
                 }
+                if (inputType && bounds.length) previousTemporalType = type.value;
             }
             const required = get('required');
             if (type.value === 'SELECT') {
