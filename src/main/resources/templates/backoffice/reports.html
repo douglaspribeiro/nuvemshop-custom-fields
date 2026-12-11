@@ -13,12 +13,12 @@
         <div>
             <p class="eyebrow">Backoffice</p>
             <h1>Relatórios gerenciais</h1>
-            <p class="report-muted">Acompanhe a ativação das lojas, o uso dos planos gratuitos e os pedidos personalizados.</p>
+            <p class="report-muted">Acompanhe a ativação das lojas, os pedidos personalizados e os arquivos dos compradores.</p>
         </div>
         <a class="button" th:href="@{/backoffice}">Voltar</a>
     </section>
     <nav class="report-nav" aria-label="Seções do relatório">
-        <a href="/backoffice/finance">Agenda financeira →</a><a href="#subscriptions">Assinaturas e conciliação</a><a href="#free">Planos gratuitos</a><a href="#plans">Vendas por plano</a><a href="#revenue">Receita do app</a>
+        <a href="/backoffice/finance">Agenda financeira →</a><a href="#subscriptions">Assinaturas e conciliação</a><a href="#free">Planos gratuitos</a><a href="#plans">Vendas por plano</a><a href="#uploads">Uploads dos compradores</a><a href="#revenue">Receita do app</a>
         <a th:href="@{/backoffice/reports/adoption}">Adoção e desinstalações →</a>
     </nav>
     <section class="panel report-filter">
@@ -57,13 +57,77 @@
     </section>
     <section class="panel" th:if="${!#lists.isEmpty(performance.syncIssues)}">
         <h2>Sincronização que precisa de atenção</h2>
-        <p class="report-muted">Estas lojas não entram nos totais confirmados. Reconexão ou regularização de acesso na Nuvemshop pode ser necessária; não representa ausência de vendas.</p>
+        <p class="report-muted">Os totais confirmados incluem lojas com sincronização concluída. A situação de cada loja indica a ação necessária para retomar a sincronização.</p>
         <table class="table report-table"><thead><tr><th>Loja</th><th>Plano</th><th>Situação</th></tr></thead>
             <tbody><tr th:each="row : ${performance.syncIssues}">
                 <td><a th:href="@{/backoffice/stores/{id}(id=${row.id})}" th:text="${row.name ?: 'Loja sem nome'}">Loja</a><small th:text="${row.id}">ID</small></td>
                 <td th:text="${row.plan.displayName}">Plano</td><td th:text="${row.syncIssue}">Verificar acesso</td>
             </tr></tbody>
         </table>
+    </section>
+    <section id="uploads" aria-labelledby="uploads-title">
+        <div class="report-section-title">
+            <div>
+                <h2 id="uploads-title">Uploads dos compradores</h2>
+                <p class="report-muted">Posição atual do armazenamento. O período selecionado acima se aplica aos pedidos.</p>
+            </div>
+        </div>
+        <div class="report-kpis">
+            <article class="panel">
+                <p>Arquivos contabilizados</p><strong th:text="${uploads.files}">0</strong>
+                <small th:text="|${#lists.size(uploads.stores)} lojas com arquivos|">0 lojas com arquivos</small>
+            </article>
+            <article class="panel">
+                <p>No carrinho</p><strong th:text="${uploads.cartFiles}">0</strong>
+                <small>Inclui arquivos aguardando vínculo com o pedido.</small>
+            </article>
+            <article class="panel report-kpi-accent">
+                <p>Vinculados a pedidos</p><strong th:text="${uploads.orderedFiles}">0</strong>
+            </article>
+            <article class="panel">
+                <p>Armazenamento contabilizado</p><strong th:text="${uploads.formattedBytes}">0 B</strong>
+                <small>Inclui reservas de upload e arquivos em exclusão.</small>
+            </article>
+        </div>
+        <p class="report-muted" th:if="${#lists.isEmpty(uploads.states)}">Nenhum arquivo contabilizado no momento.</p>
+        <div class="panel report-uploads-detail" th:unless="${#lists.isEmpty(uploads.states)}">
+            <h3>Arquivos por situação</h3>
+            <div class="report-table-scroll">
+                <table class="table report-table">
+                    <thead><tr><th scope="col">Situação</th><th scope="col">Arquivos</th><th scope="col">Participação</th><th scope="col">Armazenamento</th></tr></thead>
+                    <tbody>
+                    <tr th:each="state : ${uploads.states}">
+                        <th scope="row" th:text="${state.label}"></th>
+                        <td th:text="${state.files}"></td>
+                        <td><meter class="report-upload-meter" min="0" th:max="${uploads.files}" th:value="${state.files}"
+                                   th:aria-label="|${state.files} de ${uploads.files} arquivos|"></meter></td>
+                        <td th:text="${state.formattedBytes}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <h3>Lojas com arquivos</h3>
+            <div class="report-table-scroll report-store-list" role="region" aria-label="Uploads por loja" tabindex="0">
+                <table class="table report-table">
+                    <thead><tr><th scope="col">Loja</th><th scope="col">Total</th><th scope="col">No carrinho</th><th scope="col">Vinculados a pedidos</th><th scope="col">Armazenamento</th><th scope="col">Situação da leitura de pedidos</th></tr></thead>
+                    <tbody>
+                    <tr th:each="store : ${uploads.stores}">
+                        <td>
+                            <a th:if="${store.storeExists}" th:href="@{/backoffice/stores/{id}/storage(id=${store.storeId})}"
+                               th:text="${store.name ?: 'Loja sem nome'}"></a>
+                            <span th:unless="${store.storeExists}">Loja sem cadastro</span>
+                            <small th:text="${store.storeId}"></small>
+                        </td>
+                        <td th:text="${store.files}"></td>
+                        <td th:text="${store.cartFiles}"></td>
+                        <td th:text="${store.orderedFiles}"></td>
+                        <td th:text="${store.formattedBytes}"></td>
+                        <td th:text="${store.syncIssue ?: '—'}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
     </section>
     <section class="panel">
         <div class="report-section-title"><div><p class="eyebrow">Detalhamento para acompanhamento</p><h2>Lojas gratuitas: configuração e pedidos</h2></div>

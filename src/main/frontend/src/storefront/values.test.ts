@@ -117,3 +117,42 @@ it.each(['pt-BR','es-AR'])('enforces exact selection count and rejects duplicate
     expect(validate([{...flowers,maxSelections:null}],{Nome:flowers.options.slice(0,8)},locale)).toEqual([]);
     expect(validate([{...flowers,minSelections:0,required:true}],{},locale)).toHaveLength(1);
 });
+
+describe("temporal fields", () => {
+    it("validates civil dates, inclusive bounds, and ISO weekdays in Portuguese and Spanish", () => {
+        const date = field({ fieldType: "DATE", id: 42, required: true, temporalMin: "2028-02-29",
+            temporalMax: "2028-03-07", temporalDays: "2" });
+        expect(validate([date], {}, "pt-BR")).toHaveLength(1);
+        expect(validate([date], { Nome: "31/02/2028" }, "pt-BR")[0].message).toContain("formato indicado");
+        expect(validate([date], { Nome: "2028-02-28" }, "es-AR")[0].message).toContain("límites");
+        expect(validate([date], { Nome: "2028-03-01" }, "es-AR")[0].message).toContain("día");
+        expect(validate([date], { Nome: "29/02/2028" }, "pt-BR")).toEqual([]);
+        expect(validate([date], { Nome: "07/03/2028" }, "es-AR")).toEqual([]);
+        expect(toCartProperties([date], { Nome: "29/02/2028" })).toEqual({
+            Nome: "29/02/2028", _ncf_temporal_42: "2028-02-29",
+        });
+    });
+
+    it("keeps date-time and time local when no time zone applies", () => {
+        const time = field({ fieldType: "TIME", id: 43, temporalMin: "12:00", temporalMax: "23:59" });
+        const dateTime = field({ fieldType: "DATE_TIME", id: 44 });
+        expect(validate([time], {}, "pt-BR")).toEqual([]);
+        expect(toCartProperties([time], {})).toEqual({});
+        expect(validate([time], { Nome: "24:00" }, "pt-BR")).toHaveLength(1);
+        expect(validate([time], { Nome: "11:59" }, "pt-BR")).toHaveLength(1);
+        expect(toCartProperties([time], { Nome: "23:59" })).toEqual({ Nome: "23:59", _ncf_temporal_43: "23:59" });
+        expect(toCartProperties([dateTime], { Nome: "29/02/2028 09:00" })).toEqual({
+            Nome: "29/02/2028 09:00", _ncf_temporal_44: "2028-02-29T09:00",
+        });
+    });
+
+    it("rejects skipped and repeated wall times and stores an unambiguous instant", () => {
+        const zoned = field({ fieldType: "DATE_TIME", id: 41, temporalZone: "America/New_York" });
+        expect(validate([zoned], { Nome: "2028-03-12T02:30" }, "pt-BR")).toHaveLength(1);
+        expect(validate([zoned], { Nome: "2028-11-05T01:30" }, "pt-BR")).toHaveLength(1);
+        expect(validate([zoned], { Nome: "05/11/2028 02:30" }, "pt-BR")).toEqual([]);
+        expect(toCartProperties([zoned], { Nome: "05/11/2028 02:30" })).toEqual({
+            Nome: "05/11/2028 02:30 (America/New_York)", _ncf_temporal_41: "2028-11-05T07:30:00.000Z",
+        });
+    });
+});

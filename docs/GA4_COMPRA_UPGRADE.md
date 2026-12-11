@@ -15,7 +15,7 @@ Deixar `GA4_MEASUREMENT_ID` vazio desativa a tag. Sem `GA4_API_SECRET`, o navega
 
 ## Identificar lojas no Tempo real do admin
 
-As páginas autenticadas do admin enviam a propriedade de usuário **`store_id`**, com o ID da loja obtido da sessão, e o evento **`admin_page_view`** com `store_id`, `app_area=merchant_admin` e `admin_screen`. O contexto também acompanha os eventos posteriores do navegador, como início de checkout e escolha de plano. Não usa nome/e-mail do lojista nem transforma o ID da loja em User-ID de uma pessoa. Uma troca de loja na sessão atualiza o contexto; páginas sem contexto do admin limpam a propriedade da loja. O backoffice em modo loja não carrega a tag de navegação do lojista.
+As páginas autenticadas do admin enviam a propriedade de usuário **`store_id`**, com o ID da loja obtido da sessão, e o evento **`admin_page_view`** com `store_id`, `app_area=merchant_admin`, `admin_screen` e `panel_version`. O contexto da loja também acompanha os eventos posteriores do navegador, como início de checkout e escolha de plano. Não usa nome/e-mail do lojista nem transforma o ID da loja em User-ID de uma pessoa. Uma troca de loja na sessão atualiza o contexto; páginas sem contexto do admin limpam a propriedade da loja. O backoffice em modo loja não carrega a tag de navegação do lojista.
 
 Depois do deploy, na propriedade GA4 que recebe `GA4_MEASUREMENT_ID`:
 
@@ -24,6 +24,8 @@ Depois do deploy, na propriedade GA4 que recebe `GA4_MEASUREMENT_ID`:
 3. Opcionalmente, crie dimensões de escopo **Evento** para `store_id`, `admin_screen` e `app_area`, para relatórios e explorações das etapas.
 4. Em **Relatórios → Tempo real**, use o cartão **Usuários por propriedade de usuário** e selecione a dimensão da loja. Na visão do usuário, confira a propriedade `store_id` e os eventos `admin_page_view`.
 5. Para conferir uma navegação, abra o app como lojista e use, por exemplo, produtos, campos e planos. Os valores de `admin_screen` incluem `products`, `product_fields`, `plans`, `upgrade`, `subscription_payment` e `reactivation`.
+
+Para comparar os painéis, cadastre `panel_version` como dimensão de escopo **Evento**. O parâmetro vale `classic` no clássico e `new` no novo painel. Para contar lojas únicas por versão e período, use a exportação do GA4 para BigQuery e conte os valores distintos de `store_id` em `admin_page_view` por `panel_version`. Uma loja que visitou os dois painéis no período aparece nos dois grupos.
 
 O ID identifica a conta da loja (por exemplo, `959276` = LAB Cafe), não cada pessoa que acessa essa conta. A tela do GA mostra atividade recente, sem provar que a aba continua aberta. Bloqueadores e indisponibilidade da tag podem impedir a coleta. Para acompanhar visitas ao admin, use `admin_page_view`; eventos financeiros do backend não comprovam navegação do lojista.
 

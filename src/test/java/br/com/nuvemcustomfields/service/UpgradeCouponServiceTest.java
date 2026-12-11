@@ -89,11 +89,12 @@ class UpgradeCouponServiceTest {
                 PaymentEnvironment.SANDBOX,PlanType.PREMIUM,true,null,null,1,1,UpgradeCoupon.Purpose.FIRST_PAYMENT,PaymentProviderType.DODO);
         c.setNativeDiscountId("dsc_test");coupons.saveAndFlush(c);created.add(c.getId());
         var snapshot=new UpgradeCoupon();snapshot.setCode(c.getCode());snapshot.setDiscountPercent(c.getDiscountPercent());snapshot.setTargetPlan(c.getTargetPlan());
+        snapshot.setPurpose(c.getPurpose());
         var barrier=new CyclicBarrier(2);var pool=Executors.newFixedThreadPool(2);
         try {
             var tasks=List.of(21L,22L).stream().map(id->pool.submit(()->{
                 barrier.await(5,TimeUnit.SECONDS);
-                try {service.reserveDodo(c.getId(),snapshot,id,UUID.randomUUID().toString(),BigDecimal.TEN,new BigDecimal("7.00"),"dsc_test",PaymentEnvironment.SANDBOX);return true;}
+                try {service.reserveDodo(c.getId(),snapshot,id,UUID.randomUUID().toString(),BigDecimal.TEN,new BigDecimal("7.00"),"dsc_test",PaymentEnvironment.SANDBOX,false);return true;}
                 catch(IllegalArgumentException ex){return false;}
             })).toList();
             int success=0;for(var result:tasks)if(result.get(10,TimeUnit.SECONDS))success++;
@@ -111,7 +112,7 @@ class UpgradeCouponServiceTest {
             var tasks=List.of(11L,12L).stream().map(id->pool.submit(()->{
                 barrier.await(5,TimeUnit.SECONDS);
                 try {service.reserveFirstPayment(c.getCode(),id,c.getEnvironment(),c.getTargetPlan(),
-                        UUID.randomUUID().toString(),new BigDecimal("19.99"));return true;}
+                        UUID.randomUUID().toString(),new BigDecimal("19.99"),false);return true;}
                 catch(IllegalArgumentException ex){return false;}
             })).toList();
             int success=0;for(var result:tasks)if(result.get(10,TimeUnit.SECONDS))success++;

@@ -2,6 +2,7 @@ import { Checkbox, NumberField, Button, Column, Field, Image, Link, Row, Select,
 import type { NubeComponent } from "@tiendanube/nube-sdk-types";
 import { styled } from "@tiendanube/nube-sdk-ui";
 import { quantityMap, quantityTotal, quantityColumns } from "./quantity-options";
+import { isTemporal, temporalPlaceholder, temporalRestrictionsHint } from "./temporal-fields";
 import { messages } from "../shared/i18n";
 import type { PersonalizationField } from "../shared/config";
 import { type FieldError, type FieldValue, type ValueMap, keyOf } from "./values";
@@ -57,12 +58,16 @@ type Props = {
 };
 
 export function PersonalizationFields({ fields, errors, color, values, locale, onValueChange, upload, markerId = SDK_MARKER_ID, namePrefix = "" }: Props) {
-	return (
+	const controls = fields.map(field => (
+        <Column key={namePrefix + keyOf(field)} gap={4}>{field.fieldType === "FILE_UPLOAD" && upload ? [upload(field), ...errors.filter(e => e.propertyName === keyOf(field)).map(e => <Text color="#c9252d">{e.message}</Text>)] : fieldGroup(field, errors, color, onValueChange, values?.[keyOf(field)], locale, namePrefix)}</Column>
+    ));
+    if (fields.length > 1) {
+        controls.unshift(<Text key="ncf-group-title" color={color} style={{fontSize:"1.125em",fontWeight:"600"}}>{messages(locale).personalizeProduct}</Text>);
+    }
+    return (
 		// id e o sinal que o script legado usa para se calar e nao duplicar os campos.
-		<Column id={markerId} gap={12} style={{ paddingTop: "12px", paddingBottom: "12px" }}>
-			{fields.map((field) => (
-				<Column key={namePrefix + keyOf(field)} gap={4}>{field.fieldType === "FILE_UPLOAD" && upload ? [upload(field), ...errors.filter(e => e.propertyName === keyOf(field)).map(e => <Text color="#c9252d">{e.message}</Text>)] : fieldGroup(field, errors, color, onValueChange, values?.[keyOf(field)], locale, namePrefix)}</Column>
-			))}
+		<Column id={markerId} gap={16} style={{ color, paddingTop: "12px", paddingBottom: "12px" }}>
+			{controls}
 		</Column>
 	);
 }
@@ -75,6 +80,14 @@ function fieldGroup(
     selected?: FieldValue, locale?: string, namePrefix = "",
 ): NubeComponent[] {
 	const children: NubeComponent[] = [input(field, color, onValueChange, selected, locale, namePrefix)];
+	const temporalHint = temporalRestrictionsHint(field, locale);
+	if (temporalHint) {
+		children.push(
+			<Text color={color} style={{ fontSize: "13px", opacity: "0.8" }}>
+				{temporalHint}
+			</Text>,
+		);
+	}
 	const error = errors.find((candidate) => candidate.propertyName === keyOf(field));
 	if (error) {
 		children.push(
@@ -175,11 +188,12 @@ function input(
         const swatches = <Row gap={10} style={{ flexWrap: "wrap" }}>{options.map(option => {
             const active = option.label === selected;
             const sample = <Row style={{ backgroundColor: option.color, width: "28px", height: "28px", flexShrink: 0,
-                border: "1px solid #777", borderRadius: "50%" }} />;
+                border: "1px solid currentColor", borderRadius: "50%" }} />;
             const content = showNames ? [sample, <Text color={color}>{option.label}</Text>] : [sample];
             return (
                 <ColorSwatchButton key={`${name}__swatch_${option.label}`} variant="transparent"
-                    style={{ padding: "10px", border: "1px solid #c8d3d8", borderRadius: "8px", maxWidth: "100%",
+                    style={{ padding: "10px", border: "1px solid color-mix(in srgb,currentColor 40%,transparent)",
+                        borderRadius: "8px", maxWidth: "100%",
                         outline: active ? "2px solid currentColor" : undefined, outlineOffset: "2px", color: "inherit" }}
                     ariaLabel={`${label}: ${option.label}${active ? " ✓" : ""}`}
                     onClick={() => onValueChange(key, option.label)}>
@@ -209,7 +223,7 @@ function input(
                 ];
                 if (field.showImageZoom !== false) content.push(<Link href={option.imageUrl} target="_blank">{expand}</Link>);
                 return <Column width="140px" gap={4}
-                    style={{border: option.label === selected ? "2px solid #1976d2" : "1px solid #c8d3d8", borderRadius:"8px", padding:"8px"}}>{content}</Column>;
+                    style={{border: option.label === selected ? "2px solid currentColor" : "1px solid color-mix(in srgb,currentColor 40%,transparent)", borderRadius:"8px", padding:"8px"}}>{content}</Column>;
             })}
         </ImageGrid>;
         const children: NubeComponent[] = [<Text color={color}>{label}</Text>, cards];
@@ -252,7 +266,7 @@ function input(
 			key={name} name={name}
 			label={label}
 			value={typeof selected === "string" ? selected : ""}
-			placeholder={field.placeholder ?? undefined}
+			placeholder={isTemporal(field.fieldType) ? temporalPlaceholder(field.fieldType) : field.placeholder ?? undefined}
 			onChange={handle}
 			style={{ label: labelStyle }}
 		/>

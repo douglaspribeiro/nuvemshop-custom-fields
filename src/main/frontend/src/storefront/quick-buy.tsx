@@ -1,3 +1,4 @@
+import { changesFieldScope, conflictsWithCart, fieldsForVariant, personalizationAllowed } from "../shared/variants";
 import { Button, Column, NumberField, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import { fetchConfigRequired, safeState, storeId, type PersonalizationConfig } from "../shared/config";
@@ -8,7 +9,7 @@ import { createCartAdder, type CartMutation } from "./cart-add";
 
 type Product = { id: number; name?: string | Record<string,string>; canonical_url?: string; variants?: {id: number; values?: unknown[]}[] };
 type Draft = { slot: typeof SLOT | "modal_content"; product: Product; config: PersonalizationConfig; values: ValueMap; errors: FieldError[];
-    variant: number | null; quantity: number; message: string; pending: boolean; generation: number };
+    variant: number | null; fieldRevision?: number; quantity: number; message: string; pending: boolean; generation: number };
 const SLOT = "before_quick_buy_add_to_cart";
 
 /** Native quick-buy form; themes without its slot keep the product-page fallback. */
@@ -64,6 +65,8 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         if (!current) return;
         const es = current.config.locale.startsWith("es");
         const variants = current.product.variants ?? [];
+        const allowed = personalizationAllowed(current.config, current.variant);
+        const revision = current.fieldRevision ?? 0;
         const localized = (value: unknown): string => {
             if (typeof value === "string") return value;
             if (!value || typeof value !== "object") return "";
@@ -73,42 +76,59 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         nube.render(current.slot, <Column gap={8} width={current.slot === "modal_content" ? "420px" : undefined}
             style={current.slot === "modal_content" ? {maxWidth:"90vw",backgroundColor:"#fff",color:"#111",paddingTop:"20px",paddingBottom:"20px",paddingLeft:"20px",paddingRight:"20px"} : undefined}>
             {current.slot === "modal_content" ? <Text modifiers={["bold"]}>{typeof current.product.name === "string" ? current.product.name : current.product.name?.[es ? "es" : "pt"] || ""}</Text> : <Column gap={0} />}
-            <PersonalizationFields markerId="ncf-sdk-quickbuy-fields" namePrefix={`ncf-quickbuy-${current.product.id}-`} fields={current.config.fields} errors={current.errors}
+            {allowed ? <PersonalizationFields markerId="ncf-sdk-quickbuy-fields" namePrefix={`ncf-quickbuy-${current.product.id}-`} fields={fieldsForVariant(current.config, current.variant)} errors={current.errors}
                 color={normalizedColor(current.config.style?.productTextColor)} values={current.values} locale={current.config.locale}
                 onValueChange={(key,value,refresh = true) => {
-                    if (draft !== current || current.pending) return;
+                    if (draft !== current || current.pending || revision !== (current.fieldRevision ?? 0)) return;
                     current.values[key] = value; drafts.set(current.product.id, {...current.values});
                     current.errors = current.errors.filter(error => error.propertyName !== key);
                     if (refresh) render();
-                }} />
+                }} /> : <Column gap={0} />}
             {variants.length > 1 ? <Select key="ncf-quickbuy-variant" name="ncf-quickbuy-variant" label={es ? "Variante" : "Variação"}
                 value={current.variant == null ? "" : String(current.variant)} disabled={current.pending}
                 options={[{label: es ? "Seleccioná una variante" : "Selecione uma variação", value:""},
                     ...variants.map(variant => ({label:(variant.values ?? []).map(localized).join(" / ") || String(variant.id),value:String(variant.id)}))]}
-                onChange={event => {if(draft === current && !current.pending) {current.variant=Number(event.value)||null;render();}}} /> : <Column gap={0} />}
+                onChange={event => {if(draft === current && !current.pending) {selectVariant(current, Number(event.value)||null);render();}}} /> : <Column gap={0} />}
             <NumberField key="ncf-quickbuy-quantity" name="ncf-quickbuy-quantity" label={es ? "Cantidad" : "Quantidade"} min={1} step={1}
                 value={current.quantity} disabled={current.pending} onChange={event => {if(draft === current && !current.pending){current.quantity=Number(event.value);}}} />
             <Button disabled={current.pending} onClick={() => {
                 if(draft !== current || current.pending)return;
                 submit(current, current.variant, current.quantity);
-            }}>{current.pending ? (es ? "Agregando…" : "Adicionando…") : (es ? "Agregar con personalización" : "Adicionar com personalização")}</Button>
+            }}>{current.pending ? (es ? "Agregando…" : "Adicionando…") : (allowed ? (es ? "Agregar con personalización" : "Adicionar com personalização") : (es ? "Agregar al carrito" : "Adicionar ao carrinho"))}</Button>
             <Text>{current.message}</Text>
             {current.slot === "modal_content" ? <Button variant="link" onClick={()=>{if(draft === current)close();}}>{es ? "Cerrar" : "Fechar"}</Button> : <Column gap={0} />}
         </Column>);
     }
+    function selectVariant(current: Draft, variant: number | null) {
+        if (changesFieldScope(current.config, current.variant, variant)) {
+            current.values = {};
+            current.errors = [];
+            current.fieldRevision = (current.fieldRevision ?? 0) + 1;
+            drafts.delete(current.product.id);
+        }
+        current.variant = variant;
+    }
+
     function submit(current: Draft, variant: number | null, quantity: number) {
         if(submission) {
             current.message=current.config.locale.startsWith("es") ? "Esperá la confirmación del carrito antes de agregar otro producto." : "Aguarde a confirmação do carrinho antes de adicionar outro produto.";
             render();return;
         }
-        current.errors = validate(current.config.fields, current.values, current.config.locale);
         const es = current.config.locale.startsWith("es");
-        if(current.errors.length) {render();return;}
         if(!variant || !current.product.variants?.some(v=>v.id===variant) || !Number.isSafeInteger(quantity) || quantity < 1) {
             current.message=es ? "Seleccioná una variante y una cantidad entera mayor que cero." : "Selecione uma variação e uma quantidade inteira maior que zero.";
             render();return;
         }
-        const properties=toCartProperties(current.config.fields,current.values);
+        selectVariant(current, variant);
+        const fields = fieldsForVariant(current.config, variant);
+        current.errors = validate(fields, current.values, current.config.locale);
+        if (current.errors.length) {render();return;}
+        const properties=toCartProperties(fields,current.values);
+        if (current.config.variantRestricted && conflictsWithCart(safeState(nube), current.product.id, variant, properties)) {
+            current.message = es ? "Esta variante ya está en el carrito con otros datos." : "Esta variante já está no carrinho com outros dados.";
+            render();
+            return;
+        }
         current.pending=true;current.message="";
         submission={product:current.product.id,variant,values:JSON.stringify(current.values),generation:current.generation,properties};
         render();
@@ -132,7 +152,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
             if(generation !== ownGeneration || safeState(nube)?.location.url !== state.location.url)return;
             if(!config.enabled || !config.fields.length)return;
             if(!supported || !selected.variants?.length){redirect(state,selected.id);return;}
-            draft={slot:SLOT,product:selected,config,values:{...drafts.get(selected.id)},errors:[],
+            draft={slot:SLOT,product:selected,config,values:config.variantRestricted ? {} : {...drafts.get(selected.id)},errors:[],
                 variant:selected.variants?.length===1 ? selected.variants[0].id : null,quantity:1,message:"",pending:false,generation:ownGeneration};
             render();
         },()=>{if(generation===ownGeneration && safeState(nube)?.location.url===state.location.url)redirect(state,selected.id);});
@@ -159,11 +179,22 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         void policy(shop,id).then(config=>{
             if(safeState(nube)?.location.url!==origin || ownGeneration!==generation){answer(false,"quick_buy_context_changed");return;}
             if(!config.enabled || !config.fields.length){answer(true);return;}
+            if (payload.item?.variant_id && !personalizationAllowed(config, payload.item.variant_id)) {
+                if (conflictsWithCart(state, id, payload.item.variant_id, {})) {
+                    const es = config.locale.startsWith("es");
+                    nube.render("before_main_content", <Text>{es ? "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar." : "Esta variante já está no carrinho com outros dados. Revise o carrinho antes de continuar."}</Text>);
+                    answer(false, "personalization_cart_conflict");
+                    return;
+                }
+                nube.clearSlot("before_main_content");
+                answer(true, "quick_buy_variant_without_fields");
+                return;
+            }
             if(active?.id===id){answer(false,"quick_buy_fields_loading");return;}
             // A quantity edit without an open quick-buy draft keeps its persisted answers.
             const existing=(state.cart?.items ?? []).filter(item=>item.product_id===id && (!payload.item?.variant_id || item.variant_id===payload.item.variant_id));
             const saved=existing.length===1 ? Object.fromEntries(normalizeProperties(existing[0].properties).map(p=>[p.name,p.value])) : {};
-            if(!active && (payload.item?.previous_quantity ?? 0)>0 && Object.keys(saved).length && !validate(config.fields,saved,config.locale).length){answer(true);return;}
+            if(!active && (payload.item?.previous_quantity ?? 0)>0 && Object.keys(saved).length && !validate(fieldsForVariant(config, payload.item?.variant_id ?? existing[0]?.variant_id),saved,config.locale).length){answer(true);return;}
             answer(false,"personalization_requires_product_page");redirect(state,id);
         },()=>{answer(false,"personalization_policy_unavailable");if(safeState(nube)?.location.url===origin && ownGeneration===generation)redirect(state,id);});
         return true;
@@ -212,7 +243,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
                     if(own !== catalogGeneration)return;
                     if(!card.config || !card.product.variants?.length){redirect(state!,card.product.id);return;}
                     close();active=card.product;
-                    draft={slot:"modal_content",product:card.product,config:card.config,values:{...drafts.get(card.product.id)},errors:[],
+                    draft={slot:"modal_content",product:card.product,config:card.config,values:card.config.variantRestricted ? {} : {...drafts.get(card.product.id)},errors:[],
                         variant:card.product.variants.length===1 ? card.product.variants[0].id : null,quantity:1,message:"",pending:false,generation};
                     render();
                 }}>{card.loading ? (es ? "Cargando opciones…" : "Carregando opções…") : card.config ? (es ? "Personalizar" : "Personalizar") : (es ? "Ver producto" : "Ver produto")}</Button>

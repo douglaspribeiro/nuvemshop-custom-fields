@@ -7,7 +7,7 @@ A página `/admin` exibe um bloco discreto com funcionalidades novas e links dir
 - Não há filtro por plano nem indicação de plano nos cards. As regras de acesso continuam sendo aplicadas pelas funcionalidades de destino.
 - Cada novidade tem título, descrição curta do benefício e link de ação.
 - O bloco não é renderizado quando não há novidades elegíveis.
-- Templates e upload não dependem da lista de homologação; as permissões e limites de cada plano continuam valendo.
+- As novidades sobre variantes, data e hora e upload são exibidas sem lista de homologação. As permissões e limites de cada plano continuam valendo.
 - A novidade de upload só aparece quando o armazenamento está habilitado. Ela é apresentada a todos os planos, sem conceder acesso ao upload.
 - Textos em português e espanhol usam os arquivos de mensagens existentes.
 
@@ -15,9 +15,8 @@ A página `/admin` exibe um bloco discreto com funcionalidades novas e links dir
 
 | ID | Funcionalidade | Destino |
 |---|---|---|
-| `named-colors-v1` | Cores com nomes e escolha visual | `/admin/products` |
-| `templates-batch-v1` | Alterações em massa com templates | `/admin/templates` |
-| `templates-v1` | Templates reutilizáveis | `/admin/templates` |
+| `variant-personalization-v1` | Campos personalizados por variante | `/admin/products` |
+| `date-time-fields-v1` | Campos de data e hora | `/admin/products` |
 | `buyer-uploads-v2` | Arquivos do comprador | `/admin/products` |
 
 ## Como cadastrar uma novidade
