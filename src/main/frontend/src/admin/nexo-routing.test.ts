@@ -4,56 +4,82 @@ import { expect, it, vi } from "vitest";
 const script = readFileSync(new URL("../../../resources/static/assets/nuvemshop-admin-nexo.js", import.meta.url), "utf8");
 const origin = "https://nc-stag.wzhub.pro";
 
-async function openEmbeddedPage(path: string, referrer: string, rememberedPath?: string) {
+async function openEmbeddedPage({
+    mode = "page", app, redirect = "/admin",
+}: { mode?: string; app?: string; redirect?: string } = {}) {
     const handlers = new Map<string, (event: { source: unknown; data: unknown }) => void>();
     const parent = { postMessage: vi.fn() };
-    const location = { origin, pathname: path, search: "", hash: "", assign: vi.fn(), replace: vi.fn() };
+    const location = { origin, assign: vi.fn(), replace: vi.fn() };
     const window = {
         parent, location, setTimeout, clearTimeout,
-        sessionStorage: { getItem: () => rememberedPath, setItem: vi.fn() },
         addEventListener: (name: string, handler: (event: { source: unknown; data: unknown }) => void) => handlers.set(name, handler),
     };
-    const document = { referrer, currentScript: { dataset: { clientId: "test" } }, querySelector: () => null };
-    new Function("window", "document", script)(window, document);
+    const document = { currentScript: { dataset: { clientId: "test", mode, app } }, querySelector: () => null };
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ redirect }) }));
+    new Function("window", "document", "fetch", script)(window, document, fetch);
     const send = (type: string, payload?: object) => handlers.get("message")!({ source: parent, data: { type, payload } });
     send("app/connected");
     await Promise.resolve();
     const navigate = (path: string, replace = false) => send("app/navigate/sync", { path, replace });
-    return { parent, location, navigate };
+    const authenticate = async () => {
+        send("app/auth/sessionToken", { token: "fixture" });
+        await vi.waitFor(() => expect(location.replace).toHaveBeenCalledTimes(1));
+    };
+    return { parent, location, navigate, fetch, authenticate, handlers };
 }
 
-it("preserves the product list when the Admin initially echoes the previous page", async () => {
-    const { parent, location, navigate } = await openEmbeddedPage("/admin/products", origin + "/admin");
-    expect(parent.postMessage).toHaveBeenCalledWith({ type: "app/navigate/sync", payload: { pathname: "/admin/products" } }, "*");
-    navigate("/admin");
-    expect(location.assign).not.toHaveBeenCalled();
-    navigate("/admin/products", true);
-    expect(location.replace).not.toHaveBeenCalled();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2000);
-    try {
-        navigate("/admin", true);
-        expect(location.replace).toHaveBeenCalledWith("/admin");
-    } finally {
-        clock.mockRestore();
-    }
-});
+it("leaves page navigation and history to the browser after an internal link or form redirect", async () => {
+    const { parent, location, navigate, handlers } = await openEmbeddedPage();
 
-it("keeps the editor open when products is echoed after confirmation and Referer is absent", async () => {
-    const { parent, location, navigate } = await openEmbeddedPage("/admin/products/123/fields", "", "/admin/products?page=2");
+    navigate("/admin/products");
+    navigate("/admin/products/123/fields?variantId=456", true);
+    handlers.get("popstate")?.({ source: undefined, data: undefined });
+    await new Promise(resolve => setImmediate(resolve));
+    navigate("/admin", true);
+
     expect(parent.postMessage.mock.calls.map(([message]) => message.type)).toEqual([
-        "app/connected", "app/navigate/sync", "app/ready",
+        "app/connected", "app/ready",
     ]);
-    navigate("/admin/products/123/fields", true);
-    navigate("/admin/products", true);
-    navigate("/admin/products?page=2", false);
     expect(location.assign).not.toHaveBeenCalled();
     expect(location.replace).not.toHaveBeenCalled();
-    navigate("/admin/templates", false);
-    expect(location.assign).toHaveBeenCalledWith("/admin/templates");
 });
 
-it("honors the initial destination from the Admin on a fresh entry", async () => {
-    const { location, navigate } = await openEmbeddedPage("/admin", "https://shop.example.com/admin/apps");
-    navigate("/admin/products/123/fields");
-    expect(location.assign).toHaveBeenCalledWith("/admin/products/123/fields");
+it("uses the first valid entry route only after signing in", async () => {
+    const { navigate, location, authenticate } = await openEmbeddedPage({ mode: "bootstrap" });
+
+    navigate("https://another.example/admin/products");
+    navigate("/admin/embedded");
+    navigate("/admin/products/123/fields?variantId=456#fields");
+    navigate("/admin");
+    expect(location.replace).not.toHaveBeenCalled();
+
+    await authenticate();
+    navigate("/admin/templates");
+    expect(location.replace).toHaveBeenCalledWith("/admin/products/123/fields?variantId=456#fields");
+    expect(location.replace).toHaveBeenCalledTimes(1);
+});
+
+it("prioritizes the administrator link resolved by the server", async () => {
+    const redirect = "/admin/buyer-uploads?orderId=300";
+    const { navigate, location, authenticate } = await openEmbeddedPage({ mode: "bootstrap", redirect });
+
+    navigate("/admin/products");
+    await authenticate();
+    expect(location.replace).toHaveBeenCalledWith(redirect);
+});
+
+it("opens the server default when the parent sends no route", async () => {
+    const { location, authenticate } = await openEmbeddedPage({ mode: "bootstrap" });
+    await authenticate();
+    expect(location.replace).toHaveBeenCalledWith("/admin");
+});
+
+it("opens Avise-me using its own session endpoint and panel", async () => {
+    const redirect = "/avise-me/painel";
+    const { fetch, location, navigate, authenticate } = await openEmbeddedPage({ mode: "bootstrap", app: "restock", redirect });
+
+    navigate("/admin/products");
+    await authenticate();
+    expect(fetch).toHaveBeenCalledWith("/avise-me/sessao", expect.objectContaining({ method: "POST" }));
+    expect(location.replace).toHaveBeenCalledWith(redirect);
 });

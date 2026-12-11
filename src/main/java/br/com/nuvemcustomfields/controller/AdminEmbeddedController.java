@@ -46,9 +46,11 @@ public class AdminEmbeddedController {
     }
 
     @GetMapping("/admin/embedded")
-    public String embedded(HttpSession session, Model model) {
+    public String embedded(HttpSession session, Model model,
+                           @RequestHeader(value = "Sec-Fetch-Dest", required = false) String destination) {
         Object storeId = session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY);
-        if (storeId instanceof Long id && storeRepository.findActiveByStoreId(id).isPresent()) {
+        if (!"iframe".equals(destination) && storeId instanceof Long id
+                && storeRepository.findActiveByStoreId(id).isPresent()) {
             LOGGER.debug("admin.embedded.session_present store_id={}", id);
             return "redirect:"+OrderFilesLinkController.afterAuthentication(session,id);
         }

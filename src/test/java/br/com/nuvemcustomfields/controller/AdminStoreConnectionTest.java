@@ -93,6 +93,13 @@ class AdminStoreConnectionTest {
     }
 
     @Test
+    void iframeEntryUsesNexoBootstrapEvenWithAnExistingSession() throws Exception {
+        mvc.perform(get("/admin/embedded").header("Sec-Fetch-Dest", "iframe").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-mode=\"bootstrap\"")));
+    }
+
+    @Test
     void verifiedAccessQueuesSyncAndPreservesTheOrderCheckpoint() throws Exception {
         saveSync("PLATFORM_BLOCKED");
         when(api.listOrdersForSales(any(), eq(1), eq(1), isNull(), isNull(), isNull(), isNull()))
