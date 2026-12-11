@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.payment;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.properties.*;
 import br.com.nuvemcustomfields.repository.PaymentCatalogPriceRepository;
@@ -20,7 +21,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class DodoRegionalGatewayTest {
     final PaymentCatalogPriceRepository catalog = mock(PaymentCatalogPriceRepository.class);
-    final RestClient.Builder builder = RestClient.builder();
+    final RestClient.Builder builder = TestRestClients.jackson2Builder();
     final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     DodoGateway gateway(boolean live) {
         return live ? new DodoLiveGateway(new DodoProperties(true,"dodo_live_test","secret",20),catalog,builder.build(),new ObjectMapper())

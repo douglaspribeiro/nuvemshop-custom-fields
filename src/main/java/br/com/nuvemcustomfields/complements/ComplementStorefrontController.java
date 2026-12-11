@@ -24,14 +24,17 @@ public class ComplementStorefrontController {
     private final PersonalizationRuleRepository rules;
     private final ComplementOffers offers;
     private final StorefrontCache cache;
+    private final ComplementInstallations installations;
 
     public ComplementStorefrontController(FeatureAccessProperties features, StoreRepository stores,
-            PersonalizationRuleRepository rules, ComplementOffers offers, StorefrontCache cache) {
+            PersonalizationRuleRepository rules, ComplementOffers offers, StorefrontCache cache,
+            ComplementInstallations installations) {
         this.features = features;
         this.stores = stores;
         this.rules = rules;
         this.offers = offers;
         this.cache = cache;
+        this.installations = installations;
     }
 
     public record Catalog(String locale, String currency, List<Item> items) {}
@@ -43,20 +46,38 @@ public class ComplementStorefrontController {
         if (productId <= 0 || !features.allows(storeId, FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS)) {
             return empty();
         }
-        return cache.get("complements", storeId, productId, () -> load(storeId, productId));
+        return cache.get("complements", storeId, productId,
+                () -> stores.findActiveByStoreId(storeId).map(store -> load(store, productId, true)).orElseGet(ComplementStorefrontController::empty));
     }
 
-    private Catalog load(long storeId, long productId) {
-        Store store = stores.findActiveByStoreId(storeId).orElse(null);
-        if (store == null) return empty();
+    @GetMapping("/public/complementos/stores/{storeId}/products/{productId}")
+    public Catalog standalone(@PathVariable long storeId, @PathVariable long productId) {
+        if (storeId <= 0 || productId <= 0) return empty();
+        return cache.get("standalone-complements", storeId, productId, () -> {
+            boolean customFieldsActive = stores.findActiveByStoreId(storeId).isPresent();
+            if (customFieldsActive && (features.allows(storeId, FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS)
+                    || hasPersonalization(storeId, productId))) {
+                return empty();
+            }
+            return installations.store(storeId).map(store -> load(store, productId, customFieldsActive))
+                    .orElseGet(ComplementStorefrontController::empty);
+        });
+    }
+
+    private boolean hasPersonalization(long storeId, long productId) {
+        return rules.findWithFieldsByStoreIdAndProductId(storeId, productId)
+                .filter(PersonalizationRule::isEnabled).filter(rule -> !rule.getFields().isEmpty()).isPresent();
+    }
+
+    private Catalog load(Store store, long productId, boolean customFieldsActive) {
+        long storeId = store.getStoreId();
         return new Catalog(StoreLocale.tagFor(store.getStoreCountryCode()), store.getStoreCurrency(),
                 offers.published(storeId, productId).stream()
-                        .map(offer -> loadItem(store, offer)).filter(Objects::nonNull).toList());
+                        .map(offer -> loadItem(store, offer, customFieldsActive)).filter(Objects::nonNull).toList());
     }
 
-    private Item loadItem(Store store, ComplementOffers.PublishedOffer offer) {
-        if (rules.findWithFieldsByStoreIdAndProductId(store.getStoreId(), offer.productId())
-                .filter(PersonalizationRule::isEnabled).filter(rule -> !rule.getFields().isEmpty()).isPresent()) {
+    private Item loadItem(Store store, ComplementOffers.PublishedOffer offer, boolean customFieldsActive) {
+        if (customFieldsActive && hasPersonalization(store.getStoreId(), offer.productId())) {
             return null;
         }
         JsonNode product;

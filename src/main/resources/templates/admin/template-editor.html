@@ -1,6 +1,8 @@
 <!doctype html>
 <html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title th:text="#{template.editor}"></title><link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}"><link rel="stylesheet" th:href="@{/styles/merchant.css(v=${assetVersion})}"></head>
+<title th:text="#{template.editor}"></title><link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}"><th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
+    <th:block th:replace="~{fragments/merchant-shell :: workspaceStylesheet}"></th:block>
+</head>
 <body class="merchant-page product-field-page"><th:block th:replace="~{fragments/merchant-shell :: navigation('templates')}"></th:block>
 <main class="shell"><section class="page-header"><div><h1 th:text="#{template.editor}"></h1><p th:text="#{template.independent}"></p></div><a class="button" href="/admin/templates" th:text="#{template.library}"></a></section>
 <form id="template-editor" class="form"><section class="panel"><label><span th:text="#{template.name}"></span><input name="templateName" required maxlength="100"></label>
@@ -11,6 +13,7 @@
 <div class="form"><label><span th:text="#{admin.fields.label}"></span><input name="label" required maxlength="100"></label>
 <label><span th:text="#{template.type}"></span><select name="fieldType"><option th:each="type : ${T(br.com.nuvemcustomfields.entity.FieldType).values()}" th:if="${type.name() != 'FILE_UPLOAD' or editorData.uploadAvailable}" th:disabled="${type.name() == 'QUANTITY_SELECT' and !store.effectivePlan.supportsQuantityOptions()}" th:value="${type}" th:text="#{'field.type.'+${type}}"></option></select></label>
 <label class="checkbox"><input type="checkbox" name="required"><span th:text="#{template.required}"></span></label>
+<th:block th:replace="~{fragments/field-editor :: temporal(${null})}"></th:block>
 <label><span th:text="#{template.max.length}"></span><input name="maxLength" type="number" min="1" max="500" value="100" required></label><label class="field-checkbox-limits" hidden><span th:attr="data-checkbox-text=#{checkbox.min.selections},data-quantity-text=#{quantity.min.total}" th:text="#{checkbox.min.selections}"></span><input name="minSelections" th:attr="data-counter=#{checkbox.selection.counter},data-count=#{checkbox.selection.count},data-unit-counter=#{quantity.counter},data-unit-count=#{quantity.count},data-invalid=#{checkbox.selections.invalid},data-quantity-invalid=#{quantity.limits.invalid}" type="number" min="0" th:placeholder="#{checkbox.selections.unlimited}"></label>
 <label class="field-checkbox-limits" hidden><span th:attr="data-checkbox-text=#{checkbox.max.selections},data-quantity-text=#{quantity.max.total}" th:text="#{checkbox.max.selections}"></span><input name="maxSelections" type="number" min="1" th:placeholder="#{checkbox.selections.unlimited}"></label>
 <small class="field-help field-checkbox-limits" hidden th:attr="data-checkbox-text=#{checkbox.selections.help},data-quantity-text=#{quantity.help}" th:text="#{checkbox.selections.help}"></small>

@@ -138,6 +138,7 @@ public abstract class DodoCheckoutService {
         local.setCurrency(gateway.currency(store)); local.setAmountValue(gateway.amount(store, plan));
         local.setStatus(PaymentSubscriptionStatus.PENDING); local.setProviderStatus("pending");
         local.setPendingStartedAt(Instant.now()); local.setCheckoutUrl(null); local.setPayerEmail(null);
+        local.setPayerName(null);
         local.setAccessActive(false); local.setLastPaymentId(null); local.setLastPaymentStatus(null);
         local.setLastError(null); local.setTechnicalError(null); local.setNextPaymentAt(null);
         local.setCurrentPeriodStart(null); local.setCurrentPeriodEnd(null); local.setGraceUntil(null);

@@ -174,3 +174,33 @@ it("refreshes cart labels from the native productAddedToCart event payload",asyn
  expect(document.querySelector('.ncf-cart-property-list')?.textContent).toBe('Molienda: Molido');
  expect(document.querySelectorAll('.ncf-cart-property-list')).toHaveLength(1);
 });
+
+it("validates a temporal draft in quick buy and submits both order properties", async () => {
+    const { document } = await boot({ policy: async () => ({ enabled: true, fields: [{
+        id: 41, label: "Retiro", fieldType: "DATE_TIME", required: true, temporalZone: "America/New_York", temporalDays: "7",
+    }] }) });
+    const opener = document.querySelector<HTMLElement>(".js-item-buy-open")!;
+    opener.click();
+    const form = document.querySelector("form")!;
+    await vi.waitFor(() => expect(form.querySelector('input[type="datetime-local"]')).not.toBeNull());
+    const input = form.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    const submit = form.querySelector<HTMLInputElement>('input[type="submit"]')!;
+    const theme = vi.fn(event => event.preventDefault());
+    form.addEventListener("submit", theme);
+    const setTime = (value: string) => {
+        input.value = value;
+        input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    };
+    setTime("2028-11-05T01:30");
+    submit.click();
+    expect(input.validationMessage).toContain("una sola vez");
+    expect(theme).not.toHaveBeenCalled();
+    setTime("2028-11-05T02:30");
+    opener.click();
+    expect(input.value).toBe("2028-11-05T02:30");
+    submit.click();
+    expect(theme).toHaveBeenCalledTimes(1);
+    const data = new dom.window.FormData(form);
+    expect(data.get("properties[Retiro]")).toBe("05/11/2028 02:30 (America/New_York)");
+    expect(data.get("properties[_ncf_temporal_41]")).toBe("2028-11-05T07:30:00.000Z");
+});

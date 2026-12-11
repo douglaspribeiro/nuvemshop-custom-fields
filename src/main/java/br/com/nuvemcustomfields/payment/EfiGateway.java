@@ -108,14 +108,8 @@ public class EfiGateway implements PaymentGateway {
             throw new PaymentGatewayException("A Efí não confirmou a restauração do valor recorrente.");
     }
 
-    public JsonNode pay(String subscriptionId, EfiPayer payer, String paymentToken) {
-        Map<String, Object> customer = new HashMap<>();
-        customer.put("name", payer.name());
-        customer.put("cpf", payer.cpf());
-        customer.put("email", payer.email());
-        customer.put("phone_number", payer.phone());
-        customer.put("birth", payer.birth());
-        Map<String, Object> card = Map.of("customer", customer, "payment_token", paymentToken);
+    public JsonNode pay(String subscriptionId, EfiPayer payer, String paymentToken, String storeName) {
+        Map<String, Object> card = cardPayment(payer, paymentToken, storeName);
         return call("defineSubscriptionPayMethod", Map.of("id", subscriptionId),
                 Map.of("payment", Map.of("credit_card", card))).path("data");
     }
@@ -208,11 +202,24 @@ public class EfiGateway implements PaymentGateway {
                 "metadata", Map.of("custom_id", reference, "notification_url", notificationUrl))).path("data"), "charge_id");
     }
 
-    public void payUpgradeCharge(String chargeId, EfiPayer payer, String token) {
+    public void payUpgradeCharge(String chargeId, EfiPayer payer, String token, String storeName) {
+        Map<String, Object> card = cardPayment(payer, token, storeName);
+        card.put("installments", 1);
+        call("definePayMethod", Map.of("id", chargeId), Map.of("payment", Map.of("credit_card", card)));
+    }
+
+    private static Map<String, Object> cardPayment(EfiPayer payer, String token, String storeName) {
         Map<String, Object> customer = Map.of("name", payer.name(), "cpf", payer.cpf(), "email", payer.email(),
                 "phone_number", payer.phone(), "birth", payer.birth());
-        call("definePayMethod", Map.of("id", chargeId), Map.of("payment", Map.of("credit_card", Map.of(
-                "customer", customer, "payment_token", token, "installments", 1))));
+        Map<String, Object> card = new HashMap<>(Map.of("customer", customer, "payment_token", token));
+        if (storeName != null) {
+            String message = storeName.replaceAll("(?U)[\\s\\p{Cntrl}]+", " ").strip();
+            if (!message.isEmpty()) {
+                int end = message.offsetByCodePoints(0, Math.min(100, message.codePointCount(0, message.length())));
+                card.put("message", message.substring(0, end).stripTrailing());
+            }
+        }
+        return card;
     }
 
     public JsonNode findUpgradeCharges(String reference) {

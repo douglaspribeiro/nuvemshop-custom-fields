@@ -1,0 +1,52 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" th:content="#{complements.public.lead}">
+    <title th:text="#{complements.title}">Complementos de Produto</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+    <link rel="stylesheet" th:href="@{/styles/landing.css(v=${assetVersion})}">
+</head>
+<body class="landing-page">
+<header class="landing-header">
+    <a class="landing-brand" th:href="@{/complementos/}" th:text="#{complements.title}">Complementos de Produto</a>
+    <nav class="landing-nav" th:aria-label="#{landing.nav.label}">
+        <a href="#como-instalar" th:text="#{complements.public.install.title}">Como instalar</a>
+        <a th:href="@{/complementos/privacidade/}" th:text="#{landing.privacy}">Privacidade</a>
+    </nav>
+</header>
+<main>
+    <section class="landing-hero">
+        <div>
+            <p class="landing-kicker" th:text="#{landing.kicker}">Para lojas Nuvemshop</p>
+            <h1 th:text="#{complements.public.heading}">Ofereça produtos que combinam com a compra</h1>
+            <p class="landing-lead" th:text="#{complements.public.lead}"></p>
+            <a class="landing-cta" th:if="${complementInstallUrl}" th:href="${complementInstallUrl}"
+               th:text="#{landing.install}">Instalar na Nuvemshop</a>
+            <a class="landing-cta" th:unless="${complementInstallUrl}" href="#como-instalar"
+               th:text="#{complements.public.install.title}">Como instalar</a>
+        </div>
+        <aside class="landing-price-summary">
+            <span th:text="#{complements.public.example.label}">Exemplo de oferta</span>
+            <strong th:text="#{complements.public.example.title}">Agenda com passante opcional</strong>
+            <p th:text="#{complements.public.example.detail}"></p>
+        </aside>
+    </section>
+    <section id="como-instalar" class="landing-section">
+        <h2 th:text="#{complements.public.install.title}">Como instalar</h2>
+        <p th:unless="${complementInstallUrl}" th:text="#{complements.public.install.unavailable}"></p>
+        <div class="landing-step-grid">
+            <article><h3 th:text="#{complements.public.install.open.title}"></h3><p th:text="#{complements.public.install.open.detail}"></p></article>
+            <article><h3 th:text="#{complements.public.install.authorize.title}"></h3><p th:text="#{complements.public.install.authorize.detail}"></p></article>
+            <article><h3 th:text="#{complements.public.install.offer.title}"></h3><p th:text="#{complements.public.install.offer.detail}"></p></article>
+        </div>
+    </section>
+</main>
+<footer class="landing-footer">
+    <span th:text="#{complements.title}">Complementos de Produto</span>
+    <a th:href="@{/complementos/privacidade/}" th:text="#{privacy.title}">Política de Privacidade</a>
+    <a th:href="@{/support/(app='complements')}" th:text="#{common.support}">Suporte</a>
+</footer>
+</body>
+</html>

@@ -18,16 +18,19 @@ public record PersonalizationResponse(
         String locale,
         boolean paused,
         @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean complements,
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean variantRestricted,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Long> variantIds,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) java.util.Map<Long, List<FieldResponse>> variantFields,
         @JsonInclude(JsonInclude.Include.NON_NULL) Preview livePreview,
         @JsonInclude(JsonInclude.Include.NON_EMPTY) List<PreviewFace> livePreviewFaces
 ) {
 
     public PersonalizationResponse(boolean enabled, List<FieldResponse> fields, PersonalizationStyleResponse style, String locale) {
-        this(enabled, fields, style, locale, false, false, null, List.of());
+        this(enabled, fields, style, locale, false, false, false, List.of(), java.util.Map.of(), null, List.of());
     }
 
     public PersonalizationResponse withComplements() {
-        return new PersonalizationResponse(enabled, fields, style, locale, paused, true, livePreview, livePreviewFaces);
+        return new PersonalizationResponse(enabled, fields, style, locale, paused, true, variantRestricted, variantIds, variantFields, livePreview, livePreviewFaces);
     }
 
     public record Preview(String imageUrl, Long fieldId, int left, int top, int width, int height) {}
@@ -35,12 +38,12 @@ public record PersonalizationResponse(
     public record PreviewFace(String name, String imageUrl, List<LivePreviewComposition.Area> areas) {}
 
     public PersonalizationResponse withLivePreview(LivePreview value) {
-        return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, legacy(value), List.of());
+        return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, variantRestricted, variantIds, variantFields, legacy(value), List.of());
     }
 
     public PersonalizationResponse withLivePreviewFaces(List<LivePreviewComposition.Face> faces) {
         if (faces.isEmpty()) return this;
-        return new PersonalizationResponse(enabled, fields, style, locale, paused, complements,
+        return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, variantRestricted, variantIds, variantFields,
                 legacy(faces.getFirst().legacy()),
                 faces.stream().map(face -> new PreviewFace(face.name(), face.imageUrl(), face.areas())).toList());
     }
@@ -50,7 +53,7 @@ public record PersonalizationResponse(
     }
 
     public static PersonalizationResponse paused(String locale, PersonalizationStyleResponse style) {
-        return new PersonalizationResponse(false, List.of(), style, locale, true, false, null, List.of());
+        return new PersonalizationResponse(false, List.of(), style, locale, true, false, false, List.of(), java.util.Map.of(), null, List.of());
     }
 
     public static PersonalizationResponse disabled() {
