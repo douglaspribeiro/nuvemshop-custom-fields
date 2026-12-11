@@ -78,16 +78,13 @@
             </div>
         </fieldset>
         <p class="notice error" th:if="${!#lists.isEmpty(missingVariantIds)}" th:text="#{variant.missing(${missingVariantIds})}"></p>
-        <button type="submit" class="button" th:text="#{variant.save}"></button>
-    </form>
-    <form method="get" th:if="${rule.usesIndependentVariants()}" th:action="@{/admin/products/{id}/fields(id=${rule.productId})}">
-        <label><span th:text="#{variant.edit.combination}"></span>
-            <select name="variantId" data-variant-editor>
+        <label class="variant-combination"><span th:text="#{variant.edit.combination}"></span>
+            <select name="variantId" th:attr="data-variant-editor=${rule.usesIndependentVariants()} ? @{/admin/products/{id}/fields(id=${rule.productId})} : null">
                 <option th:each="variant : ${productVariants}" th:value="${variant.id}" th:selected="${variant.id == selectedVariant}"
                         th:text="${#strings.isEmpty(variant.name)} ? |#{variant.unnamed} · ${variant.id}| : ${variant.name}"></option>
             </select>
         </label>
-        <button type="submit" class="button" th:text="#{editor.edit}"></button>
+        <button type="submit" class="button" th:text="#{variant.save}"></button>
     </form>
 </details>
 <form class="panel" th:if="${hasProductVariants != true and rule.variantRestricted and variantLoadFailed != true}"

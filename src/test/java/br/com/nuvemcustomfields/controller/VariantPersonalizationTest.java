@@ -79,11 +79,16 @@ class VariantPersonalizationTest {
                 new NuvemshopApiClient.ProductVariant(101L, "Pink / 38", "50.00"),
                 new NuvemshopApiClient.ProductVariant(102L, "Pink / 39", "50.00"),
                 new NuvemshopApiClient.ProductVariant(103L, "Amarelo / 38", "50.00")));
+        var sharedEditor = mvc.perform(get("/admin/products/456/fields").session(session))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(sharedEditor).contains("name=\"variantId\"", "Pink / 39", "Amarelo / 38")
+                .doesNotContain("data-variant-editor=");
         mvc.perform(post("/admin/products/456/variants").session(session)
                         .param("restricted", "true").param("variantIds", "101"))
                 .andExpect(flash().attributeExists("message"));
         mvc.perform(post("/admin/products/456/variants").session(session)
-                        .param("restricted", "true").param("independent", "true"))
+                        .param("restricted", "true").param("independent", "true").param("variantId", "103"))
+                .andExpect(redirectedUrl("/admin/products/456/fields?variantId=103"))
                 .andExpect(flash().attributeExists("message"));
 
         mvc.perform(post("/admin/products/456/fields").session(session)

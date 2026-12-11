@@ -1,6 +1,9 @@
 (() => {
     document.querySelector('[data-variant-editor]')?.addEventListener('change', event => {
-        event.currentTarget.form.requestSubmit();
+        const select = event.currentTarget;
+        const url = new URL(select.dataset.variantEditor, window.location.origin);
+        url.searchParams.set('variantId', select.value);
+        window.location.assign(url);
     });
     const productPreview = document.querySelector('[data-product-preview]');
     const productControls = productPreview?.querySelector('[data-product-preview-fields]');

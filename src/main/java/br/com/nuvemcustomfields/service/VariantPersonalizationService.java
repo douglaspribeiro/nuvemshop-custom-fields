@@ -24,11 +24,12 @@ public class VariantPersonalizationService {
 
     @Transactional
     public void save(Store store, Long product, boolean restricted, List<Long> selected) {
-        save(store, product, restricted, selected, false);
+        save(store, product, restricted, selected, false, null);
     }
 
     @Transactional
-    public void save(Store store, Long product, boolean restricted, List<Long> selected, boolean independent) {
+    public void save(Store store, Long product, boolean restricted, List<Long> selected, boolean independent,
+                     Long editorVariantId) {
         images.lockStore(store.getStoreId());
         var rule = rules.findByStoreIdAndProductId(store.getStoreId(), product)
                 .orElseThrow(() -> new IllegalArgumentException("variant.product.invalid"));
@@ -37,7 +38,10 @@ public class VariantPersonalizationService {
         var variants = api.listProductVariants(store, product);
         var available = new HashSet<>(variants.stream().map(NuvemshopApiClient.ProductVariant::id).toList());
         boolean hasCombinations = variants.size() > 1 || variants.stream().anyMatch(variant -> !variant.name().isBlank());
-        if (restricted && (independent ? !hasCombinations : ids.isEmpty() || !available.containsAll(ids))) {
+        boolean selectionValid = independent
+                ? hasCombinations && (editorVariantId == null || available.contains(editorVariantId))
+                : !ids.isEmpty() && available.containsAll(ids);
+        if (restricted && !selectionValid) {
             throw new IllegalArgumentException("variant.selection.invalid");
         }
         rule.setVariantRestricted(restricted);

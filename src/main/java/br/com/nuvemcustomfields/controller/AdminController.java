@@ -644,12 +644,14 @@ public class AdminController {
     public String saveVariantCondition(@PathVariable Long productId,
             @RequestParam(defaultValue = "false") boolean restricted,
             @RequestParam(required = false) List<Long> variantIds,
+            @RequestParam(required = false) Long variantId,
             @RequestParam(defaultValue = "false") boolean independent, HttpSession session,
             org.springframework.web.servlet.mvc.support.RedirectAttributes redirect) {
         Store store = adminStoreService.requireCurrentStore(session);
         try {
-            variantPersonalization.save(store, productId, restricted, variantIds, independent);
+            variantPersonalization.save(store, productId, restricted, variantIds, independent, variantId);
             redirect.addFlashAttribute("message", messages.get("variant.saved"));
+            return editorRedirect(restricted && independent ? variantId : null);
         } catch (IllegalArgumentException ex) {
             redirect.addFlashAttribute("error", messages.get("variant.selection.invalid"));
         } catch (RuntimeException ex) {
