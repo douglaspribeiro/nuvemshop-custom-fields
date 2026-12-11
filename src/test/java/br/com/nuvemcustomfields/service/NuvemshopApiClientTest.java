@@ -1,9 +1,11 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.dto.ProductSummary;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -24,40 +26,86 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class NuvemshopApiClientTest {
 
     @Test
-    void emptyOrdersRangeIsReturnedAsEmptyArray() {
-        RestClient.Builder builder = RestClient.builder();
-        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
+    void loadsMainImagesForOnlyTheRequestedProductsInOneRequest() {
+        var builder = TestRestClients.jackson2Builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new NuvemshopApiClient(properties(), builder);
+        server.expect(requestTo("https://api.example.com/v1/123/products?ids=101,102,103&fields=id,images"))
+                .andExpect(method(GET))
+                .andExpect(header("Authentication", "bearer store-token"))
+                .andRespond(withSuccess("""
+                        [
+                          {"id":101,"images":[{"position":2,"src":"https://cdn.example.com/second.png"},
+                                              {"position":1,"src":"http://cdn.example.com/first.png"}]},
+                          {"id":102,"images":[]},
+                          {"id":999,"images":[{"src":"https://cdn.example.com/other.png"}]}
+                        ]
+                        """, MediaType.APPLICATION_JSON));
 
-        server.expect(requestTo("https://api.example.com/v1/123/orders?page=1&per_page=200"))
-                .andRespond(withStatus(HttpStatus.NOT_FOUND)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"code\":404,\"description\":\"Last page is 0\"}"));
-
-        assertThat(client.listOrdersForSales(store(), 1, 200, null, null, null, null))
-                .isEmpty();
+        assertThat(client.productImages(store(), List.of(101L, 102L, 103L)))
+                .hasSize(1)
+                .containsEntry(101L, "https://cdn.example.com/first.png");
         server.verify();
     }
 
     @Test
-    void otherOrdersNotFoundErrorsArePropagated() {
-        RestClient.Builder builder = RestClient.builder();
+    void orderSearchUsesStoreCredentialsAndReturnsOnlyExactNumber() {
+        var builder = TestRestClients.jackson2Builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new NuvemshopApiClient(properties(), builder);
+        server.expect(requestTo("https://api.example.com/v1/123/orders?q=887&page=1&per_page=50"))
+                .andExpect(header("Authentication", "bearer store-token"))
+                .andRespond(withSuccess("""
+                        [{"number":1887},{"number":887}]
+                        """, MediaType.APPLICATION_JSON));
+        var result = client.ordersByNumber(store(), "887");
+        assertThat(result.size()).isOne();
+        assertThat(result.get(0).path("number").asText()).isEqualTo("887");
+        server.verify();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {1, 2})
+    void returnsEmptyArrayWhenApiReportsThePreviousPageAsLast(int page) {
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
-        server.expect(requestTo("https://api.example.com/v1/123/orders?page=1&per_page=200"))
+        server.expect(requestTo("https://api.example.com/v1/123/orders?page=" + page + "&per_page=200"))
                 .andRespond(withStatus(HttpStatus.NOT_FOUND)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"code\":404,\"description\":\"Store not found\"}"));
+                        .body("{\"code\":404,\"description\":\"Last page is " + (page - 1) + "\"}"));
 
-        assertThatThrownBy(() -> client.listOrdersForSales(store(), 1, 200, null, null, null, null))
+        assertThat(client.listOrdersForSales(store(), page, 200, null, null, null, null))
+                .isEmpty();
+        server.verify();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "{\"code\":404,\"description\":\"Store not found\"}",
+            "{\"code\":404,\"description\":\"Last page is 0\"}",
+            "{\"code\":404,\"description\":\"Last page is 1 (cached)\"}",
+            "not-json"
+    })
+    void otherOrdersNotFoundErrorsArePropagated(String response) {
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
+
+        server.expect(requestTo("https://api.example.com/v1/123/orders?page=2&per_page=200"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(response));
+
+        assertThatThrownBy(() -> client.listOrdersForSales(store(), 2, 200, null, null, null, null))
                 .isInstanceOf(HttpClientErrorException.NotFound.class);
         server.verify();
     }
 
     @Test
     void readsStoreProfileCountryAndCurrency() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
         Store store = new Store();
@@ -87,7 +135,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void listProductsSendsPaginationParamsAndReadsTotalCount() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
@@ -121,7 +169,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void listProductsForwardsSearchQueryAndDetectsLastPageFromLinkHeader() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
@@ -141,7 +189,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void listScriptsSweepsEveryPage() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
@@ -168,7 +216,7 @@ class NuvemshopApiClientTest {
      */
     @Test
     void listScriptsUnwrapsResultEnvelope() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         NuvemshopApiClient client = new NuvemshopApiClient(properties(), builder);
 
@@ -195,7 +243,7 @@ class NuvemshopApiClientTest {
                 "{\"url_with_protocol\":\"https://moda.example.com\"}", "https://moda.example.com",
                 "{\"original_domain\":\"moda.lojavirtualnuvem.com.br\"}", "https://moda.lojavirtualnuvem.com.br",
                 "{\"url_with_protocol\":\"javascript:alert(1)\",\"original_domain\":\"moda.mitiendanube.com\"}", "https://moda.mitiendanube.com").entrySet()) {
-            var builder=RestClient.builder();var server=MockRestServiceServer.bindTo(builder).build();
+            var builder=TestRestClients.jackson2Builder();var server=MockRestServiceServer.bindTo(builder).build();
             var client=new NuvemshopApiClient(properties(),builder);
             server.expect(requestTo("https://api.example.com/v1/123/store?fields=url_with_protocol,original_domain"))
                     .andExpect(header("Authentication","bearer store-token"))
@@ -206,7 +254,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void missingOrUnsafeUrlsAreNotRenderedAndRevokedTokensAreNotUsed() {
-        var builder=RestClient.builder();var server=MockRestServiceServer.bindTo(builder).build();
+        var builder=TestRestClients.jackson2Builder();var server=MockRestServiceServer.bindTo(builder).build();
         var client=new NuvemshopApiClient(properties(),builder);
         server.expect(requestTo("https://api.example.com/v1/123/store?fields=url_with_protocol,original_domain"))
                 .andRespond(withSuccess("{\"url_with_protocol\":\"javascript:alert(1)\"}",MediaType.APPLICATION_JSON));
@@ -218,7 +266,7 @@ class NuvemshopApiClientTest {
 
     @Test
     void listProductVariantsLocalizesValuesFiltersMismatchesAndHandlesEmptyValues() {
-        var builder = RestClient.builder();
+        var builder = TestRestClients.jackson2Builder();
         var server = MockRestServiceServer.bindTo(builder).build();
         var client = new NuvemshopApiClient(properties(), builder);
 

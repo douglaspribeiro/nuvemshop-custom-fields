@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.controller;
 
+import java.util.List;
 import br.com.nuvemcustomfields.service.StorefrontCache;
 import br.com.nuvemcustomfields.config.StorefrontTrafficMetricsFilter;
 import br.com.nuvemcustomfields.dto.FieldResponse;
@@ -13,6 +14,7 @@ import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
+import br.com.nuvemcustomfields.service.LivePreviewAccess;
 import br.com.nuvemcustomfields.service.PlanLimitService;
 import br.com.nuvemcustomfields.service.LivePreviewPurchases;
 import br.com.nuvemcustomfields.service.OrderProductionService;
@@ -43,6 +45,7 @@ public class PublicPersonalizationController {
     @org.springframework.beans.factory.annotation.Autowired
     private br.com.nuvemcustomfields.service.ProductionMediaService productionMedia;
     private final FeatureAccessProperties features;
+    private final LivePreviewAccess livePreviewAccess;
     private final StoreRepository storeRepository;
     private final PersonalizationRuleRepository ruleRepository;
     private final PlanLimitService planLimitService;
@@ -54,10 +57,12 @@ public class PublicPersonalizationController {
             PlanLimitService planLimitService,
             IntegrationLogService integrationLogService,
             StorefrontCache cache,
-            FeatureAccessProperties features
+            FeatureAccessProperties features,
+            LivePreviewAccess livePreviewAccess
     ) {
         this.cache = cache;
         this.features = features;
+        this.livePreviewAccess = livePreviewAccess;
         this.storeRepository = storeRepository;
         this.ruleRepository = ruleRepository;
         this.planLimitService = planLimitService;
@@ -131,11 +136,25 @@ public class PublicPersonalizationController {
         }
 
         int imageOptionLimit = planLimitService.imageOptionLimit(store.getEffectivePlan());
-        var fields = planLimitService.storefrontFields(store, rule.getFields()).stream()
-                .map(field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan(),
-                        (image, option) -> productionMedia != null && store.getEffectivePlan() == br.com.nuvemcustomfields.entity.PlanType.PREMIUM_ULTRA
-                                ? productionMedia.describe(field, image, option) : option))
-                .toList();
+        java.util.function.Function<br.com.nuvemcustomfields.entity.PersonalizationField, FieldResponse> toField =
+                field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan(),
+                        (image, option) -> productionMedia != null
+                                && br.com.nuvemcustomfields.service.OrderProductionService.allowed(store)
+                                ? productionMedia.describe(field, image, option) : option);
+        var variantFields = new java.util.LinkedHashMap<Long, List<FieldResponse>>();
+        var activeFields = rule.activeFields();
+        List<FieldResponse> fields = List.of();
+        if (rule.usesIndependentVariants()) {
+            var groups = activeFields.stream().collect(java.util.stream.Collectors.groupingBy(field -> field.getVariantId()));
+            groups.forEach((variantId, group) -> {
+                var visible = planLimitService.storefrontFields(store, group).stream()
+                        .map(toField).toList();
+                if (!visible.isEmpty()) variantFields.put(variantId, visible);
+            });
+        } else {
+            fields = planLimitService.storefrontFields(store, activeFields).stream()
+                    .map(toField).toList();
+        }
         LOGGER.debug(
                 "public.personalization.enabled store_id={} product_id={} rule_id={} fields_count={} country={} locale={}",
                 storeId,
@@ -145,7 +164,7 @@ public class PublicPersonalizationController {
                 store.getStoreCountryCode(),
                 StoreLocale.tagFor(store.getStoreCountryCode())
         );
-        if (fields.isEmpty()) return new CachedPersonalization(true, rule.getFields().isEmpty()
+        if (fields.isEmpty() && variantFields.isEmpty()) return new CachedPersonalization(true, activeFields.isEmpty()
                 ? PersonalizationResponse.disabled()
                 : PersonalizationResponse.paused(StoreLocale.tagFor(store.getStoreCountryCode()), PersonalizationStyleResponse.from(store)));
         var response = new PersonalizationResponse(
@@ -154,9 +173,10 @@ public class PublicPersonalizationController {
                 PersonalizationStyleResponse.from(store),
                 StoreLocale.tagFor(store.getStoreCountryCode()),
                 false, false, rule.isVariantRestricted(),
-                rule.getVariantIds(), null, List.of(), null
+                rule.usesIndependentVariants() ? List.copyOf(variantFields.keySet()) : rule.getVariantIds(),
+                variantFields, null, List.of(), null
         );
-        if (features.allows(storeId, FeatureAccessProperties.Feature.LIVE_PREVIEW)) {
+        if (!rule.usesIndependentVariants() && livePreviewAccess.allows(storeId)) {
             response = withLivePreview(response, rule, OrderProductionService.allowed(store));
         }
         return new CachedPersonalization(true, response);

@@ -1,23 +1,32 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.testsupport.TestRestClients;
 import br.com.nuvemcustomfields.dto.StoreProfile;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
@@ -52,7 +61,7 @@ class NuvemshopAuthServiceTest {
                 mock(WebhookRegistrationService.class),
                 mock(ScriptInstallService.class),
                 mock(IntegrationLogService.class),
-                RestClient.builder(), mock(WinbackTrackingService.class)
+                TestRestClients.jackson2Builder(), mock(WinbackTrackingService.class)
         );
 
         assertThat(service.buildAuthorizationUrl("csrf-code"))
@@ -67,6 +76,84 @@ class NuvemshopAuthServiceTest {
     @Test
     void reinstallationCancelsPendingErasureAndReactivatesTheExistingStore() {
         exchangeAndVerify(true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {987L, 123L})
+    void reconnectionUpdatesCredentialsOnlyForTheOriginalStore(long storeId) {
+        var properties = new NuvemshopProperties("client-123", "secret", "https://app.example.com/oauth/callback",
+                "https://www.tiendanube.com/apps/{clientId}/authorize", "https://www.tiendanube.com/apps/authorize/token",
+                "https://api.tiendanube.com", "https://app.example.com", "read_orders", "NuvemCustomFields tests",
+                "", "", "");
+        var builder = TestRestClients.jackson2Builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var stores = mock(StoreRepository.class);
+        var api = mock(NuvemshopApiClient.class);
+        var webhooks = mock(WebhookRegistrationService.class);
+        var scripts = mock(ScriptInstallService.class);
+        var winback = mock(WinbackTrackingService.class);
+        var service = new NuvemshopAuthService(properties, stores, api, webhooks, scripts,
+                mock(IntegrationLogService.class), builder, winback);
+        var existing = new Store();
+        existing.setStoreId(storeId);
+        existing.setAccessToken("old-token");
+        existing.setBillingSuspended(true);
+        when(stores.findActiveByStoreIdForUpdate(storeId)).thenReturn(Optional.of(existing));
+        when(stores.save(existing)).thenReturn(existing);
+        server.expect(requestTo(properties.tokenUrl())).andExpect(method(POST))
+                .andExpect(request -> verify(stores).findActiveByStoreIdForUpdate(storeId))
+                .andRespond(withSuccess("""
+                        {"access_token":"new-token","scope":"read_orders","user_id":987}
+                        """, MediaType.APPLICATION_JSON));
+
+        if (storeId == 987L) {
+            var reconnected = service.exchangeCodeAndReconnectStore("oauth-code", storeId);
+            assertThat(reconnected.getAccessToken()).isEqualTo("new-token");
+            assertThat(reconnected.getScope()).isEqualTo("read_orders");
+            assertThat(reconnected.isBillingSuspended()).isTrue();
+        } else {
+            assertThatThrownBy(() -> service.exchangeCodeAndReconnectStore("oauth-code", storeId))
+                    .isInstanceOf(ResponseStatusException.class);
+            assertThat(existing.getAccessToken()).isEqualTo("old-token");
+            verify(stores, never()).save(any());
+            verifyNoInteractions(api);
+        }
+        verifyNoInteractions(webhooks, scripts, winback);
+        server.verify();
+    }
+
+    @Test
+    void delayedCallbackCannotReplaceTheTokenThatIsAlreadyActive() {
+        var properties = new NuvemshopProperties("client-123", "secret", "https://app.example.com/oauth/callback",
+                "https://www.tiendanube.com/apps/{clientId}/authorize", "https://www.tiendanube.com/apps/authorize/token",
+                "https://api.tiendanube.com", "https://app.example.com", "read_orders", "NuvemCustomFields tests",
+                "", "", "");
+        var builder = TestRestClients.jackson2Builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var stores = mock(StoreRepository.class);
+        var api = mock(NuvemshopApiClient.class);
+        var webhooks = mock(WebhookRegistrationService.class);
+        var service = new NuvemshopAuthService(properties, stores, api, webhooks, mock(ScriptInstallService.class),
+                mock(IntegrationLogService.class), builder, mock(WinbackTrackingService.class));
+        var store = new Store();
+        store.setStoreId(987L);
+        store.setAccessToken("current-token");
+        when(stores.findByStoreIdForUpdate(987L)).thenReturn(Optional.of(store));
+        when(api.getStoreProfile(any())).thenAnswer(call -> {
+            assertThat(call.<Store>getArgument(0).getAccessToken()).isEqualTo("superseded-token");
+            throw new HttpClientErrorException(HttpStatus.UNAUTHORIZED);
+        });
+        server.expect(requestTo(properties.tokenUrl())).andExpect(method(POST)).andRespond(withSuccess("""
+                {"access_token":"superseded-token","scope":"read_orders","user_id":987}
+                """, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> service.exchangeCodeAndUpsertStore("delayed-code"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(store.getAccessToken()).isEqualTo("current-token");
+        verify(stores, never()).save(any());
+        verifyNoInteractions(webhooks);
+        server.verify();
     }
 
     private void exchangeAndVerify(boolean pendingErasure) {
@@ -91,7 +178,7 @@ class NuvemshopAuthServiceTest {
                 "",
                 ""
         );
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         StoreRepository storeRepository = mock(StoreRepository.class);
         WebhookRegistrationService webhookRegistrationService = mock(WebhookRegistrationService.class);
@@ -193,7 +280,7 @@ class NuvemshopAuthServiceTest {
                 "",
                 ""
         );
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = TestRestClients.jackson2Builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         StoreRepository storeRepository = mock(StoreRepository.class);
         IntegrationLogService integrationLogService = mock(IntegrationLogService.class);

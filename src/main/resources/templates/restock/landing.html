@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Avise-me · Avise-me</title><link rel="stylesheet" href="/avise-me/app.css"></head>
+<body><main><h1>Avise-me</h1><p>Mostre aos compradores quando a variante que eles procuram voltar ao estoque. Acompanhe no painel quais tamanhos e cores têm mais pessoas esperando.</p>
+<a class="action" th:if="${configured}" href="/avise-me/instalar">Instalar na Nuvemshop</a><p th:unless="${configured}">A instalação pública ainda não está disponível.</p>
+<h2 id="privacidade">Privacidade dos avisos</h2><p>O cadastro associa o e-mail à loja e à variante escolhida. Quem ativa o aviso no Chrome também autoriza o uso da inscrição daquele navegador. Os contatos são usados para avisos de reposição. Cada pedido tem um link individual de cancelamento.</p></main></body></html>
