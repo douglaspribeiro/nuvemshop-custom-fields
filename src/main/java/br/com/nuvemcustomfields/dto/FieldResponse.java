@@ -2,6 +2,7 @@ package br.com.nuvemcustomfields.dto;
 
 import br.com.nuvemcustomfields.entity.FieldType;
 import br.com.nuvemcustomfields.entity.PersonalizationField;
+import br.com.nuvemcustomfields.service.TemporalFieldConfiguration;
 
 import java.util.List;
 
@@ -30,6 +31,15 @@ public record FieldResponse(
         String temporalDays,
         String temporalZone
 ) {
+    // Resolve relative limits when serving the response, including on cache hits.
+    public String temporalMin() {
+        return TemporalFieldConfiguration.resolveBound(fieldType, temporalMin, temporalZone, false);
+    }
+
+    public String temporalMax() {
+        return TemporalFieldConfiguration.resolveBound(fieldType, temporalMax, temporalZone, true);
+    }
+
     public FieldResponse(String label, FieldType type, boolean required, Integer maxLength, String placeholder,
             String pattern, String property, List<String> options, List<ImageOptionResponse> images, boolean zoom, Integer columns,
             Long id, int maxFiles, long maxFileBytes) {

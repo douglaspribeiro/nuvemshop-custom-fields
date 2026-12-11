@@ -26,8 +26,28 @@ class FinancialNormalizerTest {
             """);
         var rows=parser.payment(PaymentProviderType.DODO,"default",PaymentEnvironment.PRODUCTION,1L,"sub","MX",data);
         assertThat(rows.get(0).paidDate()).isNull();assertThat(rows.get(0).paidAt()).isNull();
+        assertThat(rows.get(0).date()).isEqualTo("2026-11-16");
+        assertThat(rows.get(0).dateCertainty()).isEqualTo(FinancialEntry.Certainty.PROVIDER);
         assertThat(rows.get(1).net()).isEqualByComparingTo("4.28");assertThat(rows.get(1).date()).isNull();
         assertThat(rows.get(1).status()).isEqualTo("ledger_posted");assertThat(rows.get(1).certainty()).isEqualTo(FinancialEntry.Certainty.PROVIDER);
+    }
+    @Test void usesEfiAndCreemTransactionDatesWithoutInventingPaymentDates() throws Exception {
+        var efi = mapper.readTree("""
+                {"charge_id":123,"status":"paid","total":2900,"created_at":"2026-11-16 21:54:40"}
+                """);
+        var creem = mapper.readTree("""
+                {"id":"txn1","status":"paid","currency":"USD","amount_paid":2900,"created_at":1704069000000}
+                """);
+
+        var efiPayment = parser.payment(PaymentProviderType.EFI, "default", PaymentEnvironment.PRODUCTION,
+                1L, "sub", "BR", efi).getFirst();
+        var creemPayment = parser.payment(PaymentProviderType.CREEM, "default", PaymentEnvironment.PRODUCTION,
+                1L, "sub", "US", creem).getFirst();
+
+        assertThat(efiPayment.date()).isEqualTo("2026-11-16");
+        assertThat(creemPayment.date()).isEqualTo("2023-12-31");
+        assertThat(efiPayment.paidDate()).isNull();
+        assertThat(creemPayment.paidDate()).isNull();
     }
     @Test void stripeAvailableIsGatewayBalanceAndCurrencyConversionDoesNotUseChargeCurrency()throws Exception{
         var data=mapper.readTree("""

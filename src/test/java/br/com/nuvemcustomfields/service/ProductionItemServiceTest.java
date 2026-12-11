@@ -219,8 +219,8 @@ class ProductionItemServiceTest {
     }
 
     @Test
-    void historyOperationsFitTheV104Column() throws Exception {
-        String migration = new ClassPathResource("db/migration/V104__production_items.sql")
+    void historyOperationsFitTheMigrationColumn() throws Exception {
+        String migration = new ClassPathResource("db/migration/V114__production_items.sql")
                 .getContentAsString(StandardCharsets.UTF_8);
         var operationColumn = Pattern.compile(
                 "CREATE TABLE production_item_history\\s*\\([^;]*?\\boperation\\s+VARCHAR\\((\\d+)\\)",

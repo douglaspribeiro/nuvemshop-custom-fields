@@ -17,5 +17,7 @@ public class PersonalizationImage {
     @Column(name="created_at", nullable=false) private Instant createdAt;
     @Column(name="updated_at", nullable=false) private Instant updatedAt;
     @Column(name="retry_at", nullable=false) private Instant retryAt;
+    @Column(name="production_retain_until", insertable=false, updatable=false)
+    private Instant productionRetainUntil;
     @Column(name="last_error", length=500) private String lastError;
 }

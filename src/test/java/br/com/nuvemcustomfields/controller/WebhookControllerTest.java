@@ -30,7 +30,8 @@ class WebhookControllerTest {
             securityService,
             lifecycle,
             lgpdWebhookService,
-            production
+            production,
+            mock(br.com.nuvemcustomfields.restock.RestockAccess.class)
     )).build();
 
     @Test

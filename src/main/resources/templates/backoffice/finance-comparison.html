@@ -1,0 +1,149 @@
+<section xmlns:th="http://www.thymeleaf.org" th:fragment="panel" class="panel"
+         id="pagamentos-confirmados" aria-labelledby="pagamentos-confirmados-titulo">
+  <h2 id="pagamentos-confirmados-titulo">Comparativo diário de pagamentos confirmados</h2>
+  <p>Assinaturas em produção · Bruto antes das taxas · America/Sao_Paulo</p>
+  <p th:if="${comparisonError}" class="finance-alert" role="status">
+    Comparativo indisponível. Não foi possível ler o histórico de pagamentos.
+  </p>
+  <div th:if="${comparison != null}">
+    <form th:unless="${comparison.currencies.empty}" th:action="@{/backoffice/finance#pagamentos-confirmados}"
+          method="get" class="finance-form finance-comparison-filter">
+      <input type="hidden" name="from" th:value="${filter.from}">
+      <input type="hidden" name="until" th:value="${filter.until}">
+      <input type="hidden" name="stage" th:value="${filter.stage}">
+      <input type="hidden" name="provider" th:value="${filter.provider}">
+      <input type="hidden" name="account" th:value="${filter.account}">
+      <input type="hidden" name="currency" th:value="${filter.currency}">
+      <input type="hidden" name="method" th:value="${filter.method}">
+      <input type="hidden" name="status" th:value="${filter.status}">
+      <input type="hidden" name="environment" th:value="${filter.environment}">
+      <input type="hidden" name="view" th:value="${filter.view}">
+      <label>Moeda do comparativo
+        <select name="comparisonCurrency">
+          <option th:each="currency : ${comparison.currencies}" th:value="${currency}"
+                  th:selected="${currency == comparison.currency}" th:text="${currency}"></option>
+        </select>
+      </label>
+      <button type="submit" class="button">Aplicar moeda</button>
+    </form>
+    <p>Valores informados pelos gateways, por moeda. Quando falta a data do pagamento, o gráfico usa a data de
+      referência informada pelo gateway. Dias sem lançamentos ficam sem ponto.</p>
+    <p th:if="${comparison.incomplete}" class="finance-alert">
+      Há lançamentos sem comprovação suficiente de data, valor ou identidade. Uma reversão isolada não comprova pagamento.
+    </p>
+    <p th:if="${comparisonSyncPending}" class="finance-alert">
+      Há consultas de produção pendentes no livro. Os valores abaixo preservam os pagamentos já comprovados.
+    </p>
+    <p th:if="${comparison.refundsWithoutPayment > 0 || comparison.disputesWithoutPayment > 0}"
+       th:text="|Reversões sem pagamento elegível para o gráfico, inclusive sem data: ${comparison.refundsWithoutPayment} com estorno e ${comparison.disputesWithoutPayment} com contestação.|">
+    </p>
+    <p th:if="${comparison.chart == null and comparison.undatedCount == 0}" role="status">Nenhum pagamento recebido para exibir no período.</p>
+    <p th:if="${comparison.chart == null and comparison.undatedCount > 0}">Ainda não há pagamentos com data para o comparativo diário.</p>
+    <figure th:if="${comparison.chart != null}" class="finance-comparison-chart">
+      <figcaption th:text="|Bruto observado (${comparison.currency}) por dia do mês|"></figcaption>
+      <ul class="finance-comparison-legend">
+        <li class="finance-comparison-previous" th:text="|Mês anterior · ${#temporals.format(comparison.previous.atDay(1), 'MM/yyyy')}|"></li>
+        <li class="finance-comparison-current" th:text="|Mês atual · ${#temporals.format(comparison.current.atDay(1), 'MM/yyyy')} (parcial)|"></li>
+      </ul>
+      <small th:text="|Escala de 0 a ${comparison.chart.maximum.stripTrailingZeros().toPlainString()} ${comparison.currency}|"></small>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 644 216" aria-hidden="true" focusable="false">
+        <path d="M22 18 V180 H622" class="finance-comparison-axis"/>
+        <g class="finance-comparison-previous">
+          <path th:attr="d=${comparison.chart.previous.path}"/>
+          <circle th:each="dot : ${comparison.chart.previous.dots}" th:attr="cx=${dot.x},cy=${dot.y}" r="3.5"/>
+        </g>
+        <g class="finance-comparison-current">
+          <path th:attr="d=${comparison.chart.current.path}"/>
+          <circle th:each="dot : ${comparison.chart.current.dots}" th:attr="cx=${dot.x},cy=${dot.y}" r="3"/>
+        </g>
+        <g class="finance-comparison-days">
+          <text x="22" y="204">1</text><text x="102" y="204">5</text><text x="202" y="204">10</text>
+          <text x="302" y="204">15</text><text x="402" y="204">20</text><text x="502" y="204">25</text>
+          <text x="622" y="204">31</text>
+        </g>
+      </svg>
+    </figure>
+    <figure th:if="${comparison.undatedCount > 0}" class="finance-comparison-chart">
+      <figcaption>Pagamentos recebidos sem data informada</figcaption>
+      <p th:text="|${comparison.undatedGross.stripTrailingZeros().toPlainString()} ${comparison.currency} · ${comparison.undatedCount} cobrança(s)|"></p>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 644 38" aria-hidden="true" focusable="false">
+        <path d="M22 16 H622" class="finance-comparison-current" stroke="currentColor" stroke-width="14"/>
+      </svg>
+      <small>Esses pagamentos não entram nos totais por dia ou mês.</small>
+    </figure>
+
+    <h3>Mesmo corte de dias fechados</h3>
+    <p th:if="${comparison.cutoff == 0}">Ainda não há dias fechados em comum.</p>
+    <p th:if="${comparison.cutoff > 0}" th:text="|Corte do dia 1 ao dia ${comparison.cutoff} em cada mês. Hoje fica fora deste quadro.|"></p>
+    <div th:if="${comparison.cutoff > 0 && comparison.currency != null}" class="finance-table"
+         tabindex="0" role="region" aria-label="Subtotais observados">
+      <table>
+        <caption th:text="|Subtotais observados (${comparison.currency})|"></caption>
+        <thead><tr><th scope="col">Mês</th><th scope="col">Bruto</th><th scope="col">Pagamentos</th><th scope="col">Ticket médio</th></tr></thead>
+        <tbody>
+          <tr th:each="month : ${ {comparison.previous, comparison.current} }"
+              th:with="observed=${month == comparison.previous ? comparison.previousObserved : comparison.currentObserved}">
+            <th scope="row" th:text="${#temporals.format(month.atDay(1), 'MM/yyyy')}"></th>
+            <td th:text="${observed.gross == null ? 'Indisponível' : observed.gross.stripTrailingZeros().toPlainString()}"></td>
+            <td th:text="${observed.gross == null ? 'Indisponível' : observed.count}"></td>
+            <td th:text="${observed.average == null ? 'Indisponível' : observed.average.toPlainString()}"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>Variação percentual</strong> · Indisponível.
+      <span th:if="${comparison.cutoff > 0}">A fonte não comprova cobertura integral dos dois intervalos para calcular total, quantidade, ticket e variação completos.</span>
+    </p>
+
+    <details th:if="${comparison.currency != null}">
+      <summary>Ver tabela diária</summary>
+      <div class="finance-table" tabindex="0" role="region" aria-label="Tabela de pagamentos por dia">
+        <table>
+          <caption th:text="|Bruto observado e quantidade de cobranças (${comparison.currency})|"></caption>
+          <thead><tr><th scope="col">Dia</th>
+            <th scope="col" th:text="${#temporals.format(comparison.previous.atDay(1), 'MM/yyyy')}"></th>
+            <th scope="col" th:text="|${#temporals.format(comparison.current.atDay(1), 'MM/yyyy')} (parcial)|"></th>
+          </tr></thead>
+          <tbody><tr th:each="day : ${comparison.days}">
+            <th scope="row" th:text="${day.number}"></th>
+            <td th:replace="~{backoffice/finance-comparison :: day(${day.previous}, ${comparison.today}, 'Fora do mês')}"></td>
+            <td th:replace="~{backoffice/finance-comparison :: day(${day.current}, ${comparison.today}, 'Sem ponto neste mês até hoje')}"></td>
+          </tr></tbody>
+        </table>
+      </div>
+    </details>
+    <details th:unless="${comparison.payments.empty}">
+      <summary>Conferir lançamentos usados no comparativo</summary>
+      <p>Estornos e contestações aparecem ao lado da cobrança original comprovada. Os movimentos de reversão ficam fora do bruto, da quantidade e do ticket.</p>
+      <div class="finance-table" tabindex="0" role="region" aria-label="Cobranças do livro financeiro">
+        <table>
+          <caption th:text="|Pagamentos confirmados do livro financeiro (${comparison.currency})|"></caption>
+          <thead><tr><th scope="col">Data usada</th><th scope="col">Bruto</th><th scope="col">Reversão</th><th scope="col">Origem</th></tr></thead>
+          <tbody><tr th:each="payment : ${comparison.payments}">
+            <th scope="row">
+              <span th:text="${payment.day == null ? 'Sem data informada' : #temporals.format(payment.day, 'dd/MM/yyyy')}"></span>
+              <small th:if="${payment.dateOnly}">Data documentada sem horário</small>
+              <small th:if="${payment.referenceDate}">Data de referência do gateway</small>
+            </th>
+            <td th:text="${payment.gross.stripTrailingZeros().toPlainString()}"></td>
+            <td th:text="${payment.reversalLabel()}"></td>
+            <td><a th:href="@{/backoffice/finance/{key}(key=${payment.key})}">Ver cobrança no livro</a></td>
+          </tr></tbody>
+        </table>
+      </div>
+    </details>
+  </div>
+</section>
+
+<td xmlns:th="http://www.thymeleaf.org" th:fragment="day(point, today, absent)">
+  <span th:if="${point == null}" th:text="${absent}"></span>
+  <th:block th:if="${point != null}">
+    <span th:if="${point.gross == null}">Indisponível</span>
+    <span th:if="${point.gross != null}" th:text="|${point.gross.stripTrailingZeros().toPlainString()} · ${point.count} cobrança(s)|"></span>
+    <small th:if="${point.date == today}">Hoje · parcial</small>
+    <small th:if="${point.dateOnly > 0}" th:text="|${point.dateOnly} sem horário documentado|"></small>
+    <small th:if="${point.referenceDates > 0}" th:text="|${point.referenceDates} com data de referência do gateway|"></small>
+    <small th:if="${point.refunds > 0}" th:text="|${point.refunds} com estorno|"></small>
+    <small th:if="${point.disputes > 0}" th:text="|${point.disputes} com contestação|"></small>
+  </th:block>
+</td>

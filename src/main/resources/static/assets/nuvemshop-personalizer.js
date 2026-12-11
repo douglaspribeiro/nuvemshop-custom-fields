@@ -8,14 +8,6 @@
     const appOrigin = "https://campos-personalizados.wzhub.pro";
     // Substituido nos artefatos gerados para cada registro do Partner.
     const scriptVersion = "__NCF_SCRIPT_VERSION__";
-    try {
-        if (/^(legado-js|legadov2)\.js\?v=\d{14}$/.test(scriptVersion)) {
-            const beacon = new URL(appOrigin + "/public/script-events");
-            beacon.searchParams.set("event", "script_execution");
-            beacon.searchParams.set("scriptVersion", scriptVersion);
-            fetch(beacon.toString(), { credentials: "omit", keepalive: true }).catch(() => {});
-        }
-    } catch (ignored) { /* Nao interferir na vitrine. */ }
     const maxAttempts = 30;
     // Coexistencia com o script NubeSDK: a homologacao exige os dois registrados, mas o
     // mesmo comportamento nao pode rodar duas vezes (campos duplicados na vitrine).
@@ -65,6 +57,15 @@
         return;
     }
 
+    try {
+        if (/^(legado-js|legadov2)\.js\?v=\d{14}$/.test(scriptVersion)) {
+            const beacon = new URL(appOrigin + "/public/script-events");
+            beacon.searchParams.set("event", "script_execution");
+            beacon.searchParams.set("scriptVersion", scriptVersion);
+            fetch(beacon.toString(), { credentials: "omit", keepalive: true }).catch(() => {});
+        }
+    } catch (ignored) { /* Nao interferir na vitrine. */ }
+
     loadStoreStyle(function (style) {
         styleConfig = style || {};
         renderCartProperties();
@@ -73,6 +74,13 @@
     });
     installQuickBuyFields();
     ready(initialize);
+
+    function normalizeVariantFields(config) {
+        if (!config?.variantFields) return config;
+        const fields = Object.entries(config.variantFields).flatMap(([id, list]) =>
+            list.map(field => ({ ...field, variantId: Number(id) })));
+        return { ...config, fields, independentVariants: true };
+    }
 
     function installQuickBuyFields() {
         const policies = new Map();
@@ -94,7 +102,7 @@
                     if (typeof config?.enabled !== "boolean" || (config.enabled && !Array.isArray(config.fields))) {
                         throw new Error("quick_buy_policy_invalid");
                     }
-                    return config;
+                    return normalizeVariantFields(config);
                 }).catch(() => {
                     // Sem política, a página do produto é o caminho para conferir os campos.
                     policies.delete(productId);
@@ -211,6 +219,7 @@
 
         track("load_config", { storeId: storeId, productId: productId });
         loadConfig(productId, async function (config) {
+            config = normalizeVariantFields(config);
             const catalog = config?.complements ? await loadComplements(productId) : null;
             if (!form.isConnected) return;
             if (config && config.paused === true) {
@@ -317,7 +326,7 @@
             }
             const unitPrice = document.createElement("strong");
             unitPrice.className = "ncf-complement-unit-price";
-            unitPrice.textContent = price(Number(item.price)) + " " + say("por unidade", "por unidad");
+            unitPrice.textContent = "+ " + price(Number(item.price)) + " " + say("por unidade", "por unidad");
             description.appendChild(unitPrice);
             const details = document.createElement("div");
             details.className = "ncf-complement-details";
@@ -365,8 +374,7 @@
             quantity.addEventListener("input", update);
             controls.append(decrease, quantity, increase);
             details.append(quantityLabel, controls, subtotal, quantityHint);
-            description.appendChild(details);
-            row.appendChild(description);
+            row.append(description, details);
             panel.appendChild(row);
             update();
             return {item, checkbox, quantity, update};
@@ -769,10 +777,17 @@
         const container = document.createElement("div");
         container.className = "ncf-personalization";
         applyProductTextColor(container, style);
-
         const locale = config?.locale || style?.locale || document.documentElement.lang || "";
-        function populate() {
-            container.replaceChildren(...fields.map(field => renderField(field, locale, !config?.variantRestricted)));
+        function populate(activeFields = fields) {
+            const nodes = activeFields.map(field => renderField(field, locale, !config?.variantRestricted));
+            if (activeFields.length > 1) {
+                const heading = document.createElement("h3");
+                heading.className = "ncf-fields-title";
+                heading.textContent = locale.toLowerCase().startsWith("es")
+                    ? "Personaliza tu producto" : "Personalize seu produto";
+                nodes.unshift(heading);
+            }
+            container.replaceChildren(...nodes);
         }
 
         insertBeforePurchase(targetForm, container);
@@ -788,13 +803,14 @@
             const allowed = config.variantIds?.includes(selected) === true;
             const conflictNotice = targetForm.querySelector(".ncf-cart-conflict");
             if (conflictNotice) conflictNotice.remove();
-            if (previous !== allowed) {
+            const scope = config.independentVariants ? selected : allowed;
+            if (!Object.is(previous, scope)) {
                 container.querySelectorAll(".ncf-field").forEach(widget =>
                     widget.dispatchEvent(new Event("ncf-upload-consumed")));
                 container.replaceChildren();
                 container.hidden = !allowed;
-                previous = allowed;
-                if (allowed) populate();
+                previous = scope;
+                if (allowed) populate(config.independentVariants ? fields.filter(field => field.variantId === selected) : fields);
             }
             return allowed;
         };
@@ -874,7 +890,7 @@
         }
         const style = document.createElement("style");
         style.id = "ncf-personalization-style";
-        style.textContent = ".ncf-personalization{display:block;box-sizing:border-box;width:100%;clear:both;margin:16px 0 14px;color:var(--ncf-product-text-color,inherit)}.ncf-field{display:block;margin:0 0 12px}.ncf-label{display:block;margin:0 0 6px;font-weight:700}.ncf-field input,.ncf-field textarea,.ncf-field select{box-sizing:border-box;display:block;width:100%;max-width:100%;min-height:40px;padding:8px 10px;border:1px solid #c8d3d8;border-radius:6px;background:#fff;font:inherit}.ncf-field textarea{min-height:88px;resize:vertical}.ncf-cart-property{color:var(--ncf-cart-property-color,inherit)!important}.ncf-cart-property--dark{color:var(--ncf-cart-property-color,rgba(255,255,255,.88))!important}.ncf-cart-property-list{display:block;margin-top:4px;font-size:.875em;line-height:1.35}.ncf-cart-property-line{display:block}.ncf-cart-property-line b{font-weight:700}[data-testid*='cart' i] [data-testid='product-name-qty'] .text-foreground-medium,.summary-details [data-testid='product-name-qty'] .text-foreground-medium{color:var(--ncf-cart-property-color,inherit)!important}[data-testid*='cart' i] [data-testid='product-name-qty'] .text-sm,.summary-details [data-testid='product-name-qty'] .text-sm{color:var(--ncf-cart-property-color,inherit)!important}";
+        style.textContent = ".ncf-personalization{display:block;box-sizing:border-box;width:100%;clear:both;margin:16px 0 14px;color:var(--ncf-product-text-color,inherit)}.ncf-fields-title{margin:0 0 16px;color:inherit;font-family:inherit;font-size:1.125em;line-height:1.35;font-weight:600}.ncf-field{display:block;margin:0 0 16px}.ncf-label{display:block;margin:0 0 6px;font-weight:700}.ncf-field input,.ncf-field textarea,.ncf-field select{box-sizing:border-box;display:block;width:100%;max-width:100%;min-height:40px;padding:8px 10px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 40%,transparent);border-radius:var(--border-radius,6px);background:var(--main-background,transparent);color:inherit;font:inherit}.ncf-field :is(input,textarea,select,button):focus-visible{outline:2px solid currentColor;outline-offset:2px}.ncf-field select option{background:var(--main-background,Canvas);color:var(--main-foreground,CanvasText)}.ncf-field textarea{min-height:88px;resize:vertical}.ncf-cart-property{color:var(--ncf-cart-property-color,inherit)!important}.ncf-cart-property--dark{color:var(--ncf-cart-property-color,rgba(255,255,255,.88))!important}.ncf-cart-property-list{display:block;margin-top:4px;font-size:.875em;line-height:1.35}.ncf-cart-property-line{display:block}.ncf-cart-property-line b{font-weight:700}[data-testid*='cart' i] [data-testid='product-name-qty'] .text-foreground-medium,.summary-details [data-testid='product-name-qty'] .text-foreground-medium{color:var(--ncf-cart-property-color,inherit)!important}[data-testid*='cart' i] [data-testid='product-name-qty'] .text-sm,.summary-details [data-testid='product-name-qty'] .text-sm{color:var(--ncf-cart-property-color,inherit)!important}";
         style.textContent += `
             .ncf-complements{min-width:0;border:0;padding:0;margin-inline:0}
             .ncf-complements-title{padding:0;margin-bottom:8px;font-size:16px;line-height:1.3;font-weight:700}
@@ -882,21 +898,21 @@
             .ncf-complement+.ncf-complement{margin-top:8px}
             .ncf-complement-borderless{border-color:transparent}
             .ncf-complement-choice{display:flex;align-items:center;gap:8px;margin:0;color:inherit;font-size:17px;line-height:1.3;cursor:pointer}
-            .ncf-complement>img{flex:1 1 38%;width:0;min-width:0;max-height:260px;aspect-ratio:1.08;object-fit:cover;border-radius:12px}
-            .ncf-complement-description{display:grid;flex:1.6 1 180px;min-width:0;gap:6px;overflow-wrap:anywhere;font-size:14px}
+            .ncf-complement>img{flex:0 1 80px;width:min(24%,80px);max-width:24%;min-width:0;aspect-ratio:1;object-fit:cover;border-radius:12px}
+            .ncf-complement-description{display:grid;flex:1 1 0;min-width:0;gap:6px;overflow-wrap:anywhere;font-size:14px}
             .ncf-complement-choice input[type=checkbox]{appearance:auto;position:static;opacity:1;width:20px;height:20px;min-height:0;margin:0;padding:0;flex:none;border-radius:3px;accent-color:var(--ncf-complement-check,var(--ncf-accent));outline:1px solid var(--ncf-complement-check,var(--ncf-accent));outline-offset:-1px}
             .ncf-complement-choice input[type=checkbox]:focus-visible{outline:2px solid var(--ncf-complement-check,currentColor);outline-offset:2px}
             .ncf-complement-details[hidden]{display:none}
-            .ncf-complement-details:not([hidden]){display:grid;gap:6px;margin-top:4px;font-size:13px}
-            .ncf-complement-controls{display:flex;align-items:center;width:fit-content;max-width:100%;border:1px solid var(--ncf-accent);border-radius:8px;overflow:hidden}
-            .ncf-complement-controls button,.ncf-complement-controls input{box-sizing:border-box;height:36px;min-height:36px;margin:0;padding:0;font:inherit;font-weight:700;color:inherit;background:transparent;border:0;border-radius:0;text-align:center;box-shadow:none}
-            .ncf-complement-controls button{width:36px;min-width:0;flex:0 1 36px;background:var(--ncf-tint);font-size:18px;cursor:pointer}
+            .ncf-complement-details:not([hidden]){display:grid;flex:1 0 100%;box-sizing:border-box;min-width:0;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;padding-top:12px;border-top:1px solid var(--ncf-tint);font-size:13px}
+            .ncf-complement-details>strong:first-child,.ncf-complement-details>span{grid-column:1/-1}.ncf-complement-controls{display:flex;align-items:center;width:fit-content;max-width:100%;border:1px solid var(--ncf-accent);border-radius:8px;overflow:hidden}
+            .ncf-complement-controls button,.ncf-complement-controls input{box-sizing:border-box;height:44px;min-height:44px;margin:0;padding:0;font:inherit;font-weight:700;color:inherit;background:transparent;border:0;border-radius:0;text-align:center;box-shadow:none}
+            .ncf-complement-controls button{width:44px;min-width:0;flex:0 1 44px;background:var(--ncf-tint);font-size:18px;cursor:pointer}
             .ncf-complement-controls button:disabled{opacity:.5;cursor:default}
             .ncf-complement-controls :focus-visible{outline:2px solid var(--ncf-accent);outline-offset:-2px}
             .ncf-complement-controls input{appearance:textfield;flex:0 1 54px;min-width:0;width:54px;border-inline:1px solid var(--ncf-accent)}
             .ncf-complement-controls input::-webkit-inner-spin-button{appearance:none}
             .ncf-complement-unit-price,.ncf-complement-total{color:var(--ncf-accent);font-size:16px}
-            .ncf-complement-total{margin-top:4px;padding:6px 9px;border-radius:8px;background:var(--ncf-tint)}
+            .ncf-complement-total{justify-self:end;max-width:100%;overflow-wrap:anywhere;padding:6px 9px;border-radius:8px;background:var(--ncf-tint)}
             .ncf-complement-total:empty{display:none}
             .ncf-complement-square,.ncf-complement-square img,.ncf-complement-square .ncf-complement-controls,.ncf-complement-square .ncf-complement-total{border-radius:0}
             .ncf-complements-status{margin:8px 0 0;font-size:14px}
@@ -969,7 +985,10 @@
         }
 
         const validateFields = (event) => {
-            const currentFields = targetForm.ncfSyncVariant?.() === false ? [] : fields;
+            const allowed = targetForm.ncfSyncVariant?.() !== false;
+            const selected = Number(formVariantId(targetForm));
+            const currentFields = !allowed ? [] : targetForm.ncfVariantConfig?.independentVariants
+                ? fields.filter(field => field.variantId === selected) : fields;
             const staleConflict = targetForm.querySelector(".ncf-cart-conflict");
             if (staleConflict) staleConflict.remove();
             for (const field of currentFields) {
@@ -1577,7 +1596,7 @@
             const button=document.createElement('button');button.type='button';button.dataset.value=option.label;
             button.style.cssText='display:flex;align-items:center;gap:8px;min-height:44px;max-width:100%;overflow-wrap:anywhere;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit;font:inherit;padding:8px 12px;cursor:pointer';
             const chip=document.createElement('span');chip.setAttribute('aria-hidden','true');
-            chip.style.cssText='display:inline-block;width:28px;height:28px;flex-shrink:0;border:1px solid #777;border-radius:50%';chip.style.backgroundColor=option.color;
+            chip.style.cssText='display:inline-block;width:28px;height:28px;flex-shrink:0;border:1px solid currentColor;border-radius:50%';chip.style.backgroundColor=option.color;
             const name=document.createElement('span');name.textContent=option.label;button.append(chip,name);
             button.addEventListener('click',()=>{select.value=option.label;select.dispatchEvent(new Event('change',{bubbles:true}));});
             buttons.push(button);group.append(button);
@@ -1735,7 +1754,7 @@
         (field.imageOptions || []).forEach(option => {
             const card = document.createElement("div");
             const button = document.createElement("button");button.type = "button";button.dataset.value = option.label;
-            button.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;padding:8px;border:1px solid #c8d3d8;border-radius:8px;background:transparent;color:inherit;font:inherit";
+            button.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;padding:8px;border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:8px;background:transparent;color:inherit;font:inherit";
             const image = document.createElement("img");image.src = new URL(option.thumbnailUrl, apiOrigin).href;image.alt = option.label;
             image.loading = "lazy";image.width = 120;image.height = 120;image.style.objectFit = "contain";
             const name = document.createElement("span");name.textContent = option.label;button.append(image,name);
@@ -1749,7 +1768,7 @@
             }
             grid.append(card);buttons.push(button);
         });
-        function highlight() {buttons.forEach(button => {const selected = button.dataset.value === select.value;button.setAttribute("aria-pressed",String(selected));button.style.border = selected ? "2px solid #1976d2" : "1px solid #c8d3d8";});}
+        function highlight() {buttons.forEach(button => {const selected = button.dataset.value === select.value;button.setAttribute("aria-pressed",String(selected));button.style.border = selected ? "2px solid currentColor" : "1px solid color-mix(in srgb,currentColor 40%,transparent)";});}
         select.addEventListener("change",highlight);highlight();
         return grid;
     }
