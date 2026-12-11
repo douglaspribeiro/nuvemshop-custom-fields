@@ -14,7 +14,7 @@ type Dictionary = {
     livePreviewFace: string;
     livePreviewEmptyFace: string;
     livePreviewEmpty: (label: string) => string;
-    livePreviewPhoto: {empty: (label: string) => string; loading: string; pdf: string; error: string;
+    livePreviewPhoto: {empty: (label: string) => string; emptyOption: (label: string) => string; loading: string; pdf: string; error: string;
         retry: string; wait: string; x: string; y: string; zoom: string; crop: string; rotation: string};
     quantityInvalid: string;
     quantityMin: (min: number) => string;
@@ -43,6 +43,7 @@ const PT: Dictionary = {
     livePreviewEmpty: label => `Preencha “${label}” para ver o texto na imagem.`,
     livePreviewPhoto: {
         empty: label => `Envie um JPG ou PNG em “${label}” para ver a imagem na prévia.`,
+        emptyOption: label => `Escolha uma opção em “${label}” para ver a imagem na prévia.`,
         loading: "Carregando a imagem…", pdf: "O PDF será enviado à loja para produção.",
         error: "Não foi possível exibir a imagem.", retry: "Recarregar imagem", wait: "Confira a imagem em todas as faces. Aguarde a prévia ou tente recarregá-la antes de comprar.",
         x: "Posição horizontal (%)", y: "Posição vertical (%)", zoom: "Escala (%)",
@@ -81,6 +82,7 @@ const ES: Dictionary = {
     livePreviewEmpty: label => `Completá “${label}” para ver el texto en la imagen.`,
     livePreviewPhoto: {
         empty: label => `Subí un JPG o PNG en “${label}” para ver la imagen en la vista previa.`,
+        emptyOption: label => `Elegí una opción en “${label}” para ver la imagen en la vista previa.`,
         loading: "Cargando la imagen…", pdf: "El PDF se enviará a la tienda para producción.",
         error: "No pudimos mostrar la imagen.", retry: "Volver a cargar la imagen", wait: "Revisá la imagen en todas las caras. Esperá la vista previa o volvé a cargarla antes de comprar.",
         x: "Posición horizontal (%)", y: "Posición vertical (%)", zoom: "Escala (%)",

@@ -118,6 +118,31 @@ public class ProductionMediaService {
                 .stream().findFirst().orElse(null);
     }
 
+    boolean retainPreviewOption(long store, long product, long variant, long field, String label,
+                                String property, String image, String token) {
+        if (token == null || !storage.enabled() || !matches(token, store, product, variant, field, Map.entry(property, label), image)) {
+            return false;
+        }
+        var ready = jdbc.queryForList("""
+                select i.id from personalization_images i join personalization_image_references r
+                  on r.image_id=i.id and r.store_id=i.store_id
+                where i.store_id=? and i.id=? and i.state='READY'
+                  and r.owner_type='FIELD' and r.owner_id=? and r.product_id=?
+                """, String.class, store, image, field, product);
+        if (ready.isEmpty()) return false;
+        retainPreviewOptionUntil(store, image, Instant.now().plus(BuyerUploadPolicy.TEMPORARY_RETENTION));
+        return true;
+    }
+
+    void retainPreviewOptionUntil(long store, String image, Instant expiry) {
+        var until = Timestamp.from(expiry);
+        jdbc.update("""
+                update personalization_images set production_retain_until=?
+                where id=? and store_id=? and state='READY'
+                and (production_retain_until is null or production_retain_until<?)
+                """, until, image, store, until);
+    }
+
     public InputStream open(long storeId, String image) {
         var rows = jdbc.queryForList("""
                 select bucket,preview_key from personalization_images

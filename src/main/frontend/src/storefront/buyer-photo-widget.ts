@@ -3,6 +3,7 @@ import { messages } from "../shared/i18n";
 type Pose = {x: number; y: number; zoom: number; crop: boolean; rotation: number};
 type Source = {store: number; product: number; variant: number; field: number; references: string[];
     token: string; locale: string; label: string; pose: Pose};
+type Option = Pick<Source, "locale" | "label" | "pose"> & {path: string};
 const image = document.querySelector<HTMLImageElement>("img")!;
 let pose: Pose = {x: 0, y: 0, zoom: 100, crop: false, rotation: 0};
 let current: AbortController | undefined;
@@ -31,16 +32,30 @@ function clear() {
     image.removeAttribute("src");
 }
 
-async function load(source: Source) {
+function start(source: Pick<Source, "locale" | "label" | "pose">) {
     current?.abort();
     const request = new AbortController();
     current = request;
-    const timeout = setTimeout(() => request.abort(), 8000);
     clear();
     pose = source.pose;
     document.documentElement.lang = source.locale || "pt-BR";
     image.alt = source.label;
     document.title = messages(source.locale).livePreviewTitle;
+    return request;
+}
+
+async function show(url: string, request: AbortController) {
+    image.src = url;
+    await image.decode();
+    if (current !== request) return;
+    image.hidden = false;
+    paint();
+    report("image");
+}
+
+async function load(source: Source) {
+    const request = start(source);
+    const timeout = setTimeout(() => request.abort(), 8000);
     try {
         const response = await fetch(`/public/stores/${source.store}/buyer-uploads/preview-image`, {
             method: "POST", cache: "no-store", credentials: "omit", signal: request.signal,
@@ -54,12 +69,7 @@ async function load(source: Source) {
         const blob = await response.blob();
         if (current !== request) return;
         objectUrl = URL.createObjectURL(blob);
-        image.src = objectUrl;
-        await image.decode();
-        if (current !== request) return;
-        image.hidden = false;
-        paint();
-        report("image");
+        await show(objectUrl, request);
     } catch {
         if (current === request) { clear(); report("error"); }
     } finally {
@@ -67,11 +77,21 @@ async function load(source: Source) {
     }
 }
 
+function loadOption(option: Option) {
+    const request = start(option);
+    // Use the existing public image route and its storage redirect without sending upload credentials.
+    void show(option.path, request).catch(() => {
+        if (current === request) { clear(); report("error"); }
+    });
+}
+
 window.addEventListener("message", event => {
     if (event.source !== parent) return;
     if (event.data?.type === "ncf-photo-source" && /^[a-f0-9]{64}$/.test(event.data.token || "")
             && [event.data.store, event.data.product, event.data.field].every(id => Number.isSafeInteger(id) && id > 0)
             && event.data.pose && Array.isArray(event.data.references)) void load(event.data);
+    if (event.data?.type === "ncf-option-source" && event.data.pose
+            && /^\/public\/stores\/\d+\/images\/[a-f0-9-]{36}$/.test(event.data.path || "")) loadOption(event.data);
     if (event.data?.type === "ncf-photo-pose" && event.data.pose) {
         pose = event.data.pose;
         paint();

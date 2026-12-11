@@ -83,10 +83,12 @@ public class LivePreviewArtwork {
                 for (var photo : snapshot.photos()) {
                     if (photo.face() != index) continue;
                     remainingMillis(deadline);
-                    var image = loaded.get(photo.id());
+                    String key = (photo.optionImage() ? "option:" : "upload:") + photo.id();
+                    var image = loaded.get(key);
                     if (image == null) {
-                        image = images.confirmed(storeId, photo.fieldId(), photo.id());
-                        loaded.put(photo.id(), image);
+                        image = photo.optionImage() ? images.confirmedOption(storeId, photo.id())
+                                : images.confirmed(storeId, photo.fieldId(), photo.id());
+                        loaded.put(key, image);
                     }
                     photos.put(photo.area(), new LivePreviewRaster.PlacedPhoto(image, photo.pose()));
                 }

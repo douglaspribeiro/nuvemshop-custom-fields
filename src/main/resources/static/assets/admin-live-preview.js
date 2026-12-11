@@ -55,8 +55,11 @@
 
     function photoSettings(area) {
         const field = input(area, "fieldId");
-        if (!field.selectedOptions[0]?.hasAttribute("data-preview-photo")) return undefined;
-        return Object.fromEntries(Object.entries(photoOptions).map(([key, name]) => [key, input(area, name).checked]));
+        const option = field.selectedOptions[0];
+        if (!option?.hasAttribute("data-preview-photo")) return undefined;
+        const permissions = Object.fromEntries(Object.entries(photoOptions).map(([key, name]) => [key, input(area, name).checked]));
+        if (option.dataset.previewPhoto === "option") permissions.optionImage = true;
+        return permissions;
     }
 
     function addArea(face, value = {}) {

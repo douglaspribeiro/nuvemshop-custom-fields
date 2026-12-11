@@ -46,6 +46,7 @@ public class LivePreviewController {
         model.addAttribute("maxCompositionBytes", LivePreviewComposition.MAX_JSON_BYTES);
         model.addAttribute("textFields", rule.getFields().stream().filter(LivePreview::acceptsField).toList());
         if (OrderProductionService.allowed(store)) {
+            model.addAttribute("optionFields", rule.getFields().stream().filter(LivePreviewService::acceptsOptionField).toList());
             model.addAttribute("photoFields", rule.getFields().stream().filter(LivePreviewService::acceptsPhotoField).toList());
         }
         String token = (String) session.getAttribute(sessionKey(store));
