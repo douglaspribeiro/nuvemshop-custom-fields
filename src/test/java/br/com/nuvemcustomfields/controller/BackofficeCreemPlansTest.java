@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.payment.*;
@@ -56,7 +58,7 @@ class BackofficeCreemPlansTest {
         var session = admin(); mvc.perform(get("/backoffice/plans").session(session)); String token = (String)session.getAttribute("planActionToken");
         mvc.perform(create(session,token)).andExpect(flash().attributeExists("error"));
         var operation = publications.findAll().getFirst(); assertThat(operation.getStatus()).isEqualTo("UNKNOWN");
-        mvc.perform(post("/backoffice/plans/creem/"+operation.getId()+"/resume").session(session).param("actionToken",token)).andExpect(flash().attributeExists("message"));
+        mvc.perform(post("/backoffice/plans/creem/"+operation.getId()+"/resume").header("Origin", "http://localhost").session(session).param("actionToken",token)).andExpect(flash().attributeExists("message"));
         assertThat(publications.findById(operation.getId()).orElseThrow().getProductId()).isEqualTo("prod_recovered");
         verify(gateway,times(2)).createProduct(anyString(),anyString(),anyString(),any(),anyString(),eq(operation.getPublicationKey()));
     }
@@ -66,9 +68,9 @@ class BackofficeCreemPlansTest {
         verify(gateway,never()).createProduct(anyString(),anyString(),anyString(),any(),anyString(),anyString());
     }
     org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder create(MockHttpSession session,String token) {
-        return post("/backoffice/plans/creem/create").session(session).param("actionToken",token).param("plan","PREMIUM")
+        return post("/backoffice/plans/creem/create").header("Origin", "http://localhost").session(session).param("actionToken",token).param("plan","PREMIUM")
                 .param("environment","SANDBOX").param("countryCode","MX").param("name","Essencial").param("description","Mensal")
                 .param("currency","USD").param("amount","9.99").param("taxMode","inclusive");
     }
-    MockHttpSession admin() { var session = new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true); return session; }
+    MockHttpSession admin() { var session = new MockHttpSession(); backofficeAdmin(session); return session; }
 }

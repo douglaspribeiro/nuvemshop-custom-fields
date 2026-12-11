@@ -22,6 +22,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+import static br.com.nuvemcustomfields.BackofficeTestSession.testOperatorAccounts;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -36,7 +38,7 @@ class ManagementReportControllerTest {
     private final PlanPerformanceReportService performance = mock(PlanPerformanceReportService.class);
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new ManagementReportController(management, performance,
                     mock(br.com.nuvemcustomfields.service.BuyerStorageUsageService.class)))
-            .addInterceptors(new BackofficeSessionInterceptor()).build();
+            .addInterceptors(new BackofficeSessionInterceptor(testOperatorAccounts())).build();
 
     @Test
     void appliesTheSameSubscriptionSelectionToPageAndCsvWithoutChangingOrderPeriod() throws Exception {
@@ -128,7 +130,7 @@ class ManagementReportControllerTest {
 
     private static MockHttpSession operator() {
         var session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
         return session;
     }
 }

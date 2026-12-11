@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.service.SesEventConsumer;
 import org.junit.jupiter.api.*;
@@ -22,7 +24,7 @@ class BackofficeEmailEventsPageTest {
     @MockitoBean SesEventConsumer consumer;
     MockHttpSession session;
     @BeforeEach void setup() {
-        session=new MockHttpSession();session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        session=new MockHttpSession();backofficeAdmin(session);
         when(consumer.status()).thenReturn(new SesEventConsumer.RunStatus(false,"",null,null,0,0,0,0,false,null,null));
     }
     String token() throws Exception {
@@ -40,15 +42,15 @@ class BackofficeEmailEventsPageTest {
         verify(consumer,never()).startManual(any());
     }
     @Test void missingInvalidAndOtherSessionTokensCannotExecuteConsumption() throws Exception {
-        mvc.perform(post("/backoffice/email-events/consume").session(session)).andExpect(status().isForbidden());
-        mvc.perform(post("/backoffice/email-events/consume").session(session).param("actionToken","invalid")).andExpect(status().isForbidden());
-        String first=token();var other=new MockHttpSession();other.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
-        mvc.perform(post("/backoffice/email-events/consume").session(other).param("actionToken",first)).andExpect(status().isForbidden());
+        mvc.perform(post("/backoffice/email-events/consume").header("Origin", "http://localhost").session(session)).andExpect(status().isForbidden());
+        mvc.perform(post("/backoffice/email-events/consume").header("Origin", "http://localhost").session(session).param("actionToken","invalid")).andExpect(status().isForbidden());
+        String first=token();var other=new MockHttpSession();backofficeAdmin(other);
+        mvc.perform(post("/backoffice/email-events/consume").header("Origin", "http://localhost").session(other).param("actionToken",first)).andExpect(status().isForbidden());
         verify(consumer,never()).startManual(any());
     }
     @Test void validPostRequestsBackgroundExecutionAndRedirectsToResult() throws Exception {
         String token=token();when(consumer.startManual(any())).thenReturn(SesEventConsumer.ManualStart.STARTED);
-        mvc.perform(post("/backoffice/email-events/consume").session(session).param("actionToken",token))
+        mvc.perform(post("/backoffice/email-events/consume").header("Origin", "http://localhost").session(session).param("actionToken",token))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/backoffice/email-events"))
                 .andExpect(flash().attribute("message","Consumo solicitado. Acompanhe o resultado nesta página."));
         verify(consumer,times(1)).startManual(any());

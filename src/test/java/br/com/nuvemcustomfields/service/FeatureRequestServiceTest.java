@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.service;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.*;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
@@ -108,7 +110,7 @@ class FeatureRequestServiceTest {
         var request=service.submit(storeId,"Minha ideia","Descrição",UUID.randomUUID().toString());
         String path="/backoffice/suggestions/"+request.getId()+"/respond";
         mvc.perform(post(path)).andExpect(redirectedUrl("/backoffice/login"));
-        var staff=new MockHttpSession();staff.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        var staff=new MockHttpSession();backofficeAdmin(staff);
         String page=mvc.perform(get("/backoffice/suggestions").session(staff)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(page).contains("Responder ou atualizar status", "Publicar atualização");
         String csrf=(String)staff.getAttribute("featureRequestResponseCsrf"),token=UUID.randomUUID().toString();
