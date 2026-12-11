@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.service;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -8,7 +10,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailSendException;
@@ -32,7 +34,7 @@ class StoreEmailHistoryIntegrationTest {
     MockHttpSession session;
     @BeforeEach void setup() {
         var store=new Store();store.setStoreId(STORE);store.setStoreName("Loja de teste");stores.saveAndFlush(store);
-        session=new MockHttpSession();session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        session=new MockHttpSession();backofficeAdmin(session);
     }
     // Transport records commit independently, just as they must when a business transaction rolls back.
     @AfterEach void cleanup() { org.springframework.test.context.transaction.TestTransaction.end(); jdbc.update("delete from store_email_history where store_id=?",STORE); }

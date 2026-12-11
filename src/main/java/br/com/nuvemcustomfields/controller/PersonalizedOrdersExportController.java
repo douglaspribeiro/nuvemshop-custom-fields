@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
@@ -25,8 +26,13 @@ public class PersonalizedOrdersExportController {
     }
 
     @GetMapping("/admin/dashboard/export.csv")
-    public void export(HttpSession session,HttpServletResponse response) throws IOException {
-        var summary=reports.dashboard(stores.requireCurrentStore(session));
+    public void export(HttpSession session, HttpServletResponse response,
+                       @RequestParam(required = false) List<Long> orderId) throws IOException {
+        if (orderId != null && (orderId.isEmpty() || orderId.stream().anyMatch(id -> id == null || id <= 0))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        var store = stores.requireCurrentStore(session);
+        var summary = orderId == null ? reports.dashboard(store) : reports.dashboardForOrders(store, orderId);
         if(!summary.ordersAvailable()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,messages.get("admin.dashboard.export.unavailable"));
         response.setContentType("text/csv;charset=UTF-8");
         response.setHeader("Content-Disposition","attachment; filename=pedidos-personalizados.csv");

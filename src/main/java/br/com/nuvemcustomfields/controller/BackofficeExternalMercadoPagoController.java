@@ -1,7 +1,8 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Operator;
+import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.config.LocalHomologationGuard;
-import br.com.nuvemcustomfields.properties.BackofficeProperties;
 import br.com.nuvemcustomfields.service.ExternalMercadoPagoLinkService;
 import br.com.nuvemcustomfields.service.ExternalMercadoPagoLinkService.Conflict;
 import jakarta.servlet.http.HttpServletResponse;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
@@ -27,11 +29,9 @@ public class BackofficeExternalMercadoPagoController {
     private static final String FORM_TOKEN = "nc41FormToken";
     private static final String PREVIEW = "redirect:/backoffice/nc-41/mercado-pago";
     private final ExternalMercadoPagoLinkService links;
-    private final BackofficeProperties backoffice;
 
-    public BackofficeExternalMercadoPagoController(ExternalMercadoPagoLinkService links, BackofficeProperties backoffice) {
+    public BackofficeExternalMercadoPagoController(ExternalMercadoPagoLinkService links) {
         this.links = links;
-        this.backoffice = backoffice;
     }
 
     @GetMapping
@@ -54,10 +54,11 @@ public class BackofficeExternalMercadoPagoController {
 
     @PostMapping("/link")
     public String link(@RequestParam String contract, @RequestParam UUID token, HttpSession session,
+                       @RequestAttribute(BackofficeSessionInterceptor.OPERATOR_ATTRIBUTE) Operator operator,
                        RedirectAttributes flash) {
         requireToken(token, session);
         try {
-            var result = links.link(LocalHomologationGuard.STORE_ID, contract, backoffice.username());
+            var result = links.link(LocalHomologationGuard.STORE_ID, contract, operator.username());
             flash.addFlashAttribute("message", result == ExternalMercadoPagoLinkService.Result.LINKED
                     ? "Vínculo fictício registrado." : "O vínculo fictício já estava registrado.");
         } catch (Conflict ex) {
@@ -68,10 +69,11 @@ public class BackofficeExternalMercadoPagoController {
 
     @PostMapping("/unlink")
     public String unlink(@RequestParam String contract, @RequestParam UUID token, HttpSession session,
+                         @RequestAttribute(BackofficeSessionInterceptor.OPERATOR_ATTRIBUTE) Operator operator,
                          RedirectAttributes flash) {
         requireToken(token, session);
         try {
-            var result = links.unlink(LocalHomologationGuard.STORE_ID, contract, backoffice.username());
+            var result = links.unlink(LocalHomologationGuard.STORE_ID, contract, operator.username());
             flash.addFlashAttribute("message", result == ExternalMercadoPagoLinkService.Result.UNLINKED
                     ? "Vínculo removido. A auditoria foi mantida." : "Não há vínculo fictício ativo.");
         } catch (Conflict ex) {

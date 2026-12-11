@@ -2,7 +2,8 @@ package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.service.StripeCatalogService;
-import br.com.nuvemcustomfields.properties.BackofficeProperties;
+import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Operator;
+import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -16,17 +17,17 @@ import java.security.MessageDigest;
 @Controller
 public class BackofficeStripePlansController {
     private final StripeCatalogService catalog;
-    private final BackofficeProperties backoffice;
-    public BackofficeStripePlansController(StripeCatalogService catalog, BackofficeProperties backoffice) {
-        this.catalog = catalog; this.backoffice = backoffice;
+    public BackofficeStripePlansController(StripeCatalogService catalog) {
+        this.catalog = catalog;
     }
     @PostMapping("/backoffice/plans/stripe/create")
     public String create(@RequestParam String actionToken, @RequestParam PlanType plan,
             @RequestParam PaymentEnvironment environment, @RequestParam String name, @RequestParam String description,
-            @RequestParam String currency, @RequestParam BigDecimal amount, HttpSession session, RedirectAttributes flash) {
+            @RequestParam String currency, @RequestParam BigDecimal amount, @RequestAttribute(BackofficeSessionInterceptor.OPERATOR_ATTRIBUTE) Operator operator,
+            HttpSession session, RedirectAttributes flash) {
         token(session, actionToken);
         try {
-            String priceId = catalog.create(plan, environment, name, description, currency, amount, backoffice.username());
+            String priceId = catalog.create(plan, environment, name, description, currency, amount, operator.username());
             flash.addFlashAttribute("message", "Produto e preço mensal Stripe criados. ID salvo: " + priceId
                     + ". Habilite o preço e a rota da Argentina em Pagamentos quando estiver pronto.");
         } catch (RuntimeException ex) { flash.addFlashAttribute("error", ex.getMessage()); }

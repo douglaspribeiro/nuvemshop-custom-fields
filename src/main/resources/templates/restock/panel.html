@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR" th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title th:text="#{restock.panel.title} + ' · ' + #{complements.restock}">Demanda por variante · Avise-me</title>
+<link rel="stylesheet" th:href="@{/avise-me/app.css(v=${assetVersion})}">
+<link rel="stylesheet" th:href="@{/styles/merchant-app-theme.css(v=${assetVersion})}"></head>
+<body class="restock-panel" data-app-theme="restock"><main>
+<header class="restock-panel-heading">
+    <nav><a th:href="@{/support/(app='restock')}" th:text="#{common.support}">Suporte</a>
+        <a th:if="${shared}" th:href="@{/admin}" th:text="#{complements.nc}">Campos Personalizados</a></nav>
+    <p class="restock-panel-brand"><span aria-hidden="true">♧</span> <strong th:text="#{complements.restock}">Avise-me</strong></p>
+    <h1 th:text="#{restock.panel.title}">Demanda por variante</h1>
+</header>
+<p role="status" th:unless="${emailConfigured}" th:text="#{restock.panel.emailSetup}">O envio de e-mail ainda precisa ser configurado. O cadastro na vitrine ficará disponível após a configuração.</p>
+<p th:if="${rows.isEmpty()}" th:text="#{restock.panel.empty}">Quando alguém pedir um aviso para um item esgotado, a variante aparecerá aqui.</p>
+<table th:unless="${rows.isEmpty()}"><caption th:text="#{restock.panel.requests}">Pedidos de aviso</caption><thead><tr><th th:text="#{restock.panel.productVariant}">Produto e variante</th><th th:text="#{restock.panel.waiting}">Aguardando</th><th th:text="#{restock.panel.total}">Total</th></tr></thead><tbody><tr th:each="row : ${rows}">
+<td><a th:href="@{/avise-me/painel(variante=${row.variant_id})}" th:text="${row.label}"></a></td><td th:text="${row.demand}"></td><td th:text="${row.total}"></td></tr></tbody></table>
+<section th:if="${history != null}"><h2 th:text="#{restock.panel.history}">Histórico da variante</h2><p th:text="#{restock.panel.acceptedHint}">“Aceito pelo serviço” indica que o serviço de envio aceitou a mensagem.</p>
+<table><thead><tr><th th:text="#{restock.panel.registered}">Cadastro</th><th th:text="#{restock.panel.email}">E-mail</th><th th:text="#{restock.panel.browser}">Navegador</th></tr></thead><tbody><tr th:each="entry : ${history}"><td th:text="${entry.created_at}"></td><td th:text="#{${'restock.state.' + entry.email_state}}"></td><td th:text="#{${'restock.state.' + entry.push_state}}"></td></tr></tbody></table></section><section th:unless="${reports.isEmpty()}"><h2 th:text="#{restock.panel.dataRequests}">Pedidos de dados do comprador</h2>
+<p th:each="item : ${reports}"><a th:href="@{/avise-me/painel(relatorio=${item.request_id})}" th:text="${item.email}"></a></p></section>
+<section th:if="${report != null}"><h2 th:text="#{restock.panel.data}">Dados cadastrados no Avise-me</h2><p th:if="${report.isEmpty()}" th:text="#{restock.panel.noData}">Nenhum aviso cadastrado para este e-mail.</p>
+<table th:unless="${report.isEmpty()}"><thead><tr><th>Variante</th><th th:text="#{restock.panel.registered}">Cadastro</th><th th:text="#{restock.panel.email}">E-mail</th><th th:text="#{restock.panel.browser}">Navegador</th></tr></thead><tbody>
+<tr th:each="item : ${report}"><td th:text="${item.label}"></td><td th:text="${item.created_at}"></td><td th:text="#{${'restock.state.' + item.email_state}}"></td><td th:text="#{${'restock.state.' + item.push_state}}"></td></tr></tbody></table></section></main></body></html>

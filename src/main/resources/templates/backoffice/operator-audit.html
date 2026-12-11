@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Auditoria de operadores</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+</head>
+<body>
+<main class="shell">
+    <header class="page-header">
+        <h1>Auditoria de operadores</h1>
+        <a class="button" th:href="@{/backoffice/operators}">Operadores</a>
+    </header>
+    <section class="panel">
+        <form class="row-actions" method="get" th:action="@{/backoffice/operators/audit}">
+            <label>Alvo <input name="target" maxlength="180" th:value="${target}" placeholder="ticket:123"></label>
+            <button type="submit" class="button">Buscar</button>
+        </form>
+        <p th:if="${events.isEmpty()}">Nenhum evento encontrado.</p>
+        <div th:unless="${events.isEmpty()}" style="overflow-x:auto" tabindex="0" aria-label="Tabela de auditoria" role="region">
+            <table class="table">
+                <thead><tr><th>Horário UTC</th><th>Operador</th><th>Ação</th><th>Alvo</th><th>Resultado</th></tr></thead>
+                <tbody>
+                <tr th:each="event : ${events}">
+                    <td th:text="${event.occurredAt}"></td>
+                    <td th:text="${event.operatorId ?: 'Não identificado'}"></td>
+                    <td th:text="${event.action}"></td>
+                    <td th:text="${event.target ?: '—'}"></td>
+                    <td th:text="${event.outcome}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+</body>
+</html>

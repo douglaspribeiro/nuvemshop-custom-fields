@@ -1,13 +1,15 @@
 package br.com.nuvemcustomfields.controller;
 
-import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
+import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Operator;
+import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Role;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.PaymentProviderType;
 import br.com.nuvemcustomfields.entity.PaymentEnvironment;
+import br.com.nuvemcustomfields.entity.PaymentSubscription;
 import br.com.nuvemcustomfields.entity.SupportTicketStatus;
 import br.com.nuvemcustomfields.entity.Store;
-import br.com.nuvemcustomfields.properties.BackofficeProperties;
+import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.repository.FeatureFlagRepository;
 import br.com.nuvemcustomfields.repository.IntegrationLogRepository;
 import br.com.nuvemcustomfields.repository.PlanEventRepository;
@@ -18,13 +20,12 @@ import br.com.nuvemcustomfields.service.StoreDepartureService;
 import br.com.nuvemcustomfields.service.BackofficeSalesService;
 import br.com.nuvemcustomfields.service.ScriptInstallService;
 import br.com.nuvemcustomfields.service.SupportService;
-import br.com.nuvemcustomfields.service.SupportReplyEvent;
 import br.com.nuvemcustomfields.service.PaymentSubscriptionService;
 import br.com.nuvemcustomfields.service.PaymentConfigurationService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.http.ResponseEntity;
@@ -32,14 +33,12 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.net.URLConnection;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -55,7 +54,6 @@ public class BackofficeController {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(BackofficeController.class);
 
-    private final BackofficeProperties properties;
     private final StoreRepository storeRepository;
     private final PlanEventRepository planEventRepository;
     private final FeatureFlagRepository featureFlagRepository;
@@ -68,13 +66,11 @@ public class BackofficeController {
     private final PaymentSubscriptionRepository paymentSubscriptionRepository;
     private final PaymentSubscriptionService paymentSubscriptionService;
     private final PaymentConfigurationService paymentConfigurationService;
-    private final String appVersion;
     private final StoreDepartureService departures;
     private final br.com.nuvemcustomfields.repository.WinbackCampaignRepository winbackCampaigns;
     private final br.com.nuvemcustomfields.service.RenewalFailureEmailService renewalEmails;
 
     public BackofficeController(
-            BackofficeProperties properties,
             StoreRepository storeRepository,
             PlanEventRepository planEventRepository,
             FeatureFlagRepository featureFlagRepository,
@@ -86,13 +82,11 @@ public class BackofficeController {
             PaymentSubscriptionRepository paymentSubscriptionRepository,
             PaymentSubscriptionService paymentSubscriptionService,
             PaymentConfigurationService paymentConfigurationService,
-            @Value("${APP_VERSION:dev}") String appVersion,
             StoreDepartureService departures,
             br.com.nuvemcustomfields.repository.WinbackCampaignRepository winbackCampaigns,
             br.com.nuvemcustomfields.service.RenewalFailureEmailService renewalEmails,
             br.com.nuvemcustomfields.service.NuvemshopApiClient apiClient
     ) {
-        this.properties = properties;
         this.storeRepository = storeRepository;
         this.planEventRepository = planEventRepository;
         this.featureFlagRepository = featureFlagRepository;
@@ -104,31 +98,10 @@ public class BackofficeController {
         this.paymentSubscriptionRepository = paymentSubscriptionRepository;
         this.paymentSubscriptionService = paymentSubscriptionService;
         this.paymentConfigurationService = paymentConfigurationService;
-        this.appVersion = appVersion;
         this.departures = departures;
         this.winbackCampaigns = winbackCampaigns;
         this.renewalEmails = renewalEmails;
         this.apiClient = apiClient;
-    }
-
-    @GetMapping("/backoffice/login")
-    public String login(Model model) {
-        LOGGER.debug("backoffice.login.open");
-        model.addAttribute("appVersion", appVersion);
-        return "backoffice/login";
-    }
-
-    @PostMapping("/backoffice/login")
-    public String login(@RequestParam String username, @RequestParam String password, HttpSession session, RedirectAttributes redirectAttributes) {
-        LOGGER.info("backoffice.login.submit session_id={} username={}", session.getId(), username);
-        if (properties.username().equals(username) && properties.password().equals(password)) {
-            session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
-            LOGGER.info("backoffice.login.success session_id={} username={}", session.getId(), username);
-            return "redirect:/backoffice";
-        }
-        LOGGER.warn("backoffice.login.failed session_id={} username={}", session.getId(), username);
-        redirectAttributes.addFlashAttribute("error", "Credenciais invalidas.");
-        return "redirect:/backoffice/login";
     }
 
     @GetMapping("/backoffice")
@@ -192,14 +165,25 @@ public class BackofficeController {
         model.addAttribute("buyerStorageEffective", buyerFileStorageRouter.forStore(storeId).provider());
         model.addAttribute("events", planEventRepository.findTop20ByStoreIdOrderByCreatedAtDesc(storeId));
         model.addAttribute("logs", integrationLogRepository.findTop20ByStoreIdOrderByCreatedAtDesc(storeId));
-        model.addAttribute("paymentSubscription", paymentSubscriptionRepository.findByStoreId(storeId).orElse(null));
+        var paymentSubscription = paymentSubscriptionRepository.findByStoreId(storeId).orElse(null);
+        model.addAttribute("paymentSubscription", paymentSubscription);
         var renewalEmail = renewalEmails.preview(storeId);
         model.addAttribute("renewalEmail", renewalEmail);
         model.addAttribute("renewalAutomaticState", renewalEmails.automaticState(storeId));
-        if (renewalEmail.eligible()) model.addAttribute("renewalEmailToken",
-                BackofficeRenewalFailureEmailController.token(session, storeId, renewalEmail.fingerprint()));
+        if (renewalEmail.eligible()) {
+            model.addAttribute("renewalEmailToken",
+                    BackofficeRenewalFailureEmailController.token(session, storeId, renewalEmail.fingerprint()));
+            model.addAttribute("renewalWhatsAppMessage", renewalWhatsAppMessage(store.getStoreCountryCode()));
+        }
         LOGGER.debug("backoffice.store.loaded store_id={}", storeId);
         return "backoffice/store";
+    }
+
+    private static String renewalWhatsAppMessage(String country) {
+        boolean spanish = "es".equals(StoreLocale.forCountry(country).getLanguage());
+        return spanish
+                ? "¡Hola! Somos del equipo de Campos Personalizados. No pudimos confirmar el pago de la renovación de tu suscripción. Podés revisar el pago en Planes, dentro de la app. Si ya lo resolviste o necesitás ayuda, respondé por acá."
+                : "Olá! Aqui é a equipe do Campos Personalizados. Não conseguimos confirmar o pagamento da renovação da sua assinatura. Você pode conferir a cobrança na seção Planos do app. Se já regularizou ou precisar de ajuda, responda por aqui.";
     }
 
     @PostMapping("/backoffice/stores/{storeId}/payment/reconcile")
@@ -300,16 +284,14 @@ public class BackofficeController {
 
     @PostMapping("/backoffice/stores/{storeId}/enter")
     public String enterStoreMode(@PathVariable Long storeId, HttpSession session, RedirectAttributes redirectAttributes) {
-        LOGGER.info("backoffice.store_mode.enter store_id={} session_id={}", storeId, session.getId());
+        LOGGER.info("backoffice.store_mode.enter store_id={}", storeId);
         var store = storeRepository.findActiveByStoreId(storeId);
         if (store.isEmpty()) {
             LOGGER.warn("backoffice.store_mode.enter.inactive_or_missing store_id={}", storeId);
             redirectAttributes.addFlashAttribute("error", "Loja ativa nao encontrada para entrar no modo loja.");
             return "redirect:/backoffice/stores/{storeId}";
         }
-        session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, storeId);
-        session.setAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY, true);
-        session.setAttribute(BackofficeSessionInterceptor.STORE_MODE_STORE_ID_SESSION_KEY, storeId);
+        BackofficeSessionInterceptor.enterStoreMode(session, storeId);
         redirectAttributes.addFlashAttribute("message", "Voce esta editando a loja pelo backoffice.");
         return "redirect:/admin";
     }
@@ -317,10 +299,8 @@ public class BackofficeController {
     @PostMapping("/backoffice/store-mode/exit")
     public String exitStoreMode(HttpSession session) {
         Object storeId = session.getAttribute(BackofficeSessionInterceptor.STORE_MODE_STORE_ID_SESSION_KEY);
-        LOGGER.info("backoffice.store_mode.exit store_id={} session_id={}", storeId, session.getId());
-        session.removeAttribute(AdminSessionInterceptor.STORE_SESSION_KEY);
-        session.removeAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY);
-        session.removeAttribute(BackofficeSessionInterceptor.STORE_MODE_STORE_ID_SESSION_KEY);
+        LOGGER.info("backoffice.store_mode.exit store_id={}", storeId);
+        BackofficeSessionInterceptor.clearStoreMode(session, true);
         if (storeId instanceof Long id) {
             return "redirect:/backoffice/stores/" + id;
         }
@@ -353,9 +333,10 @@ public class BackofficeController {
     @PostMapping("/backoffice/payments/routes")
     public String savePaymentRoute(@RequestParam String countryCode, @RequestParam PaymentProviderType provider,
             @RequestParam PaymentEnvironment environment, @RequestParam(defaultValue="false") boolean enabled,
+            @RequestAttribute(BackofficeSessionInterceptor.OPERATOR_ATTRIBUTE) Operator operator,
             RedirectAttributes redirectAttributes) {
         try {
-            paymentConfigurationService.saveRoute(countryCode, provider, environment, enabled, properties.username());
+            paymentConfigurationService.saveRoute(countryCode, provider, environment, enabled, operator.username());
             redirectAttributes.addFlashAttribute("message", "Rota de pagamento atualizada.");
         } catch (RuntimeException ex) { redirectAttributes.addFlashAttribute("error", ex.getMessage()); }
         return "redirect:/backoffice/payments";
@@ -388,20 +369,60 @@ public class BackofficeController {
     }
 
     @GetMapping("/backoffice/support")
-    public String support(Model model) {
-        model.addAttribute("tickets", supportService.allTickets());
-        model.addAttribute("openTickets", supportService.openTickets());
+    public String support(@RequestAttribute(BackofficeSessionInterceptor.OPERATOR_ATTRIBUTE) Operator operator,
+                          @RequestParam(required = false) SupportTicketStatus status,
+                          @RequestParam(defaultValue = "") String q, Model model) {
+        boolean readOnly = operator.role() == Role.SUPPORT;
+        model.addAttribute("supportReadOnly", readOnly);
+        if (!readOnly) {
+            model.addAttribute("tickets", supportService.allTickets());
+            model.addAttribute("openTickets", supportService.openTickets());
+            return "backoffice/support";
+        }
+        var tickets = supportService.customFieldTickets();
+        String query = q.strip().toLowerCase(Locale.ROOT);
+        model.addAttribute("openTickets", tickets.stream().filter(ticket -> ticket.status() == SupportTicketStatus.OPEN).count());
+        model.addAttribute("tickets", tickets.stream()
+                .filter(ticket -> status == null || ticket.status() == status)
+                .filter(ticket -> query.isEmpty() || ticket.subject().toLowerCase(Locale.ROOT).contains(query)
+                        || ticket.id().toString().equals(query) || ticket.storeId().toString().equals(query))
+                .toList());
+        model.addAttribute("query", q);
+        model.addAttribute("selectedStatus", status);
+        model.addAttribute("statuses", SupportTicketStatus.values());
         return "backoffice/support";
     }
 
     @GetMapping("/backoffice/support/{ticketId}")
-    public String supportTicket(@PathVariable Long ticketId, Model model) {
-        var ticket = supportService.requireTicket(ticketId);
-        model.addAttribute("ticket", ticket);
-        model.addAttribute("store", supportService.requireTicketStore(ticket));
+    public String supportTicket(@PathVariable Long ticketId,
+                                @RequestAttribute(BackofficeSessionInterceptor.OPERATOR_ATTRIBUTE) Operator operator,
+                                Model model) {
+        boolean readOnly = operator.role() == Role.SUPPORT;
+        model.addAttribute("supportReadOnly", readOnly);
+        if (readOnly) {
+            model.addAttribute("ticket", supportService.customFieldTicket(ticketId)
+                    .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                            org.springframework.http.HttpStatus.NOT_FOUND)));
+        } else {
+            var ticket = supportService.requireTicket(ticketId);
+            model.addAttribute("ticket", ticket);
+            model.addAttribute("store", supportService.requireTicketStore(ticket));
+            model.addAttribute("statuses", SupportTicketStatus.values());
+        }
         model.addAttribute("messages", supportService.messages(ticketId));
-        model.addAttribute("statuses", SupportTicketStatus.values());
+        model.addAttribute("attachmentsByMessage", supportService.attachmentsByMessage(ticketId));
         return "backoffice/support-ticket";
+    }
+
+    @GetMapping("/backoffice/support/{ticketId}/attachments/{attachmentId}")
+    public ResponseEntity<byte[]> downloadSupportAttachment(@PathVariable Long ticketId, @PathVariable Long attachmentId,
+            @RequestAttribute(BackofficeSessionInterceptor.OPERATOR_ATTRIBUTE) Operator operator) {
+        if (operator.role() == Role.SUPPORT && supportService.customFieldTicket(ticketId).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        return supportService.attachment(ticketId, attachmentId)
+                .map(SupportAttachmentWeb::download)
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     private void populateStoreDirectory(Model model, List<Store> allStores, String query) {
@@ -497,7 +518,7 @@ public class BackofficeController {
             RedirectAttributes redirectAttributes
     ) {
         try {
-            supportService.replyFromSupport(ticketId, message, readSupportImages(attachments));
+            supportService.replyFromSupport(ticketId, message, SupportAttachmentWeb.supportImages(attachments));
             redirectAttributes.addFlashAttribute("message", "Resposta registrada.");
         } catch (IllegalArgumentException | IllegalStateException ex) {
             redirectAttributes.addFlashAttribute("error", ex.getMessage());
@@ -505,31 +526,6 @@ public class BackofficeController {
             redirectAttributes.addFlashAttribute("error", "Não foi possível ler as imagens anexadas.");
         }
         return "redirect:/backoffice/support/" + ticketId;
-    }
-
-    private static List<SupportReplyEvent.Attachment> readSupportImages(List<MultipartFile> uploads) throws IOException {
-        if (uploads == null) {
-            return List.of();
-        }
-        var attachments = new ArrayList<SupportReplyEvent.Attachment>();
-        for (var upload : uploads) {
-            if (upload.isEmpty()) {
-                continue;
-            }
-            byte[] bytes = upload.getBytes();
-            String contentType = URLConnection.guessContentTypeFromStream(new ByteArrayInputStream(bytes));
-            String extension;
-            if ("image/png".equals(contentType)) {
-                extension = ".png";
-            } else if ("image/jpeg".equals(contentType)) {
-                extension = ".jpg";
-            } else {
-                throw new IllegalArgumentException("Anexe apenas imagens PNG ou JPEG.");
-            }
-            String filename = "imagem-" + (attachments.size() + 1) + extension;
-            attachments.add(new SupportReplyEvent.Attachment(filename, contentType, bytes));
-        }
-        return attachments;
     }
 
     @PostMapping("/backoffice/support/{ticketId}/status")
@@ -544,9 +540,15 @@ public class BackofficeController {
     }
 
     @PostMapping("/backoffice/flags")
-    public String saveFlag(@RequestParam String key, @RequestParam(defaultValue = "false") boolean enabled, @RequestParam(required = false) String description) {
-        LOGGER.info("backoffice.flags.save key={} enabled={}", key, enabled);
-        backofficeService.saveFlag(key, enabled, description);
+    public String saveFlag(@RequestParam String key, @RequestParam(defaultValue = "false") boolean enabled,
+                           @RequestParam(required = false) String description, HttpServletRequest request) {
+        try {
+            String savedKey = backofficeService.saveFlag(key, enabled, description);
+            BackofficeSessionInterceptor.usePersistedFlagTarget(request, savedKey);
+        } catch (IllegalArgumentException ex) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Chave da flag inválida.", ex);
+        }
         return "redirect:/backoffice/flags";
     }
 }

@@ -1,8 +1,9 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Operator;
+import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Role;
 import br.com.nuvemcustomfields.config.LocalHomologationGuard;
 import br.com.nuvemcustomfields.entity.PlanType;
-import br.com.nuvemcustomfields.properties.BackofficeProperties;
 import br.com.nuvemcustomfields.service.ExternalMercadoPagoLinkService;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -20,12 +21,13 @@ import static org.mockito.Mockito.*;
 class BackofficeExternalMercadoPagoControllerTest {
     private static final long STORE_ID = LocalHomologationGuard.STORE_ID;
     private static final String CONTRACT = ExternalMercadoPagoLinkService.DEMO_CONTRACT_ID;
+    private static final Operator OPERATOR = new Operator(1, "operador", Role.ADMIN, true, 1);
     private final ExternalMercadoPagoLinkService links = mock(ExternalMercadoPagoLinkService.class);
     private final BackofficeExternalMercadoPagoController controller = new BackofficeExternalMercadoPagoController(
-            links, new BackofficeProperties("operador", "unused-test-password"));
+            links);
 
     @Test
-    void previewIssuesSessionTokenAndAuditUsesConfiguredBackofficeOperator() {
+    void previewIssuesSessionTokenAndAuditUsesAuthenticatedBackofficeOperator() {
         var session = new MockHttpSession();
         var response = new MockHttpServletResponse();
         var model = new ExtendedModelMap();
@@ -40,9 +42,9 @@ class BackofficeExternalMercadoPagoControllerTest {
         var token = (UUID) model.get("formToken");
         assertThat(token).isNotNull();
         var flash = new RedirectAttributesModelMap();
-        assertThat(controller.link(CONTRACT, token, session, flash)).isEqualTo("redirect:/backoffice/nc-41/mercado-pago");
+        assertThat(controller.link(CONTRACT, token, session, OPERATOR, flash)).isEqualTo("redirect:/backoffice/nc-41/mercado-pago");
         assertThat(flash.getFlashAttributes().get("message")).isEqualTo("Vínculo fictício registrado.");
-        controller.unlink(CONTRACT, token, session, flash);
+        controller.unlink(CONTRACT, token, session, OPERATOR, flash);
         verify(links).link(STORE_ID, CONTRACT, "operador");
         verify(links).unlink(STORE_ID, CONTRACT, "operador");
     }
@@ -52,10 +54,10 @@ class BackofficeExternalMercadoPagoControllerTest {
         var session = new MockHttpSession();
         var token = UUID.randomUUID();
         var flash = new RedirectAttributesModelMap();
-        assertThatThrownBy(() -> controller.link(CONTRACT, token, session, flash))
+        assertThatThrownBy(() -> controller.link(CONTRACT, token, session, OPERATOR, flash))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
-        assertThatThrownBy(() -> controller.unlink(CONTRACT, token, session, flash))
+        assertThatThrownBy(() -> controller.unlink(CONTRACT, token, session, OPERATOR, flash))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         verifyNoInteractions(links);

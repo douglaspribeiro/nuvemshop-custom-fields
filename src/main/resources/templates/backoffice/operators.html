@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Operadores do backoffice</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+</head>
+<body>
+<main class="shell">
+    <header class="page-header">
+        <h1>Operadores</h1>
+        <nav class="row-actions">
+            <a class="button" th:href="@{/backoffice}">Visão geral</a>
+            <a class="button" th:href="@{/backoffice/operators/audit}">Auditoria de operadores</a>
+        </nav>
+    </header>
+    <p role="status" class="notice" th:if="${message}" th:text="${message}"></p>
+    <p role="alert" class="notice error" th:if="${error}" th:text="${error}"></p>
+    <section class="panel">
+        <h2>Criar conta</h2>
+        <form class="form" method="post" th:action="@{/backoffice/operators}">
+            <label>Usuário <input name="username" minlength="3" maxlength="100" autocomplete="off" required></label>
+            <label>Perfil <select name="role">
+                <option value="SUPPORT">Suporte</option><option value="ADMIN">Admin</option>
+            </select></label>
+            <label>Senha inicial <input type="password" name="password" minlength="15" maxlength="256"
+                                        autocomplete="new-password" required></label>
+            <button type="submit" class="button primary">Criar conta</button>
+        </form>
+    </section>
+    <section class="panel" th:each="operator : ${operators}">
+        <h2 th:text="${operator.username}">Operador</h2>
+        <form class="form" method="post" th:action="@{/backoffice/operators/{id}/access(id=${operator.id})}">
+            <label>Perfil <select name="role">
+                <option th:each="role : ${roles}" th:value="${role}" th:selected="${role == operator.role}"
+                        th:text="${role.name() == 'ADMIN' ? 'Admin' : 'Suporte'}"></option>
+            </select></label>
+            <label><input type="checkbox" name="active" value="true" th:checked="${operator.active}"> Ativo</label>
+            <button type="submit" class="button">Salvar acesso e revogar sessões</button>
+        </form>
+        <form class="form" method="post" th:action="@{/backoffice/operators/{id}/password(id=${operator.id})}">
+            <label>Nova senha <input type="password" name="password" minlength="15" maxlength="256"
+                                     autocomplete="new-password" required></label>
+            <button type="submit" class="button">Redefinir senha e revogar sessões</button>
+        </form>
+        <form method="post" th:action="@{/backoffice/operators/{id}/revoke(id=${operator.id})}">
+            <button type="submit" class="button">Revogar sessões</button>
+        </form>
+    </section>
+</main>
+</body>
+</html>

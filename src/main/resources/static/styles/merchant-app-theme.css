@@ -1,0 +1,28 @@
+/* The server-rendered header shares its palette with the page content.
+   App identity is independent of success, warning and error colors. */
+[data-app-theme="nc"],
+:where(.merchant-topbar[data-app-theme="nc"]) ~ * {
+    --app-accent: #4338b8;
+    --app-accent-hover: #342b91;
+    --app-accent-tint: #eeedfc;
+}
+
+[data-app-theme="complements"],
+:where(.merchant-topbar[data-app-theme="complements"]) ~ * {
+    --app-accent: #0b6074;
+    --app-accent-hover: #08495a;
+    --app-accent-tint: #e3f2f5;
+}
+
+[data-app-theme="favorites"] {
+    --app-accent: #81326a;
+    --app-accent-hover: #60254f;
+    --app-accent-tint: #f8eaf4;
+}
+
+[data-app-theme="restock"],
+:where(.merchant-topbar[data-app-theme="restock"]) ~ * {
+    --app-accent: #25598a;
+    --app-accent-hover: #19436d;
+    --app-accent-tint: #e8f1fb;
+}

@@ -1,12 +1,14 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.*;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
 import br.com.nuvemcustomfields.service.UserJourneyAuditReportService;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Slice;
 import org.springframework.mock.web.MockHttpSession;
@@ -27,7 +29,7 @@ class BackofficeAuditPageTest {
     final long storeId = 998881001L;
     MockHttpSession session;
     @BeforeEach void setup() {
-        session = new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        session = new MockHttpSession(); backofficeAdmin(session);
         var store = new Store(); store.setStoreId(storeId); store.setStoreName("Ateliê de presentes"); stores.saveAndFlush(store);
     }
     UserJourneyAudit event(String action, String outcome, String actor, int seconds) {
