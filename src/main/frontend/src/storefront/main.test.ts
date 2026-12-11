@@ -5,6 +5,12 @@ import { DISABLED } from "../shared/config";
 type Node = { disabled?: boolean; type?: string; name?: string; children?: Node[]; onClick?: () => void; ariaLabel?: string; onChange?: (event: { value: string }) => void; options?: {label: string; value: string}[]; value?: string };
 
 describe("SDK storefront without a legacy script", () => {
+    type PreviewNode = Node & {
+        id?: string;
+        src?: string;
+        onMessage?: (event: { value: unknown }) => Promise<void>;
+    };
+
 	let state: NubeSDKState;
 	let listeners: Map<string, (state: NubeSDKState) => void>;
 	let render: ReturnType<typeof vi.fn>;
@@ -541,11 +547,6 @@ describe("SDK storefront without a legacy script", () => {
             return {ok: true, json: async () => body} as Response;
         });
         await boot();
-        type PreviewNode = Node & {
-            id?: string;
-            src?: string;
-            onMessage?: (event: { value: unknown }) => Promise<void>;
-        };
         function find(node: PreviewNode, check: (node: PreviewNode) => boolean): PreviewNode | undefined {
             if (check(node)) return node;
             for (const child of Array.isArray(node.children) ? node.children : node.children ? [node.children] : []) {
@@ -649,7 +650,7 @@ describe("SDK storefront without a legacy script", () => {
             },
         }) as Response);
         await boot();
-        function find(node: Node, check: (node: Node) => boolean): Node | undefined {
+        function find(node: PreviewNode, check: (node: PreviewNode) => boolean): PreviewNode | undefined {
             if (check(node)) return node;
             for (const child of Array.isArray(node.children) ? node.children : node.children ? [node.children] : []) {
                 const match = find(child, check);
@@ -658,7 +659,7 @@ describe("SDK storefront without a legacy script", () => {
         }
         const tree = (slot: string) => {
             const updates = render.mock.calls.filter(([name]) => name === slot);
-            return updates[updates.length - 1]?.[1] as Node;
+            return updates[updates.length - 1]?.[1] as PreviewNode;
         };
         const form = () => tree("before_product_detail_add_to_cart");
         const preview = () => tree("after_product_detail_price");
