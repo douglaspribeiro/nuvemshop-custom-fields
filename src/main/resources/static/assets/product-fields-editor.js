@@ -1,9 +1,38 @@
 (() => {
+    document.querySelector('[data-variant-editor]')?.addEventListener('change', event => {
+        const select = event.currentTarget;
+        const url = new URL(select.dataset.variantEditor, window.location.origin);
+        url.searchParams.set('variantId', select.value);
+        window.location.assign(url);
+    });
+    const productPreview = document.querySelector('[data-product-preview]');
+    const productControls = productPreview?.querySelector('[data-product-preview-fields]');
+    const productEmpty = productPreview?.querySelector('[data-product-preview-empty]');
+    const productFields = [];
+
+    let activePreviewField;
+    function highlightField(field) {
+        activePreviewField?.removeAttribute('aria-current');
+        activePreviewField = field.control;
+        activePreviewField.setAttribute('aria-current', 'true');
+    }
+
+    function positionProductField(field) {
+        productFields.sort((left, right) => left.order - right.order || left.id - right.id);
+        const following = productFields.slice(productFields.indexOf(field) + 1)
+            .find(candidate => candidate.control.parentElement === productControls);
+        if (field.control.parentElement !== productControls || field.control.nextElementSibling !== (following?.control ?? null)) {
+            productControls.insertBefore(field.control, following?.control ?? null);
+        }
+    }
+
     function initialize(form) {
         if(form.dataset.fieldEditorInitialized)return;
         form.dataset.fieldEditorInitialized="true";
         const get = name => form.querySelector(`[name="${name}"]`);
         const type = get('fieldType');
+        const temporalTypes = new Map([['DATE', 'date'], ['TIME', 'time'], ['DATE_TIME', 'datetime-local']]);
+        const temporal = form.querySelector('.field-temporal');
         let previousRequired = get('required').checked;
         let wasSelect = false;
         const position = form.querySelector('.field-position');
@@ -20,6 +49,33 @@
         const advanced = form.querySelector('.field-custom-format');
         const preview = form.querySelector('.field-live-preview');
         const target = preview.querySelector('.field-preview-control');
+        const fieldItem = form.closest('.field-list > .field-item');
+        const isNew = form.closest('#new-field') !== null;
+        const productField = productControls && (fieldItem || isNew) ? {
+            control: document.createElement('div'),
+            id: isNew ? Infinity : Number(fieldItem.id.slice('configured-field-'.length)),
+            order: Number(get('sortOrder').value)
+        } : null;
+        let hasDraftSettings = false;
+        let locate;
+        if (productField) {
+            const control = productField.control;
+            control.className = 'field-preview-control';
+            control.tabIndex = -1;
+            control.setAttribute('role', 'group');
+            locate = document.createElement('button');
+            locate.type = 'button';
+            locate.className = 'button small preview-locate';
+            locate.textContent = productPreview.dataset.fieldLink;
+            preview.append(locate);
+            form.addEventListener('focusin', () => highlightField(productField));
+            locate.addEventListener('click', () => {
+                productPreview.open = true;
+                highlightField(productField);
+                control.focus();
+                control.scrollIntoView?.({block: 'center'});
+            });
+        }
         const initial = pattern.value || '';
         format.value = [...format.options].some(option => option.value === initial) ? initial : 'custom';
         custom.value = initial;
@@ -43,9 +99,63 @@
             render();
         });
         custom.addEventListener('input', () => { syncFormat(); render(); });
+        const bounds = [...(temporal?.querySelectorAll('[data-temporal-bound]') ?? [])];
+        let previousTemporalType;
+        function syncBound(bound) {
+            const display = bound.querySelector('[data-temporal-mask]');
+            const today = bound.querySelector('[data-temporal-today]');
+            const canonical = bound.querySelector('[type=hidden]');
+            const digits = display.value.replace(/[^0-9]/g, '').slice(0, type.value === 'DATE_TIME' ? 12 : type.value === 'DATE' ? 8 : 4);
+            const time = type.value === 'TIME';
+            const date = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join('/');
+            const clockDigits = time ? digits : digits.slice(8);
+            const clock = [clockDigits.slice(0, 2), clockDigits.slice(2, 4)].filter(Boolean).join(':');
+            const masked = time ? clock : [date, clock].filter(Boolean).join(' ');
+            if (display.value !== masked) display.value = masked;
+            const complete = digits.length === (time ? 4 : type.value === 'DATE' ? 8 : 12);
+            const isoDate = digits.slice(4, 8) + '-' + digits.slice(2, 4) + '-' + digits.slice(0, 2);
+            display.disabled = canonical.disabled || (!today.disabled && today.checked);
+            display.setCustomValidity(digits && !complete && !display.disabled ? temporal.dataset.invalid : '');
+            canonical.value = !today.disabled && today.checked ? 'today' : !complete ? '' :
+                time ? clock : type.value === 'DATE' ? isoDate : isoDate + 'T' + clock;
+        }
+        for (const bound of bounds) {
+            bound.addEventListener('input', event => {
+                if (event.target.matches('[data-temporal-mask], [data-temporal-today]')) syncBound(bound);
+            });
+        }
+        temporal?.addEventListener('invalid', () => { temporal.open = true; }, true);
         function visibility() {
             if(type.value === 'FILE_UPLOAD' && !get('optionsText').value.trim()) get('optionsText').value='JPEG\nPNG\nPDF';
             const text = ['TEXT', 'TEXTAREA', 'NUMBER'].includes(type.value);
+            if (temporal) {
+                const inputType = temporalTypes.get(type.value);
+                temporal.hidden = !inputType;
+                for (const input of temporal.querySelectorAll('input')) {
+                    const label = input.closest('label');
+                    const available = Boolean(inputType)
+                        && (!label?.hasAttribute('data-temporal-date') || type.value !== 'TIME')
+                        && (!label?.hasAttribute('data-temporal-zone') || type.value === 'DATE_TIME');
+                    if (label) label.hidden = Boolean(inputType) && !available;
+                    input.disabled = !available;
+                }
+                for (const bound of bounds) {
+                    const display = bound.querySelector('[data-temporal-mask]');
+                    const today = bound.querySelector('[data-temporal-today]');
+                    const canonical = bound.querySelector('[type=hidden]');
+                    if (!inputType) continue;
+                    display.placeholder = type.value === 'TIME' ? 'HH:MM' : type.value === 'DATE' ? 'DD/MM/AAAA' : 'DD/MM/AAAA HH:MM';
+                    if (previousTemporalType !== type.value) {
+                        const value = previousTemporalType ? '' : canonical.value;
+                        today.checked = value === 'today';
+                        const [date, time] = value.split('T');
+                        display.value = today.checked ? '' : type.value === 'TIME' ? value :
+                            [date.split('-').reverse().join('/'), time].filter(Boolean).join(' ');
+                    }
+                    syncBound(bound);
+                }
+                if (inputType && bounds.length) previousTemporalType = type.value;
+            }
             const required = get('required');
             if (type.value === 'SELECT') {
                 if (!wasSelect) previousRequired = required.checked;
@@ -57,7 +167,9 @@
             wasSelect = type.value === 'SELECT';
             const requiredHelp = form.querySelector('.field-select-required');
             if (requiredHelp) requiredHelp.hidden = !wasSelect;
-            get('maxLength').closest('label').hidden = !text;
+            const maxLength = get('maxLength');
+            maxLength.closest('label').hidden = !text;
+            maxLength.disabled = !text;
             const placeholderLabel = get('placeholder').closest('label');
             placeholderLabel.hidden = !text && type.value !== 'SELECT';
             placeholderLabel.querySelectorAll('[data-select-text]').forEach(element => {
@@ -95,8 +207,7 @@
                     || minimum != null && maximum != null && minimum > maximum);
             min.setCustomValidity(invalid ? (quantities ? min.dataset.quantityInvalid : min.dataset.invalid) : '');
         }
-        function render() {
-            validateSelections();
+        function renderControl(target) {
             target.replaceChildren();
             const wrapper = document.createElement('label');
             const title = document.createElement('span');
@@ -105,11 +216,16 @@
             wrapper.append(title);
             let input;
             if(type.value === 'FILE_UPLOAD') {
-                input=document.createElement('input');input.type='file';input.multiple=Number(get('maxFiles')?.value || 1)>1;input.accept='.jpg,.jpeg,.png,.pdf';
+                const extensions = { JPG: '.jpg,.jpeg', PNG: '.png', PDF: '.pdf' };
+                const formats = new Set(get('optionsText').value.trim().toUpperCase().split(/[,\s]+/).map(value => value === 'JPEG' ? 'JPG' : value));
+                const allowed = Object.keys(extensions).filter(format => formats.has(format));
+                input=document.createElement('input');input.type='file';input.multiple=Number(get('maxFiles')?.value || 1)>1;
+                input.accept=allowed.map(format => extensions[format]).join(',');
                 wrapper.className='field-preview-upload';
                 const help=document.createElement('small');help.className='field-preview-upload-help';
                 const maxFiles=Number(get('maxFiles')?.value || 1);
-                help.textContent=(preview.dataset.uploadHelp || 'JPG, PNG ou PDF · até {0} MB por arquivo').replace('{0}',preview.dataset.uploadMaxMb || '10');
+                help.textContent=(preview.dataset.uploadHelp || '{1} · até {0} MB por arquivo')
+                    .replace('{0}',preview.dataset.uploadMaxMb || '10').replace('{1}',allowed.join(', '));
                 if(maxFiles>1) help.textContent+=' · '+(preview.dataset.uploadCount || 'até {0} arquivos').replace('{0}',String(maxFiles));
                 const selected=document.createElement('div');selected.className='field-preview-upload-files';
                 input.addEventListener('change',()=>{selected.textContent=Array.from(input.files || []).map(file=>file.name).join(', ');});
@@ -219,7 +335,10 @@
                 wrapper.className = 'field-preview-checkbox';
                 wrapper.prepend(input); target.append(wrapper); return;
             }
-            if (type.value === 'SELECT') {
+            if (temporalTypes.has(type.value)) {
+                input = document.createElement('input');
+                input.type = temporalTypes.get(type.value);
+            } else if (type.value === 'SELECT') {
                 input = document.createElement('select');
                 const prompt = document.createElement('option');
                 prompt.value = ''; prompt.textContent = get('placeholder').value.trim() || preview.dataset.selectPrompt; input.append(prompt);
@@ -236,22 +355,75 @@
             }
             // The preview lives inside the editor form, so it must not block saving.
             input.addEventListener('input', () => {
-                let valid = true;
-                try { if (pattern.value) valid = new RegExp(pattern.value).test(input.value); } catch (_) { /* Show errors in the rule control. */ }
+                let valid = type.value !== 'NUMBER' || /^-?\d+([.,]\d+)?$/.test(input.value.trim());
+                try { if (valid && pattern.value) valid = new RegExp(pattern.value).test(input.value); } catch (_) { /* Show errors in the rule control. */ }
                 input.setAttribute('aria-invalid', String(Boolean(input.value) && !valid));
             });
             wrapper.append(input); target.append(wrapper);
         }
-        form.addEventListener('input', event => { if (!preview.contains(event.target)) render(); });
-        form.addEventListener('change', event => { if (!preview.contains(event.target)) { visibility(); render(); } });
+        function render() {
+            validateSelections();
+            renderControl(target);
+            if (!productField) return;
+            if (isNew && !get('label').value.trim() && !hasDraftSettings) {
+                productField.control.remove();
+            } else {
+                renderControl(productField.control);
+                const oldOrder = productField.order;
+                productField.order = Number(get('sortOrder').value);
+                if (oldOrder !== productField.order || !productField.control.parentElement) {
+                    positionProductField(productField);
+                }
+            }
+            locate.hidden = !productField.control.parentElement;
+            productField.control.setAttribute('aria-label', get('label').value.trim() || preview.dataset.fallbackLabel);
+            productEmpty.hidden = productControls.childElementCount > 0;
+        }
+        function update(event) {
+            if (preview.contains(event.target)) return;
+            if (isNew && event.target !== get('label')) hasDraftSettings = true;
+            if (event.type === 'change') visibility();
+            render();
+        }
+        form.addEventListener('input', update);
+        form.addEventListener('change', update);
         form.addEventListener('submit', event => {
             validatePattern(); validateSelections();
             if (!custom.disabled && !custom.checkValidity()) { event.preventDefault(); advanced.open = true; custom.reportValidity(); }
         });
+        if (productField) productFields.push(productField);
         visibility(); render();
     }
     window.ncfInitFieldEditor=initialize;
     document.querySelectorAll('.field-editor-form').forEach(initialize);
+    const examples = document.querySelector('[data-field-examples]');
+    if (examples) {
+        const form = examples.parentElement.querySelector('.field-editor-form');
+        const type = form.elements.fieldType;
+        const buttons = [...examples.querySelectorAll('[data-example-type]')];
+        for (const button of buttons) {
+            const option = [...type.options].find(item => item.value === button.dataset.exampleType);
+            button.hidden = !option || option.disabled;
+        }
+        examples.hidden = !buttons.some(button => !button.hidden) || Boolean(form.elements.label.value);
+        function dismiss(event) {
+            if (!event.target.closest('.field-live-preview')) examples.hidden = true;
+        }
+        form.addEventListener('input', dismiss);
+        form.addEventListener('change', dismiss);
+        examples.addEventListener('click', event => {
+            const button = event.target.closest('[data-example-type]');
+            if (!button || button.hidden || examples.hidden) return;
+            const values = button.dataset;
+            type.value = values.exampleType;
+            form.elements.label.value = values.exampleLabel;
+            form.elements.placeholder.value = values.examplePlaceholder || '';
+            form.elements.optionsText.value = values.exampleOptions || '';
+            type.dispatchEvent(new Event('change', {bubbles: true}));
+            form.elements.label.focus();
+            form.elements.label.select();
+        });
+    }
     document.querySelectorAll('[data-field-jump]').forEach(link => link.addEventListener('click', () => {
         const target = document.getElementById(link.hash.slice(1));
         if (!target) return;

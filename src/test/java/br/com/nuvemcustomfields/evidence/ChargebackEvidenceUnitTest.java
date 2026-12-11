@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.evidence;
 
+import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Operator;
+import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Role;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.PaymentEnvironment;
 import br.com.nuvemcustomfields.entity.PaymentProviderType;
@@ -42,30 +44,35 @@ class ChargebackEvidenceUnitTest {
 
     private static final PaymentEnvironment ENVIRONMENT = PaymentEnvironment.PRODUCTION;
 
+    private static final Operator ADMIN = new Operator(1, "admin", Role.ADMIN, true, 1);
     private final ChargebackEvidenceService service = mock(ChargebackEvidenceService.class);
     private final ChargebackEvidenceController controller =
             new ChargebackEvidenceController(service, mock(Messages.class));
 
     @Test
-    void deniesAnonymousSessionsAndStoreMode() {
+    void deniesAnonymousSessionsSupportOperatorsAndStoreMode() {
         var session = new MockHttpSession();
         var response = new MockHttpServletResponse();
         var model = new ExtendedModelMap();
 
-        assertThatThrownBy(() -> controller.prepare(session, response, model))
+        assertThatThrownBy(() -> controller.prepare(null, session, response, model))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
 
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        var support = new Operator(2, "suporte", Role.SUPPORT, true, 1);
+        assertThatThrownBy(() -> controller.prepare(support, session, response, model))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+
         session.setAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY, true);
-        assertThatThrownBy(() -> controller.prepare(session, response, model))
+        assertThatThrownBy(() -> controller.prepare(ADMIN, session, response, model))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         verifyNoInteractions(service);
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
 
         session.removeAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY);
-        controller.prepare(session, response, model);
+        controller.prepare(ADMIN, session, response, model);
         assertThat(model.get("providers")).isEqualTo(PaymentProviderType.values());
     }
 

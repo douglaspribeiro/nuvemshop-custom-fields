@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.*;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
@@ -7,7 +9,7 @@ import br.com.nuvemcustomfields.service.*;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
@@ -35,7 +37,7 @@ class StoreErasureRequestTest {
         s.setStoreEmail("teste@example.invalid"); s.setAccessToken("token-teste"); return stores.saveAndFlush(s);
     }
     private MockHttpSession backoffice() {
-        var session=new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true); return session;
+        var session=new MockHttpSession(); backofficeAdmin(session); return session;
     }
     @Test void requestKeepsStoreAndFirstReceivedTimeButBlocksAccessAndWinback() throws Exception {
         fixture(); long before=departures.summary().getTotal(); var received=Instant.parse("2026-10-02T12:00:00Z");
@@ -60,12 +62,12 @@ class StoreErasureRequestTest {
         fixture(); requests.receive(ID,Instant.now()); var session=backoffice();
         mvc.perform(get("/backoffice/stores").param("status","uninstalled").session(session)).andExpect(status().isOk());
         String token=(String)session.getAttribute(BackofficeStoreDepartureController.TOKEN_KEY);
-        mvc.perform(post("/backoffice/stores/{id}/erase",ID).session(session).param("actionToken","wrong").param("confirmation","APAGAR"))
+        mvc.perform(post("/backoffice/stores/{id}/erase",ID).header("Origin", "http://localhost").session(session).param("actionToken","wrong").param("confirmation","APAGAR"))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/backoffice/stores/{id}/erase",ID).session(session).param("actionToken",token))
+        mvc.perform(post("/backoffice/stores/{id}/erase",ID).header("Origin", "http://localhost").session(session).param("actionToken",token))
                 .andExpect(status().isBadRequest());
         assertThat(stores.findByStoreId(ID)).isPresent();
-        mvc.perform(post("/backoffice/stores/{id}/erase",ID).session(session).param("actionToken",token).param("confirmation","APAGAR"))
+        mvc.perform(post("/backoffice/stores/{id}/erase",ID).header("Origin", "http://localhost").session(session).param("actionToken",token).param("confirmation","APAGAR"))
                 .andExpect(redirectedUrl("/backoffice/stores?status=uninstalled"));
         em.clear(); assertThat(stores.findByStoreId(ID)).isEmpty();
     }
@@ -79,7 +81,7 @@ class StoreErasureRequestTest {
         fixture(); requests.receive(ID,Instant.now()); var session=backoffice();
         mvc.perform(get("/backoffice/stores").param("status","uninstalled").session(session)).andExpect(status().isOk());
         String token=(String)session.getAttribute(BackofficeStoreDepartureController.TOKEN_KEY);
-        mvc.perform(post("/backoffice/stores/{id}/departure-reason",ID).session(session)
+        mvc.perform(post("/backoffice/stores/{id}/departure-reason",ID).header("Origin", "http://localhost").session(session)
                 .param("actionToken",token).param("reason","Faltou uma funcionalidade").param("justification","<script>alert(1)</script>"))
                 .andExpect(redirectedUrl("/backoffice/stores?status=uninstalled"));
         assertThat(stores.findByStoreId(ID).orElseThrow().getDepartureReason()).isEqualTo("Faltou uma funcionalidade");

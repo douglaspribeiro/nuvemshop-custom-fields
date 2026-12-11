@@ -1,6 +1,9 @@
 spring:
   application:
     name: nuvemshop-custom-fields
+  http:
+    converters:
+      preferred-json-mapper: jackson2
   threads:
     virtual:
       enabled: true
@@ -34,7 +37,7 @@ app:
 # Exceções por loja, independentes do plano: "123:apps-menu,456:product-complements".
 # Configuração inválida não libera nenhuma exceção.
 features:
-  allowed: ${FEATURES_ALLOWED:5538394:apps-menu,5538394:product-complements,5538394:scheduled-pix}
+  allowed: ${FEATURES_ALLOWED:5538394:apps-menu,5538394:product-complements,5538394:scheduled-pix,5538394:merchant-interface-preview}
 
 uptimerobot:
   api-key: ${UPTIMEROBOT_API_KEY:}
@@ -58,6 +61,7 @@ server:
       cookie:
         same-site: none
         secure: true
+        http-only: true
   tomcat:
     use-relative-redirects: true
 
@@ -130,10 +134,6 @@ nuvemshop:
         premium-amount: ${NUVEMSHOP_BILLING_CO_PREMIUM_AMOUNT:13146}
         premium-plus-amount: ${NUVEMSHOP_BILLING_CO_PREMIUM_PLUS_AMOUNT:19723}
         premium-ultra-amount: ${NUVEMSHOP_BILLING_CO_PREMIUM_ULTRA_AMOUNT:39446}
-
-backoffice:
-  username: ${BACKOFFICE_USERNAME:admin}
-  password: ${BACKOFFICE_PASSWORD:admin}
 
 payments:
   finance:

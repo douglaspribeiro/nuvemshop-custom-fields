@@ -206,10 +206,11 @@ export function createComplements(nube: NubeSDK, adder: ReturnType<typeof create
                 const checkColor = checkboxColor(background, accent === "currentColor" ? undefined : accent);
                 const Offer = checkColor ? ColoredOffer : Column;
                 const controlStyle = {
-                    width: "36px", height: "36px", minWidth: "0", minHeight: "36px", flex: "0 1 36px",
+                    width: "44px", height: "44px", minWidth: "0", minHeight: "44px", flex: "0 1 44px",
                     margin: "0", padding: "0", border: "0", borderRadius: "0",
                     backgroundColor: tint, color: "inherit", boxSizing: "border-box", boxShadow: "none",
                 };
+                const details: NubeComponent[] = [];
                 const summary = [
                     locked ? <Text color={textColor} style={{fontSize: "17px", fontWeight: "700", margin: "0"}}>{item.label}</Text> :
                         <Checkbox key={name} name={name} label={item.label} checked={quantity != null}
@@ -231,13 +232,13 @@ export function createComplements(nube: NubeSDK, adder: ReturnType<typeof create
                             }} />,
                     ...(item.subtitle ? [<Text color={textColor} style={{fontSize: "14px", margin: "0"}}>{item.subtitle}</Text>] : []),
                     <Text color={accent} style={{fontSize: "16px", fontWeight: "700", margin: "0"}}>
-                        {`${price(item)} ${say("por unidade", "por unidad")}`}
+                        {`+ ${price(item)} ${say("por unidade", "por unidad")}`}
                     </Text>,
                 ];
                 const photo = item.imageUrl ? [
-                    <Column gap={0} style={{flex: "1 1 38%", width: "0", minWidth: "0"}}>
+                    <Column gap={0} style={{flex: "0 1 80px", width: "min(24%, 80px)", maxWidth: "24%", minWidth: "0"}}>
                         {[<Image src={item.imageUrl} width="100%" alt="" style={{
-                            display: "block", height: "auto", maxHeight: "260px", aspectRatio: "1.08",
+                            display: "block", height: "auto", aspectRatio: "1",
                             borderRadius: rounded ? "12px" : "0", objectFit: "cover",
                         }} />]}
                     </Column>,
@@ -256,7 +257,7 @@ export function createComplements(nube: NubeSDK, adder: ReturnType<typeof create
                                 backgroundColor: "transparent",
                             },
                             input: {
-                                width: "54px", minWidth: "0", flex: "0 1 54px", height: "36px", minHeight: "36px",
+                                width: "54px", minWidth: "0", flex: "0 1 54px", height: "44px", minHeight: "44px",
                                 margin: "0", padding: "0", textAlign: "center", border: "0",
                                 borderInline: `1px solid ${accent}`, borderRadius: "0", fontWeight: "700",
                                 color: "inherit", backgroundColor: "transparent", boxSizing: "border-box",
@@ -270,14 +271,14 @@ export function createComplements(nube: NubeSDK, adder: ReturnType<typeof create
                         }} />;
                     const subtotal = Number.isSafeInteger(quantity) && quantity >= 1
                         ? [<Text color={accent} style={{
-                            fontSize: "16px", fontWeight: "700", margin: "4px 0 0", padding: "6px 9px",
+                            fontSize: "15px", fontWeight: "700", margin: "0", padding: "6px 9px",
                             backgroundColor: tint, borderRadius: rounded ? "8px" : "0",
                         }}>
                             {`${say("Total do complemento", "Total del complemento")}: ${price(item, quantity)}`}
                         </Text>]
                         : [];
-                    summary.push(<Column gap={6} style={{marginTop: "4px", alignItems: "stretch"}}>
-                        {[quantityField, ...subtotal,
+                    details.push(<Column gap={8} style={{marginTop: "12px", paddingTop: "12px", borderTop: `1px solid ${tint}`, alignItems: "stretch"}}>
+                        {[<Row gap={12} style={{alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}>{[quantityField, ...subtotal]}</Row>,
                             <Text color={textColor} style={{fontSize: "13px", margin: "0"}}>
                                 {say("Quantidade total para este item do pedido.", "Cantidad total para este artículo del pedido.")}
                             </Text>,
@@ -293,9 +294,9 @@ export function createComplements(nube: NubeSDK, adder: ReturnType<typeof create
                 }}>
                     {[<Row gap={14} style={{flexWrap: "wrap", alignItems: "center", minWidth: "0", width: "100%"}}>
                         {[...photo, <Column gap={6} style={{
-                            flex: "1.6 1 180px", minWidth: "0", alignItems: "stretch", overflowWrap: "anywhere",
+                            flex: "1 1 0", minWidth: "0", alignItems: "stretch", overflowWrap: "anywhere",
                         }}>{summary}</Column>]}
-                    </Row>]}
+                    </Row>, ...details]}
                 </Offer>;
             }),
             ...(message ? [<Text style={{fontSize: "14px", marginTop: "4px"}}>{message}</Text>] : []),

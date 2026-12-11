@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.payment.*;
@@ -7,7 +9,7 @@ import br.com.nuvemcustomfields.repository.*;
 import br.com.nuvemcustomfields.service.PaymentConfigurationService;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.mock.web.MockHttpSession;
@@ -101,5 +103,5 @@ class BackofficeStripeConfigurationTest {
         price.setCountryCode("AR"); price.setPlan(plan); price.setCurrency("ARS"); price.setAmountValue(new BigDecimal("5599.00"));
         price.setTaxMode("inclusive"); price.setEnabled(false); return catalog.saveAndFlush(price);
     }
-    MockHttpSession admin() { var session = new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true); return session; }
+    MockHttpSession admin() { var session = new MockHttpSession(); backofficeAdmin(session); return session; }
 }

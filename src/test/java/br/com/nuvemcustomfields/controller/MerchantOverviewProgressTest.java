@@ -5,7 +5,7 @@ import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
@@ -26,8 +26,8 @@ class MerchantOverviewProgressTest {
         var s=new Store();s.setStoreId(990088772L);s.setStoreCountryCode("BR");stores.saveAndFlush(s);
         var session=new MockHttpSession();session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY,s.getStoreId());
         String initial=mvc.perform(get("/admin").session(session)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(initial).contains("Comece pelo primeiro produto", "Novidades do app", "Templates reutilizáveis", "data-merchant-news");
-        assertThat(initial).contains("Alterações em massa com templates", "Cores com nomes e escolha visual");
+        assertThat(initial).contains("Comece pelo primeiro produto", "Novidades do app", "data-merchant-news",
+                "Campos personalizados por variante", "Campos de data e hora");
         assertThat(initial).doesNotContain("/admin/suggestions?interest=bulk");
         assertThat(initial).doesNotContain("/admin/suggestions?interest=uploads", "/admin/suggestions?interest=templates");
         assertThat(initial).doesNotContain("Em testes");

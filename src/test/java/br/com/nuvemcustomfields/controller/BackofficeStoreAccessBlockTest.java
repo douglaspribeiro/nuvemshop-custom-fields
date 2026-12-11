@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.*;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -8,7 +10,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,17 +36,17 @@ class BackofficeStoreAccessBlockTest {
         erasure.erase(id);
         jdbc.update("delete from store_access_blocks where store_id=?", id);
     }
-    MockHttpSession admin() { var session=new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true); return session; }
+    MockHttpSession admin() { var session=new MockHttpSession(); backofficeAdmin(session); return session; }
     @Test void requiresBackofficeSessionTokenAndExactIdentityConfirmation() throws Exception {
         mvc.perform(post("/backoffice/stores/"+id+"/force-uninstall").param("actionToken","x").param("confirmation",""+id))
                 .andExpect(redirectedUrl("/backoffice/login"));
         var session=admin();String token=BackofficeStoreDepartureController.token(session);
-        mvc.perform(post("/backoffice/stores/"+id+"/force-uninstall").session(session).param("actionToken","wrong").param("confirmation",""+id)).andExpect(status().isForbidden());
-        mvc.perform(post("/backoffice/stores/"+id+"/force-uninstall").session(session).param("actionToken",token).param("confirmation","other")).andExpect(status().isBadRequest());
+        mvc.perform(post("/backoffice/stores/"+id+"/force-uninstall").header("Origin", "http://localhost").session(session).param("actionToken","wrong").param("confirmation",""+id)).andExpect(status().isForbidden());
+        mvc.perform(post("/backoffice/stores/"+id+"/force-uninstall").header("Origin", "http://localhost").session(session).param("actionToken",token).param("confirmation","other")).andExpect(status().isBadRequest());
         assertThat(stores.findActiveByStoreId(id)).isPresent();
         mvc.perform(get("/backoffice/stores/"+id).session(session)).andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Forçar uninstall e bloquear")));
-        mvc.perform(post("/backoffice/stores/"+id+"/force-uninstall").session(session).param("actionToken",token).param("confirmation",""+id)).andExpect(redirectedUrl("/backoffice/stores/"+id));
+        mvc.perform(post("/backoffice/stores/"+id+"/force-uninstall").header("Origin", "http://localhost").session(session).param("actionToken",token).param("confirmation",""+id)).andExpect(redirectedUrl("/backoffice/stores/"+id));
         var merchant=new MockHttpSession();merchant.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY,id);
         mvc.perform(get("/admin").session(merchant)).andExpect(status().is3xxRedirection());
         assertThat(stores.findActiveByStoreId(id)).isEmpty();

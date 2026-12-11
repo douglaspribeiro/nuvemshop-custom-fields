@@ -73,6 +73,30 @@ public class PersonalizationField {
     private Integer minSelections;
     @Column(name = "max_selections")
     private Integer maxSelections;
+    @Column(name = "variant_id")
+    private Long variantId;
+
+    public Long getVariantId() { return variantId; }
+    public void setVariantId(Long variantId) { this.variantId = variantId; }
+
+    @Column(name = "temporal_min", length = 20)
+    private String temporalMin;
+    @Column(name = "temporal_max", length = 20)
+    private String temporalMax;
+    @Column(name = "temporal_days", length = 20)
+    private String temporalDays;
+    @Column(name = "temporal_zone", length = 80)
+    private String temporalZone;
+
+    public String getTemporalMin() { return temporalMin; }
+    public void setTemporalMin(String value) { temporalMin = value; }
+    public String getTemporalMax() { return temporalMax; }
+    public void setTemporalMax(String value) { temporalMax = value; }
+    public String getTemporalDays() { return temporalDays; }
+    public void setTemporalDays(String value) { temporalDays = value; }
+    public String getTemporalZone() { return temporalZone; }
+    public void setTemporalZone(String value) { temporalZone = value; }
+
     @Column(name = "quantity_columns", nullable = false)
     @org.hibernate.annotations.ColumnDefault("1")
     private Integer quantityColumns = 1;

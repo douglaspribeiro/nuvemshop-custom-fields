@@ -35,11 +35,36 @@ class EfiGatewayTest {
                 }
                 assertThat(method).isEqualTo("definePayMethod");assertThat(params.path("id").asText()).isEqualTo("77");
                 assertThat(body.path("payment").path("credit_card").path("installments").asInt()).isEqualTo(1);
+                assertThat(body.path("payment").path("credit_card").path("message").asText()).isEqualTo("Loja São José");
                 return Map.of("data",Map.of("charge_id",77,"status","paid"));
             }))){
             String charge=gateway.createUpgradeCharge(new BigDecimal("5.97"),"upgrade-test","https://example.test/webhook","Ajuste proporcional");
-            gateway.payUpgradeCharge(charge,new EfiGateway.EfiPayer("Teste","12345678901","t@example.com","11999999999","1990-01-01"),"token");
+            gateway.payUpgradeCharge(charge,new EfiGateway.EfiPayer("Teste","12345678901","t@example.com","11999999999","1990-01-01"),"token"," Loja São José ");
         }
+    }
+
+    @Test
+    void sendsStoreNameAsTheSubscriptionCardMessage() {
+        var properties = new EfiProperties(true, true, "client", "secret", "payee", "1", "2",
+                new BigDecimal("19.99"), new BigDecimal("29.99"));
+        var json = new ObjectMapper();
+        var gateway = new EfiGateway(properties, json, mock(PaymentCatalogPriceRepository.class));
+        var payer = new EfiGateway.EfiPayer("Pagador", "12345678901", "t@example.com", "11999999999", "1990-01-01");
+        var cards = new java.util.ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+        try (var ignored = mockConstruction(EfiPay.class, (api, context) ->
+                when(api.call(anyString(), anyMap(), anyMap())).thenAnswer(invocation -> {
+                    assertThat((String) invocation.getArgument(0)).isEqualTo("defineSubscriptionPayMethod");
+                    cards.add(json.valueToTree(invocation.getArgument(2)).path("payment").path("credit_card"));
+                    return Map.of("data", Map.of("status", "waiting"));
+                }))) {
+            gateway.pay("123", payer, "token", " Loja\nSão José ");
+            gateway.pay("123", payer, "token", "A".repeat(99) + "🛍" + "B");
+            gateway.pay("123", payer, "token", "\t ");
+        }
+        assertThat(cards.get(0).path("message").asText()).isEqualTo("Loja São José");
+        assertThat(cards.get(0).path("customer").path("name").asText()).isEqualTo("Pagador");
+        assertThat(cards.get(1).path("message").asText()).isEqualTo("A".repeat(99) + "🛍");
+        assertThat(cards.get(2).has("message")).isFalse();
     }
     @Test
     void listsRemotePlansWithoutRequiringLocalPlanIds() {

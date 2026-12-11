@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.dto.WebhookPayload;
 import br.com.nuvemcustomfields.entity.*;
@@ -9,7 +11,7 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
@@ -57,7 +59,7 @@ class StoreConfigurationHistoryTest {
         var empty = new PersonalizationRule(); empty.setStoreId(storeId); empty.setProductId(7002L);
         empty.setProductName("Produto sem campos"); empty.setEnabled(false); rules.saveAndFlush(empty);
         logs.warn(storeId, "script.install.failed", "Não foi possível instalar o script da vitrine.");
-        session = new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        session = new MockHttpSession(); backofficeAdmin(session);
         em.clear();
     }
     void uninstall() { webhooks.handle(new WebhookPayload(storeId, "app/uninstalled", null)); em.flush(); em.clear(); }

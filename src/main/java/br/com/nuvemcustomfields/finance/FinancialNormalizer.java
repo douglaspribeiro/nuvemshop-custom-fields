@@ -65,6 +65,10 @@ public class FinancialNormalizer {
         LocalDate postingDate=null;
         for(JsonNode l:n.path("financial_ledger"))if("payment".equals(text(l,"event_type")) && l.path("is_credit").asBoolean())postingDate=date(l,"created_at");
         payment=payment.withFinancialDates(instant(n,"captured_at"),postingDate,decimal(n,"exchange_rate"));
+        if (paidDate == null && paidAt == null) {
+            LocalDate referenceDate = transactionDate(provider, n);
+            if (referenceDate != null) payment = payment.withProviderReferenceDate(referenceDate);
+        }
         payment=payment.withKey(FinancialLedger.hash(payment.identity()));var result=new ArrayList<FinancialEntry>();result.add(payment);
         if(provider==PaymentProviderType.MERCADO_PAGO) {
             LocalDate releaseDate=date(n,"money_release_date");boolean released="released".equals(text(n,"money_release_status"));
@@ -103,6 +107,20 @@ public class FinancialNormalizer {
                     gross,fee,tax,net,null,paidDate,paidAt,"unreported",Certainty.UNKNOWN,"API",evidence+"; disponibilidade não informada pelo provedor",now,effective,null));
         }
         return result;
+    }
+    private static LocalDate transactionDate(PaymentProviderType provider, JsonNode transaction) {
+        String field = provider == PaymentProviderType.MERCADO_PAGO ? "date_created" : "created_at";
+        try {
+            if (provider == PaymentProviderType.CREEM && transaction.path(field).isIntegralNumber()) {
+                return Instant.ofEpochMilli(transaction.path(field).longValue())
+                        .atZone(ConfirmedPaymentComparison.ZONE).toLocalDate();
+            }
+            Instant timestamp = instant(transaction, field);
+            return timestamp == null ? date(transaction, field)
+                    : timestamp.atZone(ConfirmedPaymentComparison.ZONE).toLocalDate();
+        } catch (DateTimeException ex) {
+            return null;
+        }
     }
     private FinancialEntry adjustment(FinancialEntry p,String suffix,String status,BigDecimal amount,String currency,Instant effective,String evidence){return new FinancialEntry(null,p.provider(),p.account(),p.environment(),p.resourceId()+":"+suffix,"1",Stage.ADJUSTMENT,p.key(),p.storeId(),p.subscriptionId(),p.country(),p.method(),currency,null,null,null,amount,null,null,null,status,Certainty.PROVIDER,"API",evidence,Instant.now(),effective,null);}
     public FinancialEntry payout(PaymentProviderType provider,String account,PaymentEnvironment environment,JsonNode n){

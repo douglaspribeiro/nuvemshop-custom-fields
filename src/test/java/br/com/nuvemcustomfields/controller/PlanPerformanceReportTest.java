@@ -1,12 +1,14 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
 import br.com.nuvemcustomfields.service.PlanPerformanceReportService;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
@@ -34,7 +36,7 @@ class PlanPerformanceReportTest {
 
     @BeforeEach void setup() {
         session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
     }
     Store store(long id, PlanType plan) {
         var s = new Store(); s.setStoreId(id); s.setStoreName("Relatório " + id); s.setPlan(plan); s.setAccessToken("fixture-token"); s.setScope("read_orders");
@@ -146,7 +148,7 @@ class PlanPerformanceReportTest {
         assertThat(report.syncIssues()).anyMatch(r->r.id().equals(blocked.getStoreId()) && r.syncIssue().contains("Reconectar"));
         String page=mvc.perform(get("/backoffice/reports").session(session).param("from",day.toString()).param("to",day.toString()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(page).contains("Sincronização que precisa de atenção","Reconectar loja: token inválido ou expirado",
+        assertThat(page).contains("Sincronização que precisa de atenção","Reconectar loja: token recusado pela Nuvemshop",
                 "Assinaturas e conciliação", "Sem contrato registrado", "Não disponível no sistema", "Valor confirmado: não informado");
         if (System.getProperty("ncf.release.screens") != null) {
             var output=java.nio.file.Path.of(System.getProperty("ncf.release.screens"));java.nio.file.Files.createDirectories(output);

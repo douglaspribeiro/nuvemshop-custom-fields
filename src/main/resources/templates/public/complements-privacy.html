@@ -1,0 +1,36 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="#{privacy.title} + ' · ' + #{complements.title}">Política de Privacidade</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+</head>
+<body>
+<main class="shell public-page legal-page">
+    <section class="page-header">
+        <div>
+            <p class="eyebrow" th:text="#{complements.title}">Complementos de Produto</p>
+            <h1 th:text="#{privacy.title}">Política de Privacidade</h1>
+        </div>
+        <a class="button" th:href="@{/complementos/}" th:text="#{complements.public.back}">Conhecer o aplicativo</a>
+    </section>
+    <section class="panel legal-content">
+        <p th:text="#{complements.privacy.intro}"></p>
+        <p th:if="${!#strings.isEmpty(companyLegalName)}" th:text="#{complements.privacy.operator(${companyLegalName})}"></p>
+        <h2 th:text="#{complements.privacy.data.title}">Dados tratados e finalidades</h2>
+        <p th:text="#{complements.privacy.data.installation}"></p>
+        <p th:text="#{complements.privacy.data.catalog}"></p>
+        <p th:text="#{complements.privacy.data.support}"></p>
+        <h2 th:text="#{complements.privacy.services.title}">Serviços envolvidos</h2>
+        <p th:text="#{complements.privacy.services.detail}"></p>
+        <h2 th:text="#{complements.privacy.retention.title}">Retenção e desinstalação</h2>
+        <p th:text="#{complements.privacy.retention.detail}"></p>
+        <h2 th:text="#{complements.privacy.contact.title}">Direitos e contato</h2>
+        <p th:text="#{complements.privacy.contact.detail}"></p>
+        <a th:if="${!#strings.isEmpty(supportEmail)}" th:href="${'mailto:' + supportEmail}" th:text="${supportEmail}"></a>
+        <a th:unless="${!#strings.isEmpty(supportEmail)}" th:href="@{/support/(app='complements')}" th:text="#{common.support}">Suporte</a>
+    </section>
+</main>
+</body>
+</html>

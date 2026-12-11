@@ -1,12 +1,12 @@
 package br.com.nuvemcustomfields.finance;
 
 import br.com.nuvemcustomfields.entity.*;
-import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import jakarta.servlet.http.*;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.*;
+import org.springframework.dao.DataAccessException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.multipart.MultipartFile;
 import java.math.BigDecimal;
@@ -19,10 +19,13 @@ import static br.com.nuvemcustomfields.finance.FinancialEntry.*;
 @RequestMapping("/backoffice/finance")
 public class FinancialController {
     private final FinancialLedger ledger;private final FinancialAgenda agenda;private final FinancialImport importer;private final FinancialSynchronizer sync;
-    public FinancialController(FinancialLedger ledger,FinancialAgenda agenda,FinancialImport importer,FinancialSynchronizer sync){this.ledger=ledger;this.agenda=agenda;this.importer=importer;this.sync=sync;}
+    private final ConfirmedPaymentComparison comparison;
+    public FinancialController(FinancialLedger ledger,FinancialAgenda agenda,FinancialImport importer,
+                               FinancialSynchronizer sync,ConfirmedPaymentComparison comparison){
+        this.ledger=ledger;this.agenda=agenda;this.importer=importer;this.sync=sync;this.comparison=comparison;
+    }
     @ModelAttribute public void common(HttpSession session,Model model,HttpServletResponse response){
         response.setHeader("Cache-Control","no-store");
-        if(!Boolean.TRUE.equals(session.getAttribute(BackofficeSessionInterceptor.SESSION_KEY)))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         if(session.getAttribute("financeCsrf")==null)session.setAttribute("financeCsrf",UUID.randomUUID().toString());
         model.addAttribute("labels",Map.ofEntries(Map.entry("PAYMENT","Pagamento confirmado"),Map.entry("RELEASE","Disponibilidade no gateway"),Map.entry("PAYOUT","Repasse"),Map.entry("BANK","Crédito bancário conciliado"),Map.entry("ADJUSTMENT","Ajuste"),Map.entry("CONFIRMED","Confirmado"),Map.entry("PROVIDER","Informado pelo provedor"),Map.entry("ESTIMATED","Estimado"),Map.entry("UNKNOWN","Não informado"),Map.entry("PRODUCTION","Produção"),Map.entry("SANDBOX","Sandbox / teste"),Map.entry("DAILY","Diário"),Map.entry("WEEKLY","Semanal"),Map.entry("FORTNIGHTLY","Quinzenal"),Map.entry("MONTHLY","Mensal"),Map.entry("MANUAL","Sob solicitação")));
         model.addAttribute("csrf",session.getAttribute("financeCsrf"));model.addAttribute("providers",PaymentProviderType.values());
@@ -33,9 +36,31 @@ public class FinancialController {
     @GetMapping public String page(@RequestParam(required=false) LocalDate from,@RequestParam(required=false) LocalDate until,
             @RequestParam(required=false) Stage stage,@RequestParam(required=false) String provider,@RequestParam(required=false) String account,
             @RequestParam(required=false) String currency,@RequestParam(required=false) String method,@RequestParam(required=false) String status,
-            @RequestParam(required=false) PaymentEnvironment environment,@RequestParam(required=false) String view,Model model){
+            @RequestParam(required=false) PaymentEnvironment environment,@RequestParam(required=false) String view,
+            @RequestParam(required=false) String comparisonCurrency,Model model,HttpServletResponse response){
         var filter=new FinancialAgenda.Filter(from,until,stage,provider,account,currency,method,status,environment,view);
-        model.addAttribute("summaries",agenda.summaries(filter));model.addAttribute("filter",filter);model.addAttribute("result",agenda.query(filter));model.addAttribute("coverage",ledger.coverage());model.addAttribute("rules",ledger.rules());return "backoffice/finance";
+        List<FinancialEntry> entries;
+        try {
+            entries=ledger.entries();
+            var coverage=ledger.coverage();
+            model.addAttribute("coverage",coverage);
+            model.addAttribute("comparisonSyncPending",coverage.stream().anyMatch(scope ->
+                    "PRODUCTION".equals(scope.get("environment")) && scope.get("error_message")!=null));
+            model.addAttribute("rules",ledger.rules());
+        } catch (DataAccessException | IllegalArgumentException ex) {
+            response.setStatus(503);
+            model.addAttribute("financeError","Dados financeiros indisponíveis. Tente novamente.");
+            return "backoffice/finance-error";
+        }
+        try {
+            model.addAttribute("comparison",comparison.compare(entries,comparisonCurrency,Instant.now()));
+        } catch (DataAccessException | IllegalArgumentException ex) {
+            model.addAttribute("comparisonError",true);
+        }
+        model.addAttribute("summaries",agenda.summaries(filter,entries));
+        model.addAttribute("filter",filter);
+        model.addAttribute("result",agenda.query(filter,entries));
+        return "backoffice/finance";
     }
     @GetMapping("/export.csv") @ResponseBody public ResponseEntity<String> export(@RequestParam(required=false) LocalDate from,@RequestParam(required=false) LocalDate until,
             @RequestParam(required=false) Stage stage,@RequestParam(required=false) String provider,@RequestParam(required=false) String account,

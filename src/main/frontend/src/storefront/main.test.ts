@@ -274,6 +274,54 @@ describe("SDK storefront without a legacy script", () => {
     });
 
 
+    it("hides excluded variants, drops stale drafts and reopens empty required fields", async () => {
+        const fields = [{label:"Nome",propertyName:"Nome",fieldType:"TEXT",required:true,maxLength:30,options:[]}];
+        vi.mocked(fetch).mockResolvedValue({ok:true,json:async()=>({...DISABLED,enabled:true,variantRestricted:true,variantIds:[101],fields})} as Response);
+        await boot();
+        const page = state.location.page;
+        if (page?.type === "product") page.data.product.variants.push({id:999} as typeof page.data.product.variants[number]);
+        const original = field(render.mock.calls[render.mock.calls.length - 1][1])!;
+        original.onChange!({value:"Ana"});
+        listeners.get("product:variant_selected")!({...state,eventPayload:{variant_id:999}} as unknown as NubeSDKState);
+        expect(nube.clearSlot).toHaveBeenCalled();
+        send.mockClear();add("plain",999);
+        expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(true);
+        expect(send.mock.calls.some(c=>c[0]==="cart:add")).toBe(false);
+        listeners.get("product:variant_selected")!({...state,eventPayload:{variant_id:101}} as unknown as NubeSDKState);
+        original.onChange!({value:"Stale callback"});
+        send.mockClear();add();
+        expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
+        field(render.mock.calls[render.mock.calls.length - 1][1])!.onChange!({value:"Bia"});
+        send.mockClear();add();
+        expect(send.mock.calls.find(c=>c[0]==="cart:add")![1]().cart.items[0]).toMatchObject({variant_id:101,quantity:2,properties:{Nome:"Bia"}});
+        if (page?.type === "product") page.data.product.variants = page.data.product.variants.filter(variant => variant.id !== 101);
+        send.mockClear();add("removed",101);
+        expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(true);
+        expect(send.mock.calls.some(c=>c[0]==="cart:add")).toBe(false);
+    });
+
+    it("resolves a valid initial variant URL without guessing another combination", async () => {
+        state.location.url="https://store.test/product?variant=102";
+        const page=state.location.page;
+        if(page?.type === "product") page.data.product.variants=[{id:101},{id:102}] as typeof page.data.product.variants;
+        vi.mocked(fetch).mockResolvedValue({ok:true,json:async()=>({...DISABLED,enabled:true,variantRestricted:true,variantIds:[102],
+            fields:[{label:"Nome",propertyName:"Nome",fieldType:"TEXT",required:true,maxLength:30,options:[]}]})} as Response);
+        await boot();expect(field(render.mock.calls[render.mock.calls.length-1][1])?.name).toBe("Nome");
+        field(render.mock.calls[render.mock.calls.length-1][1])!.onChange!({value:"Ana"});add("url",102);
+        expect(send.mock.calls.find(c=>c[0]==="cart:add")![1]().cart.items[0].variant_id).toBe(102);
+    });
+
+    it("blocks a conflicting personalization already in the same variant cart line", async () => {
+        vi.mocked(fetch).mockResolvedValue({ok:true,json:async()=>({...DISABLED,enabled:true,variantRestricted:true,variantIds:[101],
+            fields:[{label:"Nome",propertyName:"Nome",fieldType:"TEXT",required:true,maxLength:30,options:[]}]})} as Response);
+        await boot();
+        state.cart.items = [{product_id:341531127,variant_id:101,properties:{Nome:"Ana"}}] as unknown as typeof state.cart.items;
+        field(render.mock.calls[render.mock.calls.length - 1][1])!.onChange!({value:"Bia"});
+        add();
+        expect(send.mock.calls[0][1]().eventPayload).toMatchObject({proceed:false,reason:"personalization_cart_conflict"});
+        expect(send.mock.calls.some(c=>c[0]==="cart:add")).toBe(false);
+    });
+
 	it("renders Patagonia fields inside the Worker without DOM or a transition asset", async () => {
 		expect(typeof document).toBe("undefined");
 		expect(typeof window).toBe("undefined");
@@ -513,4 +561,139 @@ describe("SDK storefront without a legacy script", () => {
         expect(state.cart.items[0]).toEqual(first);
     });
 
+
+    it("shows cart conflict message on simple variant instead of clearing slot silently", async () => {
+        const restricted = {
+            ...{ ...DISABLED, enabled: true, fields: [{ label: "Nome", propertyName: "Nome", fieldType: "TEXT" as const, required: true, maxLength: 30, placeholder: null, validationPattern: null, options: [] }] },
+            variantRestricted: true,
+            variantIds: [102],
+        };
+        vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => restricted } as Response);
+        state = {
+            ...state,
+            store: { id: 7606340, language: "pt", theme: "idea" },
+            location: {
+                url: "https://store.test/produtos/caneca/?variant=101",
+                page: { type: "product", data: { product: { id: 341531127, variants: [{ id: 101 }, { id: 102 }] } } },
+            },
+            cart: { items: [{ id: 1, product_id: 341531127, variant_id: 101, properties: { Nome: "Ana" } }] },
+        } as unknown as NubeSDKState;
+        await boot();
+        render.mockClear();
+        (nube.clearSlot as ReturnType<typeof vi.fn>).mockClear();
+        send.mockClear();
+
+        listeners.get("cart:before_update")!({
+            ...state,
+            eventPayload: { request_id: "req-conflict-simple", action: "ADD", item: { product_id: 341531127, variant_id: 101, previous_quantity: 1, new_quantity: 2 } },
+        } as unknown as NubeSDKState);
+
+        expect(send).toHaveBeenCalledWith("cart:before_update:result", expect.any(Function));
+        const reply = send.mock.calls.find(([event]) => event === "cart:before_update:result")![1]();
+        expect(reply.eventPayload).toEqual({ request_id: "req-conflict-simple", proceed: false, reason: "personalization_cart_conflict" });
+        expect(nube.clearSlot).not.toHaveBeenCalledWith("before_product_detail_add_to_cart");
+        const rendered = render.mock.calls.filter(([slot]) => slot === "before_product_detail_add_to_cart").slice(-1)[0]?.[1];
+        expect(JSON.stringify(rendered)).toContain("já está no carrinho com outros dados");
+    });
+
+    it.each([false, true])("Patagonia scopes drafts when independent variants are %s", async independent => {
+        const restricted = {
+            ...{ ...DISABLED, enabled: true, fields: [{ label: "Nome", propertyName: "Nome", fieldType: "TEXT" as const, required: true, maxLength: 30, placeholder: null, validationPattern: null, options: [] }] },
+            variantRestricted: true,
+            variantIds: [101, 103],
+        };
+        vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => independent ? { ...restricted, fields: [], variantFields: { 101: restricted.fields, 103: restricted.fields } } : restricted } as Response);
+        state = {
+            ...state,
+            store: { id: 7606340, language: "pt", theme: "patagonia" },
+            location: {
+                url: "https://store.test/produtos/caneca/",
+                page: {
+                    type: "product",
+                    data: {
+                        product: {
+                            id: 341531127,
+                            variants: [
+                                { id: 101, values: ["Azul"] },
+                                { id: 103, values: ["Verde"] },
+                                { id: 102, values: ["Simples"] },
+                            ],
+                        },
+                    },
+                },
+            },
+        } as unknown as NubeSDKState;
+        await boot();
+        const latestTree = () => render.mock.calls.filter(([slot]) => slot === "before_product_detail_add_to_cart").slice(-1)[0]?.[1];
+        const findNode = (node: any, pred: (n: any) => boolean): any => {
+            if (!node || typeof node !== "object") return null;
+            if (pred(node)) return node;
+            const kids = Array.isArray(node.children) ? node.children : node.children ? [node.children] : [];
+            for (const kid of kids) {
+                const hit = findNode(kid, pred);
+                if (hit) return hit;
+            }
+            return null;
+        };
+
+        const nameField = () => findNode(latestTree(), n => n.name === "Nome");
+        // Enter draft on initial personalized variant 101 (no ?variant= in URL!)
+        nameField()!.onChange!({ value: "Rascunho" });
+        // Switching between configured variants keeps the draft only for shared fields.
+        findNode(latestTree(), n => n.name === "ncf-variant-0")!.onChange!({ value: "Verde" });
+        expect(nameField()?.value ?? "").toBe(independent ? "" : "Rascunho");
+
+        // Switch from personalized 103 -> simple 102: fields disappear and draft is cleared!
+        findNode(latestTree(), n => n.name === "ncf-variant-0")!.onChange!({ value: "Simples" });
+        expect(nameField()).toBeNull();
+
+        // Returning to personalized 101 must start clean (draft was cleared when leaving to simple)
+        findNode(latestTree(), n => n.name === "ncf-variant-0")!.onChange!({ value: "Azul" });
+        expect(nameField()?.value ?? "").toBe("");
+    });
+
+    it("does not discard complements when variant changes while fetchComplements is in flight", async () => {
+        let resolveComplements!: (value: Response) => void;
+        const complementsPromise = new Promise<Response>(r => { resolveComplements = r; });
+        const restrictedWithComplements = {
+            ...{ ...DISABLED, enabled: true, fields: [{ label: "Nome", propertyName: "Nome", fieldType: "TEXT" as const, required: true, maxLength: 30, placeholder: null, validationPattern: null, options: [] }] },
+            variantRestricted: true,
+            variantIds: [102],
+            complements: true,
+        };
+        vi.mocked(fetch).mockImplementation(((url: string) => {
+            if (String(url).includes("/complements")) return complementsPromise;
+            return Promise.resolve({ ok: true, json: async () => restrictedWithComplements } as Response);
+        }) as typeof fetch);
+        state = {
+            ...state,
+            store: { id: 7606340, language: "pt", theme: "idea" },
+            location: {
+                url: "https://store.test/produtos/caneca/?variant=102",
+                page: { type: "product", data: { product: { id: 341531127, variants: [{ id: 101 }, { id: 102 }] } } },
+            },
+        } as unknown as NubeSDKState;
+        await boot();
+
+        // Switch variant from personalized 102 -> simple 101 while fetchComplements is still pending
+        listeners.get("product:variant_selected")!({
+            ...state,
+            eventPayload: { product_id: 341531127, variant_id: 101 },
+        } as unknown as NubeSDKState);
+
+        // Now resolve complements
+        resolveComplements({
+            ok: true,
+            json: async () => ({
+                locale: "pt-BR",
+                currency: "BRL",
+                items: [{ productId: 900, variantId: 901, label: "Caixa Presente", price: "15.00", singleVariant: true }],
+            }),
+        } as Response);
+
+        await vi.waitFor(() => {
+            const latest = render.mock.calls.filter(([slot]) => slot === "before_product_detail_add_to_cart").slice(-1)[0]?.[1];
+            expect(JSON.stringify(latest)).toContain("Caixa Presente");
+        });
+    });
 });

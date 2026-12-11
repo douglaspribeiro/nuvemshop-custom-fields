@@ -1,12 +1,19 @@
 spring:
+  http:
+    converters:
+      preferred-json-mapper: jackson2
   # Existing MVC tests inject MockHttpSession; real JDBC sessions are tested in Docker.
   autoconfigure:
-    exclude: org.springframework.boot.autoconfigure.session.SessionAutoConfiguration
+    exclude: org.springframework.boot.session.jdbc.autoconfigure.JdbcSessionAutoConfiguration
   datasource:
     # Context-cache eviction must not drop tables belonging to another live context.
     url: jdbc:h2:mem:${random.uuid};MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
     username: sa
     password:
+  sql:
+    init:
+      schema-locations: classpath:db/migration/V109__backoffice_operators.sql
+      data-locations: classpath:backoffice-test-data.sql
   flyway:
     enabled: false
   jpa:
@@ -16,6 +23,9 @@ spring:
 
 app:
   version: '@project.version@'
+  background:
+    # Integration tests invoke jobs explicitly so cached contexts do not keep polling.
+    enabled: false
 
 nuvemshop:
   client-id: test-client
@@ -39,10 +49,6 @@ nuvemshop:
     premium-plus-amount: 19.99
     premium-ultra-amount: 59.90
 
-backoffice:
-  username: admin
-  password: admin
-
 pricing:
   fx-estimates:
     enabled: false
@@ -60,3 +66,6 @@ winback:
 payments:
   finance:
     enabled: false
+
+restock:
+  jobs-enabled: false
