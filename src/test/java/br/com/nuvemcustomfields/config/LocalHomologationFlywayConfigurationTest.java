@@ -33,7 +33,7 @@ class LocalHomologationFlywayConfigurationTest {
 
     @Test
     void isolatedMigrationIsOutsideDefaultLocation() {
-        String migration = "V101__nc41_external_mp_link_audit.sql";
+        String migration = "V117__nc41_external_mp_link_audit.sql";
         assertThat(new ClassPathResource("db/migration/" + migration).exists()).isFalse();
         assertThat(new ClassPathResource("db/local-homolog/" + migration).exists()).isTrue();
     }
