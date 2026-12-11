@@ -30,7 +30,7 @@ class NuvemshopApiClientTest {
         var builder = TestRestClients.jackson2Builder();
         var server = MockRestServiceServer.bindTo(builder).build();
         var client = new NuvemshopApiClient(properties(), builder);
-        server.expect(requestTo("https://api.example.com/2025-03/123/products?ids=101,102,103&fields=id,images"))
+        server.expect(requestTo("https://api.example.com/v1/123/products?ids=101,102,103&fields=id,images"))
                 .andExpect(method(GET))
                 .andExpect(header("Authentication", "bearer store-token"))
                 .andRespond(withSuccess("""

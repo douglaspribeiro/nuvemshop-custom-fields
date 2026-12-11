@@ -146,7 +146,7 @@ public class NuvemshopApiClient {
         if (productIds.isEmpty()) return Map.of();
         String ids = productIds.stream().map(String::valueOf).collect(Collectors.joining(","));
         URI uri = UriComponentsBuilder.fromUriString(properties.apiBaseUrl())
-                .path("/2025-03/{storeId}/products")
+                .path("/v1/{storeId}/products")
                 .queryParam("ids", ids)
                 .queryParam("fields", "id,images")
                 .encode().buildAndExpand(store.getStoreId()).toUri();
