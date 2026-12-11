@@ -30,7 +30,7 @@ public class ConfigurationPlanModelAdvice {
         var session=request.getSession(false);
         if (session==null || !(session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY) instanceof Long id)) return null;
         var store=stores.findActiveByStoreId(id).orElse(null);
-        if (store==null) return null;
+        if (store==null || store.isManualPlanOverride()) return null;
         var sub=subscriptions.findByStoreId(id).orElse(null);
         String kind=null;
         java.time.Instant grace=null;

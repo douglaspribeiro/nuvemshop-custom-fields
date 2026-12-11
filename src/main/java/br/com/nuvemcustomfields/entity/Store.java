@@ -387,6 +387,7 @@ public class Store {
         pixProvisionalUntil=until;
     }
     public PlanType getEffectivePlan() {
+        if (manualPlanOverride && plan.isBillable()) return plan;
         if (!manualPlanOverride && !courtesyPremium && !plan.isBillable() && !isPremiumBonusActive()
                 && isPixProvisionalActive())
             return pixProvisionalPlan;

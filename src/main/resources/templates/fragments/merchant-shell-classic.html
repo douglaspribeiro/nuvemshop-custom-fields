@@ -27,8 +27,9 @@
     </nav>
     <div class="shell notice warning" role="status" th:if="${active != 'overview' and planPausedProductIds != null and !#sets.isEmpty(planPausedProductIds)}">
         <strong th:text="#{plan.pause.status}">Pausado pelo plano</strong>
-        <span th:text="#{plan.pause.detail}">Suas configurações continuam salvas.</span>
-        <a th:href="@{/admin/billing}" th:text="#{plan.pause.action}">Reativar assinatura</a>
+        <span th:text="${store?.manualPlanOverride == true} ? #{plan.pause.detail.manual} : #{plan.pause.detail}">Suas configurações continuam salvas.</span>
+        <a th:if="${store?.manualPlanOverride == true}" th:href="@{/admin/products}" th:text="#{merchant.status.products}">Ver configurações</a>
+        <a th:unless="${store?.manualPlanOverride == true}" th:href="@{/admin/billing}" th:text="#{plan.pause.action}">Reativar assinatura</a>
     </div>
 </header>
 </body>

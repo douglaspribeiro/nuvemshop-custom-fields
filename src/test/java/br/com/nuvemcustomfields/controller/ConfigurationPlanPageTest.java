@@ -23,6 +23,7 @@ class ConfigurationPlanPageTest {
     @Autowired PersonalizationFieldRepository fields;
     @Autowired MockMvc mvc;
     @Autowired PaymentSubscriptionRepository subscriptions;
+    @Autowired br.com.nuvemcustomfields.service.ConfigurationPlanService configurationPlans;
     @Autowired jakarta.persistence.EntityManager em;
 
     @Test void displaysActualPauseBeforeReconcilerAndClearsWarningAfterPaidRecovery() throws Exception {
@@ -70,6 +71,32 @@ class ConfigurationPlanPageTest {
         subscriptions.saveAndFlush(sub); store.setPlan(PlanType.FREE); stores.saveAndFlush(store);
         assertThat(home(store)).contains("Sua assinatura tem uma pendência de pagamento")
                 .doesNotContain("Prazo para regularizar", "durante a carência");
+    }
+    @Test void manualUltraRestoresEligibleFieldsAndIgnoresPastDueSubscription() throws Exception {
+        var store = paymentStore(PaymentSubscriptionStatus.PAST_DUE, true);
+        store.setPlan(PlanType.PREMIUM_ULTRA);
+        store.setManualPlanOverride(true);
+        store.setBillingSuspended(true);
+        stores.saveAndFlush(store);
+
+        var rule = new PersonalizationRule();
+        rule.setStoreId(store.getStoreId());
+        rule.setProductId(20L);
+        rule.setPlanPaused(true);
+        rules.saveAndFlush(rule);
+        for (String label : java.util.List.of("Nome", "Número")) {
+            var field = new PersonalizationField();
+            field.setRule(rule);
+            field.setLabel(label);
+            fields.saveAndFlush(field);
+        }
+        em.clear();
+
+        assertThat(home(store)).contains("Ultra").doesNotContain(
+                "Atenção à sua assinatura e personalizações", "configuração(ões) de produto estão pausadas",
+                "Regularizar assinatura");
+        configurationPlans.reconcile(store.getStoreId());
+        assertThat(rules.findById(rule.getId()).orElseThrow().isPlanPaused()).isFalse();
     }
     @Test void homeShowsPausedCountAndContactInstructionsWithoutInventingBillingDebt() throws Exception {
         var store=new Store(); store.setStoreId(9900403L); store.setStoreCountryCode("BR"); stores.saveAndFlush(store);
