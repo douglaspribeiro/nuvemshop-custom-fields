@@ -22,8 +22,10 @@
             allow_ad_personalization_signals: false
         });
         if (merchantStore) {
+            const panelVersion = /*[[${newMerchantUi == true ? 'new' : 'classic'}]]*/ 'classic';
             gtag('event', 'admin_page_view', {
-                store_id: merchantStore, app_area: 'merchant_admin', admin_screen: merchantContext.admin_screen
+                store_id: merchantStore, app_area: 'merchant_admin', admin_screen: merchantContext.admin_screen,
+                panel_version: panelVersion
             });
         }
     </script>
