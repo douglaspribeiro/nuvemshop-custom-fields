@@ -18,5 +18,9 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
 
     Optional<SupportTicket> findByIdAndStoreId(Long id, Long storeId);
 
+    List<SupportTicket> findByAppOrderByLastMessageAtDesc(SupportApp app);
+
+    Optional<SupportTicket> findByIdAndApp(Long id, SupportApp app);
+
     long countByStatus(SupportTicketStatus status);
 }

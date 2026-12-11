@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -30,7 +32,7 @@ class BackofficeBuyerStorageTest {
     MockHttpSession session;
     @BeforeEach void setup() {
         var s=new Store();s.setStoreId(System.nanoTime());s.setAccessToken("test");s=stores.saveAndFlush(s);store=s.getStoreId();
-        session=new MockHttpSession();session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        session=new MockHttpSession();backofficeAdmin(session);
         when(aws.provider()).thenReturn(BuyerStorageProvider.AWS_S3);
         when(oci.provider()).thenReturn(BuyerStorageProvider.OCI_OBJECT_STORAGE);
         when(aws.enabled()).thenReturn(true);when(oci.enabled()).thenReturn(true);
@@ -38,12 +40,12 @@ class BackofficeBuyerStorageTest {
     @Test void rendersAndSavesStoreOverrideAndResetWithoutChangingGlobalDefault() throws Exception {
         mvc.perform(get("/backoffice/stores/"+store).session(session)).andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Usar padrão do sistema")));
-        mvc.perform(post("/backoffice/stores/"+store+"/buyer-upload-storage").session(session).param("provider","OCI_OBJECT_STORAGE"))
+        mvc.perform(post("/backoffice/stores/"+store+"/buyer-upload-storage").header("Origin", "http://localhost").session(session).param("provider","OCI_OBJECT_STORAGE"))
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
         assertThat(stores.findByStoreId(store).orElseThrow().getBuyerUploadStorageProvider()).isEqualTo(BuyerStorageProvider.OCI_OBJECT_STORAGE);
         assertThat(storage.forStore(store)).isSameAs(oci);
         assertThat(storage.provider()).isEqualTo(BuyerStorageProvider.AWS_S3);
-        mvc.perform(post("/backoffice/stores/"+store+"/buyer-upload-storage").session(session).param("provider",""))
+        mvc.perform(post("/backoffice/stores/"+store+"/buyer-upload-storage").header("Origin", "http://localhost").session(session).param("provider",""))
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
         assertThat(stores.findByStoreId(store).orElseThrow().getBuyerUploadStorageProvider()).isNull();
         assertThat(storage.forStore(store)).isSameAs(aws);
@@ -54,7 +56,7 @@ class BackofficeBuyerStorageTest {
                 .andExpect(redirectedUrl("/backoffice/login"));
         when(oci.enabled()).thenReturn(false);
         for(String provider:java.util.List.of("OCI_OBJECT_STORAGE","INVALID"))
-            mvc.perform(post("/backoffice/stores/"+store+"/buyer-upload-storage").session(session).param("provider",provider))
+            mvc.perform(post("/backoffice/stores/"+store+"/buyer-upload-storage").header("Origin", "http://localhost").session(session).param("provider",provider))
                     .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
         assertThat(stores.findByStoreId(store).orElseThrow().getBuyerUploadStorageProvider()).isNull();
     }

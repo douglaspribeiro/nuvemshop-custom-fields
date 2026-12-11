@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
@@ -46,7 +48,7 @@ class SupportTimezoneTest {
         ticket.setSubject("Carrinho");
         tickets.saveAndFlush(ticket);
         MockHttpSession session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
         byte[] png = Base64.getDecoder().decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jqCkAAAAASUVORK5CYII=");
         String url = "/backoffice/support/" + ticket.getId() + "/messages";
@@ -79,7 +81,7 @@ class SupportTimezoneTest {
         ReflectionTestUtils.setField(message, "createdAt", instant); messages.saveAndFlush(message);
         MockHttpSession session = new MockHttpSession();
         session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, store.getStoreId());
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
         for (String url : new String[]{"/support/", "/support/tickets/" + ticket.getId(),
                 "/backoffice/support", "/backoffice/support/" + ticket.getId()}) {
             String html = mvc.perform(get(url).session(session)).andExpect(status().isOk())
