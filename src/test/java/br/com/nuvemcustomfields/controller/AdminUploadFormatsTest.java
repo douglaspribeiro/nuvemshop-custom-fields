@@ -60,12 +60,8 @@ class AdminUploadFormatsTest {
             return null;
         }).when(fields).addField(42L, 123L, form, null, null);
 
-        var source = new ResourceBundleMessageSource();
-        source.setBasename("messages");
-        source.setDefaultEncoding("UTF-8");
-        source.setFallbackToSystemLocale(false);
         var controller = new AdminController(stores, null, mock(NuvemshopApiClient.class), null, limits,
-                fields, null, null, null, new Messages(source), null, null);
+                fields, null, null, null, new Messages(messageSource()), null, null);
         var model = new ExtendedModelMap();
         var previousLocale = LocaleContextHolder.getLocaleContext();
         try {
@@ -79,5 +75,31 @@ class AdminUploadFormatsTest {
         } finally {
             LocaleContextHolder.setLocaleContext(previousLocale);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+            "es-AR|Si dejás el campo vacío, se aceptan todos esos formatos.|90 días después del pedido",
+            "pt-BR|Se o campo ficar em branco, todos esses formatos serão aceitos.|90 dias após o pedido"
+    }, delimiter = '|')
+    void describesTheSupportedFormatsInTemplateAndPlanHelp(String languageTag, String emptyHint, String retention) {
+        var source = messageSource();
+        var locale = Locale.forLanguageTag(languageTag);
+        var template = source.getMessage("template.formats.help", null, locale);
+        var billing = source.getMessage("billing.uploads.description", null, locale);
+        var defaultFormats = BuyerUploadService.formats("").toArray(String[]::new);
+
+        assertThat(template.toUpperCase(Locale.ROOT)).contains(defaultFormats);
+        assertThat(template).contains(emptyHint);
+        assertThat(billing.toUpperCase(Locale.ROOT)).contains(defaultFormats);
+        assertThat(billing).contains("HEIC/HEIF", "10 MB", "2 GB", "20 MB", "10 GB", retention);
+    }
+
+    private static ResourceBundleMessageSource messageSource() {
+        var source = new ResourceBundleMessageSource();
+        source.setBasename("messages");
+        source.setDefaultEncoding("UTF-8");
+        source.setFallbackToSystemLocale(false);
+        return source;
     }
 }
