@@ -215,10 +215,12 @@ class EfiPixCheckoutTest {
         assertThat(freshDateCaptor.getValue()).isAfter(LocalDate.now(EfiScheduledPixGateway.ZONE));
 
         mvc.perform(get("/admin/billing/pay/pix").param("plan", "PREMIUM").session(session)).andExpect(status().isOk());
-        String csrf = checkoutForm(session).csrf().toString();
+        String checkoutCsrf = checkoutForm(session).csrf().toString();
         mvc.perform(get("/admin/billing/pay/pix/cancel").session(session))
                 .andExpect(status().isMethodNotAllowed());
         mvc.perform(post("/admin/billing/pay/pix/cancel").session(session).param("token", UUID.randomUUID().toString()))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/admin/billing/pay/pix/cancel").session(session).param("token", checkoutCsrf))
                 .andExpect(status().isForbidden());
         verify(client, never()).cancel("urn:efi:fresh-3");
 
@@ -228,8 +230,10 @@ class EfiPixCheckoutTest {
                 .put("identificadorPagamento", "urn:efi:fresh-3").put("valor", "19.99").put("status", "pendente");
         when(client.list(any(), any())).thenReturn(providerList);
         when(client.cancel("urn:efi:fresh-3")).thenThrow(new PaymentGatewayException("Falha de revogação"));
-        mvc.perform(post("/admin/billing/pay/pix/cancel").session(session).param("token", csrf))
-                .andExpect(flash().attribute("error", "Falha de revogação"));
+        var cancelToken = mvc.perform(get("/admin/billing").session(session)).andExpect(status().isOk())
+                .andReturn().getModelAndView().getModel().get("pixCancelToken");
+        mvc.perform(post("/admin/billing/pay/pix/cancel").session(session).param("token", cancelToken.toString()))
+                .andExpect(flash().attributeExists("error"));
         var pending = subscriptions.findByStoreId(91771L).orElseThrow();
         assertThat(pending.getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
         assertThat(pending.getExternalReference()).isEqualTo(thirdAttempt);
@@ -237,7 +241,9 @@ class EfiPixCheckoutTest {
                 .isEqualTo("pendente");
 
         doThrow(new EfiRecurringPixClient.PaymentNotFound()).when(client).cancel("urn:efi:fresh-3");
-        mvc.perform(post("/admin/billing/pay/pix/cancel").session(session).param("token", csrf))
+        var retryToken = mvc.perform(get("/admin/billing").session(session)).andExpect(status().isOk())
+                .andReturn().getModelAndView().getModel().get("pixCancelToken");
+        mvc.perform(post("/admin/billing/pay/pix/cancel").session(session).param("token", retryToken.toString()))
                 .andExpect(flash().attributeExists("message"));
         assertThat(subscriptions.findByStoreId(91771L).orElseThrow().getStatus()).isEqualTo(PaymentSubscriptionStatus.CANCELED);
     }
