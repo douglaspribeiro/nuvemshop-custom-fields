@@ -243,6 +243,14 @@ class StoreTemplatesTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Não foi possível verificar o produto")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Caderno")));
     }
+
+    @Test void productShortcutMakesTheLibraryReviewTemplatesForTheSelectedProduct() throws Exception {
+        model("Nome");
+        var html = mvc.perform(get("/admin/templates").session(session).param("productId", "123"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("Produto selecionado: Caderno", "/admin/templates/review?key=", "productId=123")
+                .doesNotContain("/admin/templates/choose?key=");
+    }
     @Test void libraryEditorPreviewAndStorefrontRenderWithCopiedDefinitions() throws Exception {
         var model=model("Nome");apply(model,123,StoreTemplateService.Mode.APPEND);
         int index=0;

@@ -199,6 +199,28 @@ class LocalizedPagesRenderTest {
     }
 
     @Test
+    @Transactional
+    void showsAnswersByPartnerOrderIdAndExportsOnlyTheSelectedOrderIds() throws Exception {
+        var session = sessionForStoreIn("BR");
+        fieldHistory.saveAndFlush(new PersonalizationFieldHistory(STORE_ID, PRODUCT_ID, "Nome"));
+        var json = new ObjectMapper();
+        when(apiClient.getOrder(any(Store.class), org.mockito.ArgumentMatchers.eq(300L))).thenReturn(json.readTree("""
+                {"id":300,"number":108,"products":[{"product_id":5001,"quantity":1,"properties":{"Nome":"Ana"}}]}
+                """));
+        when(apiClient.getOrder(any(Store.class), org.mockito.ArgumentMatchers.eq(301L))).thenReturn(json.readTree("""
+                {"id":301,"number":109,"products":[{"product_id":5001,"quantity":1,"properties":{"Nome":"Bruno"}}]}
+                """));
+        String page = render("/admin/dashboard?orderId=300", session);
+        assertThat(page).contains("108", "<p>Ana</p>").doesNotContain("<p>Bruno</p>");
+        var result = mockMvc.perform(get("/admin/dashboard/export.csv").session(session).param("orderId", "301", "300", "301"))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        String csv = result.getContentAsString();
+        assertThat(csv).contains("\"109\"", "\"Bruno\"", "\"108\"", "\"Ana\"");
+        assertThat(csv.split("\r\n")).hasSize(3);
+        org.mockito.Mockito.verify(apiClient, org.mockito.Mockito.never()).listRecentOrders(any(Store.class));
+    }
+
+    @Test
     void doesNotExportAnEmptyCsvWhenTheOrderApiFails() throws Exception {
         var session=sessionForStoreIn("BR");
         when(apiClient.listRecentOrders(any(Store.class))).thenThrow(new org.springframework.web.client.RestClientException("offline"));

@@ -32,6 +32,7 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Controller;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.validation.BindingResult;
 import org.springframework.ui.Model;
@@ -44,6 +45,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.text.NumberFormat;
 import java.time.Duration;
@@ -189,13 +191,18 @@ public class AdminController {
     }
 
     @GetMapping("/admin/dashboard")
-    public String dashboard(HttpSession session, Model model, @RequestParam(defaultValue = "") String orderNumber) {
+    public String dashboard(HttpSession session, Model model, @RequestParam(defaultValue = "") String orderNumber,
+                            @RequestParam(required = false) Long orderId) {
+        if (orderId != null && orderId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         Store store = adminStoreService.requireCurrentStore(session);
         LOGGER.debug("admin.dashboard.open store_id={}", store.getStoreId());
         model.addAttribute("store", store);
         String number = orderNumber.strip().replaceFirst("^#(?=[0-9])", "");
         model.addAttribute("orderNumber", number);
-        model.addAttribute("summary", number.isEmpty() ? reportService.dashboard(store) : reportService.dashboard(store, number));
+        model.addAttribute("orderId", orderId);
+        model.addAttribute("summary", orderId == null
+                ? (number.isEmpty() ? reportService.dashboard(store) : reportService.dashboard(store, number))
+                : reportService.dashboardForOrders(store, List.of(orderId)));
         return "admin/dashboard";
     }
 

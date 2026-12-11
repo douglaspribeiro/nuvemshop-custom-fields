@@ -6,9 +6,13 @@ import br.com.nuvemcustomfields.repository.StoreRepository;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class OrderFilesLinkControllerTest {
     final StoreRepository stores=mock(StoreRepository.class);
@@ -42,5 +46,43 @@ class OrderFilesLinkControllerTest {
         var oauth=mock(br.com.nuvemcustomfields.service.NuvemshopAuthService.class);
         when(oauth.exchangeCodeAndUpsertStore("verified-code")).thenReturn(store);
         assertThat(new AuthController(oauth).callback("verified-code",null,session).getUrl()).isEqualTo("/admin/buyer-uploads?orderId=300");
+    }
+
+    @Test void productLinkAcceptsPartnerParametersAndRequiresTheMatchingStore() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        var session = new MockHttpSession();
+        String link = "/nuvemshop/product-fields?locale=pt&store=8503145&id=387205634";
+        String editor = "/admin/products/387205634/fields";
+
+        mvc.perform(get(link).session(session)).andExpect(redirectedUrl("/admin/embedded"));
+        assertThat(session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY)).isNull();
+        assertThat(OrderFilesLinkController.afterAuthentication(session, 8503146L)).isEqualTo("/admin");
+        mvc.perform(get(link).session(session)).andExpect(redirectedUrl("/admin/embedded"));
+        assertThat(OrderFilesLinkController.afterAuthentication(session, 8503145L)).isEqualTo(editor);
+
+        session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, 8503145L);
+        when(stores.findActiveByStoreId(8503145L)).thenReturn(Optional.of(new Store()));
+        mvc.perform(get(link).session(session)).andExpect(redirectedUrl(editor));
+        mvc.perform(get("/nuvemshop/product-fields?store=8503146&id=387205634").session(session))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/nuvemshop/product-fields?store=8503145&id=0").session(session))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test void contextualLinksPreserveTheSelectionThroughAuthentication() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        var session = new MockHttpSession();
+        mvc.perform(get("/nuvemshop/order-answers?locale=pt&store=42&id=300").session(session))
+                .andExpect(redirectedUrl("/admin/embedded"));
+        assertThat(OrderFilesLinkController.afterAuthentication(session, 42)).isEqualTo("/admin/dashboard?orderId=300");
+        mvc.perform(get("/nuvemshop/orders-export?locale=pt&store=42&id=300&id=301&id=300").session(session))
+                .andExpect(redirectedUrl("/admin/embedded"));
+        assertThat(OrderFilesLinkController.afterAuthentication(session, 42))
+                .isEqualTo("/admin/dashboard/export.csv?orderId=300&orderId=301");
+        mvc.perform(get("/nuvemshop/orders-export?locale=pt&store=42").session(session))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/nuvemshop/product-template?locale=pt&store=42&id=123").session(session))
+                .andExpect(redirectedUrl("/admin/embedded"));
+        assertThat(OrderFilesLinkController.afterAuthentication(session, 42)).isEqualTo("/admin/templates?productId=123");
     }
 }

@@ -12,7 +12,7 @@
 </head>
 <body class="merchant-page">
 <th:block th:replace="~{fragments/merchant-shell :: navigation('orders')}"></th:block>
-<main class="shell">
+<main class="shell" th:with="allOrders=${orderId == null and #strings.isEmpty(orderNumber)}">
     <section class="page-header">
         <div>
             <p class="eyebrow" th:text="#{admin.dashboard.eyebrow}">Dashboard</p>
@@ -31,7 +31,7 @@
             <dt th:text="#{admin.dashboard.metric.fields}">Campos cadastrados</dt>
             <dd th:text="${summary.configuredFields}">0</dd>
         </div>
-        <div th:if="${#strings.isEmpty(orderNumber)}">
+        <div th:if="${allOrders}">
             <dt th:text="#{admin.dashboard.metric.orders}">Pedidos recentes com personalizacao</dt>
             <dd th:text="${summary.ordersAvailable ? #lists.size(summary.personalizedOrders) : '-'}">0</dd>
         </div>
@@ -42,19 +42,19 @@
             <label for="order-number" th:text="#{merchant.orders.number}"></label>
             <input id="order-number" type="search" inputmode="numeric" name="orderNumber" maxlength="21" th:value="${orderNumber}">
             <button class="button primary" type="submit" th:text="#{common.search}"></button>
-            <a class="button" th:unless="${#strings.isEmpty(orderNumber)}" th:href="@{/admin/dashboard}" th:text="#{common.clear}"></a>
+            <a class="button" th:unless="${allOrders}" th:href="@{/admin/dashboard}" th:text="#{common.clear}"></a>
         </form>
         <div class="panel-title">
             <h2 th:text="#{admin.dashboard.orders.title}">Pedidos com personalizacao</h2>
-            <a class="button small" th:if="${summary.ordersAvailable and #strings.isEmpty(orderNumber) and !#lists.isEmpty(summary.personalizedOrders)}" th:href="@{/admin/dashboard/export.csv}" th:text="#{admin.dashboard.export}">Exportar CSV</a>
-            <span class="muted" th:if="${#strings.isEmpty(orderNumber)}" th:text="#{admin.dashboard.orders.subtitle}">Ultimos 50 pedidos</span>
+            <a class="button small" th:if="${summary.ordersAvailable and allOrders and !#lists.isEmpty(summary.personalizedOrders)}" th:href="@{/admin/dashboard/export.csv}" th:text="#{admin.dashboard.export}">Exportar CSV</a>
+            <span class="muted" th:if="${allOrders}" th:text="#{admin.dashboard.orders.subtitle}">Ultimos 50 pedidos</span>
         </div>
-        <p class="field-help" th:if="${summary.ordersAvailable and #strings.isEmpty(orderNumber) and !#lists.isEmpty(summary.personalizedOrders)}" th:text="#{admin.dashboard.export.help}"></p>
+        <p class="field-help" th:if="${summary.ordersAvailable and allOrders and !#lists.isEmpty(summary.personalizedOrders)}" th:text="#{admin.dashboard.export.help}"></p>
         <p class="notice error" th:if="${!summary.ordersAvailable}" th:text="${summary.ordersUnavailableReason == 'invalid_number' ? #messages.msg('merchant.orders.invalid') : summary.ordersUnavailableReason == 'load_failed' ? #messages.msg('admin.dashboard.orders.load_failed') : #messages.msg('admin.dashboard.orders.unavailable')}">
             Reinstale o app para liberar a leitura de pedidos.
         </p>
         <div class="empty" th:if="${summary.ordersAvailable and #lists.isEmpty(summary.personalizedOrders)}"
-             th:text="${#strings.isEmpty(orderNumber)} ? #{admin.dashboard.orders.empty} : #{merchant.orders.notFound}">
+             th:text="${allOrders} ? #{admin.dashboard.orders.empty} : #{merchant.orders.notFound}">
             Nenhum pedido recente com propriedades de personalizacao.
         </div>
         <div class="merchant-order-list" th:if="${summary.ordersAvailable and !#lists.isEmpty(summary.personalizedOrders)}">

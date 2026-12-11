@@ -6,11 +6,13 @@ import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.PersonalizationFieldRepository;
 import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 @Service
 public class ReportService {
@@ -40,6 +42,22 @@ public class ReportService {
     }
 
     public DashboardSummary dashboard(Store store, String number) {
+        return dashboard(store, number, () -> number.isEmpty() ? apiClient.listRecentOrders(store) : apiClient.ordersByNumber(store, number));
+    }
+
+    public DashboardSummary dashboardForOrders(Store store, List<Long> orderIds) {
+        return dashboard(store, "", () -> {
+            var orders = JsonNodeFactory.instance.arrayNode();
+            for (long orderId : orderIds.stream().distinct().toList()) {
+                JsonNode order = apiClient.getOrder(store, orderId);
+                if (order == null || !order.isObject() || order.path("id").asLong() != orderId) return null;
+                orders.add(order);
+            }
+            return orders;
+        });
+    }
+
+    private DashboardSummary dashboard(Store store, String number, Supplier<JsonNode> loadOrders) {
         long fields = ruleRepository.findByStoreIdOrderByProductNameAsc(store.getStoreId()).stream()
                 .mapToLong(rule -> fieldRepository.countByRuleId(rule.getId()))
                 .sum();
@@ -58,7 +76,7 @@ public class ReportService {
                 return new DashboardSummary(ruleRepository.countByStoreId(store.getStoreId()), fields,
                         false, "invalid_number", List.of());
             }
-            JsonNode orders = number.isEmpty() ? apiClient.listRecentOrders(store) : apiClient.ordersByNumber(store, number);
+            JsonNode orders = loadOrders.get();
             if (orders == null || !orders.isArray()) {
                 return unavailable(store, fields);
             }
