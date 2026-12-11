@@ -132,6 +132,7 @@ class LivePreviewTest {
         context.setVariable("store", owner);
         context.setVariable("appsMenuVisible", false);
         context.setVariable("productComplementsVisible", false);
+        context.setVariable("hasFields", true);
         context.setVariable("rule", ownerRule);
         context.setVariable("previewToken", "test-operation-token");
         context.setVariable("textFields", ownerRule.getFields());
