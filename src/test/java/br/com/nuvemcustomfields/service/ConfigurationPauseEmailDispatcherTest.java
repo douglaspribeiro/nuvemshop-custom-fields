@@ -26,6 +26,7 @@ class ConfigurationPauseEmailDispatcherTest {
                 new SesProperties("mail.example.com",587,"fixture","fixture","app@example.com"),manager,subscriptions,"https://app.example.com");
         store=new Store(); store.setStoreId(12L); store.setStoreCountryCode("BR");
         var rule=new PersonalizationRule(); rule.setProductId(100L); rule.setPlanPaused(true);
+        rule.getFields().add(new PersonalizationField());
         row=new ConfigurationPauseEmail(12L,"100");
         when(queue.findPending(eq(PENDING),any())).thenReturn(List.of(row),List.of());
         when(queue.saveAndFlush(row)).thenReturn(row); when(queue.findById(any())).thenReturn(Optional.of(row));

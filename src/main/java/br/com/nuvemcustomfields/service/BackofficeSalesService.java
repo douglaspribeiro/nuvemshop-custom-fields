@@ -148,8 +148,10 @@ public class BackofficeSalesService {
                 .filter(candidate -> {
                     StoreSalesSync state = states.get(candidate.getStoreId());
                     if (state == null) return true;
-                    if (state.getLastError() != null && state.getLastAttemptAt() != null
-                            && state.getLastAttemptAt().isAfter(now.minus(Duration.ofHours(1)))) return false;
+                    if (state.getLastError() != null) {
+                        return state.getLastAttemptAt() == null
+                                || !state.getLastAttemptAt().isAfter(now.minus(Duration.ofHours(1)));
+                    }
                     return !state.isComplete() || !state.isPersonalizedValueBackfilled() || state.getLastSyncedAt() == null
                             || state.getLastSyncedAt().isBefore(now.minus(Duration.ofHours(24)));
                 })
@@ -163,7 +165,6 @@ public class BackofficeSalesService {
 
         StoreSalesSync state = states.getOrDefault(store.getStoreId(), new StoreSalesSync(store.getStoreId()));
         state.setLastAttemptAt(now);
-        state.setLastError(null);
         syncStates.save(state);
         try {
             checkStopping();
@@ -189,6 +190,7 @@ public class BackofficeSalesService {
             state.setComplete(true);
             state.setPersonalizedValueBackfilled(true);
             state.setLastSyncedAt(now);
+            state.setLastError(null);
             syncStates.save(state);
             LOGGER.info("backoffice.sales_sync.done store_id={}", store.getStoreId());
         } catch (SyncPaused paused) {
@@ -206,13 +208,10 @@ public class BackofficeSalesService {
 
     private static String syncError(RuntimeException ex) {
         if (ex instanceof org.springframework.web.client.RestClientResponseException http) {
-            return switch (http.getStatusCode().value()) {
-                case 401 -> "AUTH_REQUIRED";
-                case 402 -> "PLATFORM_BLOCKED";
-                case 403 -> "PERMISSION_REQUIRED";
-                case 429 -> "RATE_LIMITED";
-                default -> "HTTP_" + http.getStatusCode().value();
-            };
+            int status = http.getStatusCode().value();
+            var issue = StoreSalesSync.AccessIssue.fromStatus(status);
+            if (issue != null) return issue.name();
+            return status == 429 ? "RATE_LIMITED" : "HTTP_" + status;
         }
         return ex.getClass().getSimpleName();
     }

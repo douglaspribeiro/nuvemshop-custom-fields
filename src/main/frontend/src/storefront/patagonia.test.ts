@@ -339,15 +339,15 @@ describe("Patagonia transition", () => {
         document.querySelector<HTMLButtonElement>('.ncf-color-options button')!.click();click();
         expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart:{items:[{properties:{Nombre:'Azul marinho'}}]}});
     });
-    it("selects image options and carries their names through the Patagonia cart", async () => {
-        const images = {...configuration,fields:[{label:"Capa",propertyName:"Capa",fieldType:"IMAGE_SELECT" as const,required:true,
+    it("carries the correct variant image reference through the Patagonia cart", async () => {
+        const images = {...configuration,fields:[{id:41,label:"Capa",propertyName:"Capa",fieldType:"IMAGE_SELECT" as const,required:true,
             maxLength:100,placeholder:null,validationPattern:null,options:["Floral"],
-            imageOptions:[{label:"Floral",thumbnailUrl:"https://assets.test/thumb",imageUrl:"https://assets.test/large"}]}]};
+            imageOptions:[{label:"Floral",thumbnailUrl:"https://assets.test/thumb",imageUrl:"https://assets.test/large",productionVariantRefs:{"101":"signed-101","102":"signed-102"}}]}]};
         dispose=startPatagonia(runtime,vi.fn().mockResolvedValue(images));await vi.waitFor(()=>expect(document.querySelector("#ncf-patagonia-fields select")).not.toBeNull());
         click();expect(runtime.send).not.toHaveBeenCalled();
         document.querySelector<HTMLButtonElement>("#ncf-patagonia-fields button[data-value='Floral']")!.click();click();
         const update=vi.mocked(runtime.send).mock.calls[0][2];
-        expect(update()).toMatchObject({cart:{items:[{properties:{Capa:"Floral"}}]}});
+        expect(update()).toMatchObject({cart:{items:[{properties:{Capa:"Floral",_ncf_image_41:"signed-101"}}]}});
     });
 
 });

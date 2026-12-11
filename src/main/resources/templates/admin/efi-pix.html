@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pix agendado</title><link rel="stylesheet" th:href="@{/styles/app.css}"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pix agendado</title><link rel="stylesheet" th:href="@{/styles/app.css}">
+    <th:block th:replace="~{fragments/merchant-shell :: workspaceStylesheet}"></th:block>
+</head>
 <body><main class="shell"><section class="panel">
     <a th:href="@{/admin/billing/pay(plan=${plan.name()})}">Voltar ao pagamento</a>
     <h1>Pagar com Pix agendado</h1>

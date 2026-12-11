@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.dto.DashboardSummary;
 import br.com.nuvemcustomfields.entity.OrderProductionStatus.State;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.i18n.Messages;
@@ -55,18 +56,24 @@ public class PersonalizedOrdersExportController {
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) List<Long> orderId,
             HttpSession session,
             HttpServletResponse response
     ) throws IOException {
+        if (orderId != null && (orderId.isEmpty() || orderId.stream().anyMatch(id -> id == null || id <= 0))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
         Store store = stores.requireCurrentStore(session);
         boolean hasUltraFilter = (from != null && !from.isBlank())
                 || (to != null && !to.isBlank())
                 || (status != null && !status.isBlank());
-        if (!OrderProductionService.allowed(store)) {
-            if (hasUltraFilter) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, messages.get("production.upgrade"));
-            }
-            exportLegacyCsv(store, response);
+        boolean ultraProduction = OrderProductionService.allowed(store);
+        if (!ultraProduction && hasUltraFilter) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, messages.get("production.upgrade"));
+        }
+        if (!ultraProduction || orderId != null) {
+            var summary = orderId == null ? reports.dashboard(store) : reports.dashboardForOrders(store, orderId);
+            exportLegacyCsv(summary, response);
             return;
         }
         var window = OrderProductionService.parseWindow(from, to);
@@ -228,8 +235,7 @@ public class PersonalizedOrdersExportController {
         return reason;
     }
 
-    private void exportLegacyCsv(Store store, HttpServletResponse response) throws IOException {
-        var summary = reports.dashboard(store);
+    private void exportLegacyCsv(DashboardSummary summary, HttpServletResponse response) throws IOException {
         if (!summary.ordersAvailable()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, messages.get("admin.dashboard.export.unavailable"));
         }

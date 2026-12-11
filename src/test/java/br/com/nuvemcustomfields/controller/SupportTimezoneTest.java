@@ -7,7 +7,7 @@ import br.com.nuvemcustomfields.repository.*;
 import br.com.nuvemcustomfields.service.SupportReplyEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
@@ -33,6 +33,7 @@ class SupportTimezoneTest {
     @Autowired StoreRepository stores;
     @Autowired SupportTicketRepository tickets;
     @Autowired SupportMessageRepository messages;
+    @Autowired SupportAttachmentRepository attachments;
 
     @Test
     void backofficeReplyPublishesBothUploadedImages(ApplicationEvents events) throws Exception {
@@ -64,6 +65,8 @@ class SupportTimezoneTest {
                 assertThat(attachment.bytes()).containsExactly(png);
             });
         });
+        assertThat(attachments.summaries(ticket.getId())).extracting(SupportAttachmentRepository.Summary::getFilename)
+                .containsExactly("imagem-1.png", "imagem-2.png");
     }
 
     @Test void exposesOriginalInstantsForBrowserConversionInBothSupportViews() throws Exception {

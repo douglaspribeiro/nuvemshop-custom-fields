@@ -12,7 +12,8 @@ class VariantPersonalizationServiceTest {
     private final NuvemshopApiClient api = mock(NuvemshopApiClient.class);
     private final PersonalizationRuleRepository rules = mock(PersonalizationRuleRepository.class);
     private final StorefrontCache cache = mock(StorefrontCache.class);
-    private final VariantPersonalizationService service = new VariantPersonalizationService(api, rules, cache);
+    private final VariantPersonalizationService service = new VariantPersonalizationService(api, rules, cache,
+            mock(OptionImageService.class));
     private final Store store = new Store();
     private final PersonalizationRule rule = new PersonalizationRule();
 

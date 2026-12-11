@@ -10,7 +10,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -97,11 +97,14 @@ class BackofficeScriptsPageTest {
     @Test
     void rendersApiErrorWithoutBreakingThePage() throws Exception {
         when(apiClient.listScripts(org.mockito.ArgumentMatchers.any(Store.class)))
-                .thenThrow(new IllegalStateException("401 Unauthorized"));
+                .thenThrow(new IllegalStateException("404 Not Found"));
 
         mockMvc.perform(get("/backoffice/stores/{storeId}/scripts", STORE_ID).session(session))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("401 Unauthorized")))
+                .andExpect(content().string(containsString("404 Not Found")))
+                .andExpect(content().string(containsString("Consulta indisponível")))
+                .andExpect(content().string(not(containsString("0 encontrados"))))
+                .andExpect(content().string(not(containsString("Configurados no app mas NAO associados"))))
                 .andExpect(content().string(not(containsString("Tudo associado"))));
     }
 

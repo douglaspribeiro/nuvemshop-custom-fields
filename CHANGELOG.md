@@ -3,6 +3,167 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [2.0.1] - 2026-12-10
+
+### Correções
+
+- css de planos (`4633b5d`)
+
+## [2.0.0] - 2026-12-09
+
+### Manutenção
+
+- deps: migra para Spring Boot 4.2.0 (`8340aa9`)
+
+### Outros
+
+- BREAKING CHANGE: spring-boot 4.2 (`a45e4ab`)
+
+## [1.81.0] - 2026-12-09
+
+### Features
+
+- melhora painel beta do lojista e configuração de campos (#31) (`f339e55`)
+
+## [1.80.0] - 2026-12-09
+
+### Features
+
+- message ro whatzap (`3570a47`)
+
+## [1.79.0] - 2026-12-09
+
+### Features
+
+- message ro whatzap (`6894cbd`)
+- integra os campos ao tema da loja e redesenha os complementos (`1d7dd50`)
+- aprimora o painel do lojista e salva a versão por loja (`1d10cfd`)
+- melhora painel beta do lojista e configuração de campos (`1e69fd9`)
+- renova landing com demonstração do pedido e planos por país (`b42acb3`)
+
+### Outros
+
+- Indica preço indisponível na prévia integrada do complemento (`010043f`)
+- Adapta ofertas integradas ao tema âmbar e mostra a linha do extra (`9125298`)
+- Agrupa a navegação e contextualiza as telas do beta NC (`134a4a7`)
+- Restringe ações do catálogo e exemplos do editor à prévia (`9111138`)
+- Busca pedidos personalizados pelo número da loja (`4e37314`)
+- Estende o padrão visual beta às telas operacionais do lojista (`6011362`)
+
+## [1.78.0.2] - 2026-12-03
+
+### Outros
+
+- Corrige cancelamento de assinatura pendente no Dodo (`6f061a5`)
+- Permite cupom de retorno em qualquer plano pago (`c46289e`)
+
+## [1.78.0.1] - 2026-12-03
+
+### Outros
+
+- Adiciona cupom para contratação e retorno (`f3f7efe`)
+
+## [1.78.0] - 2026-12-02
+
+### Features
+
+- exibe os pagamentos recebidos no gráfico financeiro (`43f9e59`)
+- consolida a navegação e a home do lojista (NC-56) [skip ci] (#17) (`b6d148a`)
+- adiciona novo painel do lojista com liberação gradual e anexos no suporte (`592a026`)
+
+### Outros
+
+- NC-56 — Tema visual por aplicativo (#30) (`846d319`)
+- em desenvolvimento o avise me (`1daf24e`)
+- Adiciona entrada própria e suporte de Complementos de Produto (`470b7c9`)
+- add teste in teste ui (`da0aeb7`)
+- Notify validated deploy after publishing an image (`73abde3`)
+- Prepara script inativo para o legado V1 da vitrine (`a844d81`)
+- Revisa os benefícios dos planos e reposiciona o botão Duplicar campo (`76bcc3e`)
+
+## [1.77.2] - 2026-12-02
+
+### Manutenção
+
+- log level (`6329d16`)
+
+## [1.77.1] - 2026-12-02
+
+### Manutenção
+
+- log level (`8ac0b4e`)
+
+## [1.77.0] - 2026-12-02
+
+### Features
+
+- painel financeiro (`3d63025`)
+
+### Correções
+
+- junit broken (`c9f5998`)
+
+### Outros
+
+- NC-63 — Comparativo diário de pagamentos confirmados (#29) (`7ec5f3e`)
+- Melhoria/nc 56 painel apps (#20) (`b0fd679`)
+
+## [1.76.0.2] - 2026-12-01
+
+### Outros
+
+- Distingue falha de consulta de scripts ausentes no backoffice (`8edf679`)
+
+## [1.76.0.1] - 2026-12-01
+
+### Outros
+
+- Aumenta para 15 segundos o timeout de personalização na vitrine (`7d12711`)
+- Deduplica telemetria dos scripts legados na vitrine (`40ce1bd`)
+
+## [1.76.0] - 2026-12-01
+
+### Features
+
+- new logo (`f3b0013`)
+
+### Outros
+
+- Fixa período nos testes de exportação do CSV financeiro (`16d32b7`)
+- Adiciona visão de uploads dos compradores aos relatórios do backoffice (`a846986`)
+- Corrige reconexão OAuth e retomada da sincronização Nuvemshop (`a142b38`)
+- Trigger App Custom promotion on image publication (`d698913`)
+
+## [1.75.0.3] - 2026-11-26
+
+### Outros
+
+- add teste in teste ui (`da0aeb7`)
+- Notify validated deploy after publishing an image (`73abde3`)
+- Prepara script inativo para o legado V1 da vitrine (`a844d81`)
+
+## [1.75.0.2] - 2026-11-23
+
+### Outros
+
+- add teste in teste ui (`935cb96`)
+
+## [1.75.0.1] - 2026-11-23
+
+### Outros
+
+- Revisa os benefícios dos planos e reposiciona o botão Duplicar campo (`76bcc3e`)
+
+## [1.75.0] - 2026-11-23
+
+### Features
+
+- adiciona novo painel do lojista com liberação gradual e anexos no suporte (`592a026`)
+
+### Outros
+
+- add teste in teste ui (`a40e98e`)
+
 ## [1.74.1] - 2026-11-19
 
 ### Outros

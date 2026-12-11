@@ -5,6 +5,16 @@ export function personalizationAllowed(config: PersonalizationConfig, variant: n
     return !config.variantRestricted || (Number.isSafeInteger(variant) && (config.variantIds ?? []).includes(variant!));
 }
 
+export function fieldsForVariant(config: PersonalizationConfig, variant: number | null | undefined) {
+    if (!personalizationAllowed(config, variant)) return [];
+    return config.independentVariants ? config.fields.filter(field => field.variantId === variant) : config.fields;
+}
+
+export function changesFieldScope(config: PersonalizationConfig, previous: number | null | undefined, next: number | null) {
+    return config.independentVariants ? previous !== next :
+        personalizationAllowed(config, previous) !== personalizationAllowed(config, next);
+}
+
 export function eventVariant(state: NubeSDKState | null): number | null {
     const payload = state?.eventPayload as { product_id?: number; variant_id?: number; id?: number; variant?: {id?: number} } | undefined;
     const page = state?.location?.page;

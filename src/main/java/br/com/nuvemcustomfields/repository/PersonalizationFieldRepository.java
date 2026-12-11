@@ -12,6 +12,8 @@ public interface PersonalizationFieldRepository extends JpaRepository<Personaliz
 
     List<PersonalizationField> findByRuleIdOrderBySortOrderAscIdAsc(Long ruleId);
 
+    long countByRuleIdAndVariantIdIsNull(Long ruleId);
+
     long countByRuleId(Long ruleId);
 
     @Query("select f from PersonalizationField f join fetch f.rule r where r.storeId = :storeId")
