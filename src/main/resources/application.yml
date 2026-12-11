@@ -38,6 +38,7 @@ app:
 # Configuração inválida não libera nenhuma exceção.
 features:
   allowed: ${FEATURES_ALLOWED:5538394:apps-menu,5538394:product-complements,5538394:scheduled-pix,5538394:merchant-interface-preview}
+  scheduled-pix-global-br: ${FEATURES_SCHEDULED_PIX_GLOBAL_BR:false}
 
 uptimerobot:
   api-key: ${UPTIMEROBOT_API_KEY:}

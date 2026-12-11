@@ -28,4 +28,22 @@ class FeatureAccessPropertiesTest {
         }
         assertThat(new FeatureAccessProperties("42:apps-menu").allows(42L, FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS)).isFalse();
     }
+
+    @Test void scheduledPixGlobalBrDefaultsToFalseAndOnlyAllowsAllowlist() {
+        var access = new FeatureAccessProperties("42:scheduled-pix");
+        assertThat(access.scheduledPixGlobalBr()).isFalse();
+        assertThat(access.allowsScheduledPix(42L, "BR")).isTrue();
+        assertThat(access.allowsScheduledPix(42L, "AR")).isTrue();
+        assertThat(access.allowsScheduledPix(99L, "BR")).isFalse();
+        assertThat(access.allowsScheduledPix(99L, "AR")).isFalse();
+    }
+
+    @Test void scheduledPixGlobalBrAllowsAnyBrazilStoreAndBlocksLatAmStores() {
+        var access = new FeatureAccessProperties("", true);
+        assertThat(access.allowsScheduledPix(99L, "BR")).isTrue();
+        assertThat(access.allowsScheduledPix(99L, "br")).isTrue();
+        for (String country : new String[]{"AR", "MX", "CL", "CO", "", null}) {
+            assertThat(access.allowsScheduledPix(99L, country)).isFalse();
+        }
+    }
 }

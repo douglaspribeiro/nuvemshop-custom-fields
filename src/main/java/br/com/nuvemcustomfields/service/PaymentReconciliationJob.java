@@ -64,7 +64,7 @@ public class PaymentReconciliationJob {
 
     @Scheduled(fixedDelayString = "${payments.pending-expiration-delay-ms:60000}")
     public void expirePendingPayments() {
-        for (PaymentProviderType provider : java.util.List.of(PaymentProviderType.EFI, PaymentProviderType.CREEM, PaymentProviderType.STRIPE)) {
+        for (PaymentProviderType provider : java.util.List.of(PaymentProviderType.EFI, PaymentProviderType.EFI_PIX, PaymentProviderType.CREEM, PaymentProviderType.STRIPE)) {
             var expired = repository.findByProviderAndStatusAndAccessActiveFalseAndPendingStartedAtLessThanEqual(
                     provider, PaymentSubscriptionStatus.PENDING,
                     Instant.now().minus(30, ChronoUnit.MINUTES));
