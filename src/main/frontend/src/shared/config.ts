@@ -57,6 +57,7 @@ export type StyledPreviewArea = LivePreviewArea & {
     alignment: "START" | "CENTER" | "END";
     rotation: number;
     curve: number;
+    photo?: {position: boolean; scale: boolean; crop: boolean; rotate: boolean};
 };
 
 type PreviewVariantImage = {variantId: number; imageUrl: string};
@@ -156,10 +157,12 @@ function normalizePreviewFaces(faces: LivePreviewFace[] | undefined): LivePrevie
     const within = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
     return faces.filter(face => face && typeof face.name === "string" && face.name.trim() && face.name.length <= 40
         && validPreviewImage(face.imageUrl) && Array.isArray(face.areas) && face.areas.length >= 1 && face.areas.length <= 4
-        && face.areas.every(area => validPreviewArea(area) && ["SANS", "SERIF", "MONO"].includes(area.font)
+        && face.areas.every(area => validPreviewArea(area) && (area.photo != null
+            ? [area.photo.position, area.photo.scale, area.photo.crop, area.photo.rotate].every(flag => typeof flag === "boolean")
+            : ["SANS", "SERIF", "MONO"].includes(area.font)
             && typeof area.color === "string" && /^#[a-f0-9]{6}$/i.test(area.color) && within(area.size, 2, 15)
             && ["START", "CENTER", "END"].includes(area.alignment) && within(area.rotation, -90, 90)
-            && within(area.curve, -60, 60)))
+            && within(area.curve, -60, 60))))
         .map(({variantImages, ...face}) => ({
             ...face,
             variantImages: Array.isArray(variantImages) ? variantImages

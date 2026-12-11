@@ -3,6 +3,7 @@ import type { NubeComponent, NubeComponentStyle } from "@tiendanube/nube-sdk-typ
 import type { LivePreviewFace, PersonalizationConfig, StyledPreviewArea } from "../shared/config";
 import { messages } from "../shared/i18n";
 import { keyOf, type ValueMap } from "./values";
+import type { createBuyerPhotoPreview } from "./BuyerPhotoPreview";
 
 export const LIVE_PREVIEW_SLOT = "after_product_detail_price";
 
@@ -22,15 +23,24 @@ function facesOf(config: PersonalizationConfig): LivePreviewFace[] {
 function fieldsFor(config: PersonalizationConfig, index: number) {
     const faces = config.enabled ? facesOf(config) : [];
     const face = faces[index] ?? faces[0];
-    const areas = (face?.areas ?? []).flatMap(area => {
-        const field = config.fields.find(item => item.id === area.fieldId && item.fieldType === "TEXT");
-        return field ? [{area, field}] : [];
+    const areas = (face?.areas ?? []).flatMap((area, key) => {
+        const field = config.fields.find(item => item.id === area.fieldId && item.fieldType === (area.photo ? "FILE_UPLOAD" : "TEXT"));
+        return field ? [{area, field, key}] : [];
     });
     return {faces, face, areas};
 }
 
 export function previewUsesField(config: PersonalizationConfig, index: number, key: string) {
     return fieldsFor(config, index).areas.some(({field}) => keyOf(field) === key);
+}
+
+export function previewPhotoUploads(config: PersonalizationConfig, values: ValueMap) {
+    const linked = new Set(facesOf(config).flatMap(face => face.areas.filter(area => area.photo).map(area => area.fieldId)));
+    return config.fields.flatMap(field => {
+        const value = values[keyOf(field)];
+        return field.fieldType === "FILE_UPLOAD" && field.id != null && linked.has(field.id) && typeof value === "string"
+            ? [{fieldId: field.id, value}] : [];
+    });
 }
 
 function curvedText(graphemes: string[], area: StyledPreviewArea, style: NubeComponentStyle): NubeComponent {
@@ -70,32 +80,40 @@ function positionedText(text: string, area: StyledPreviewArea, key: number): Nub
     </Column>;
 }
 
-export function livePreview(config: PersonalizationConfig, values: ValueMap, index: number, onFaceChange: (index: number) => void, variantId?: number) {
+type PhotoRender = (face: number, area: number, config: StyledPreviewArea, label: string, value: string) =>
+    ReturnType<ReturnType<typeof createBuyerPhotoPreview>["render"]>;
+
+export function livePreview(config: PersonalizationConfig, values: ValueMap, index: number,
+                            onFaceChange: (index: number) => void, variantId?: number, renderPhoto?: PhotoRender) {
     const {faces, face, areas} = fieldsFor(config, index);
     if (!face || !areas.length) return undefined;
     const imageUrl = face.variantImages?.find(image => image.variantId === variantId)?.imageUrl ?? face.imageUrl;
     const copy = messages(config.locale);
-    const namedAreas = areas.map(({area, field}) => {
+    const faceIndex = faces.indexOf(face);
+    const content: {overlay?: NubeComponent; controls?: NubeComponent}[] = areas.map(({area, field, key}) => {
         const input = values[keyOf(field)];
-        return {area, text: typeof input === "string" ? input.trim() : ""};
+        const value = typeof input === "string" ? input : "";
+        if (area.photo) return renderPhoto?.(faceIndex, key, area, field.label, value) ?? {};
+        const text = value.trim();
+        return text ? {overlay: positionedText(text, area, key)} : {};
     });
     const photo: NubeComponent = {type: "col", gap: 0, style: {position: "relative", overflow: "hidden", width: "100%",
         containerType: "inline-size", backgroundColor: "color-mix(in srgb, var(--main-foreground, #303030) 5%, transparent)"},
         children: [
             <Image src={imageUrl} alt={copy.livePreviewImage} width="100%" style={{display: "block", height: "auto", margin: "0"}}/>,
-            ...namedAreas.flatMap(({area, text}, key) => text ? [positionedText(text, area, key)] : []),
+            ...content.flatMap(({overlay}) => overlay ? [overlay] : []),
         ]};
-    const instruction = namedAreas.some(area => area.text) ? copy.livePreviewGuide
+    const instruction = content.some(area => area.overlay) || areas.some(({area}) => area.photo) ? copy.livePreviewGuide
         : areas.length === 1 ? copy.livePreviewEmpty(areas[0].field.label) : copy.livePreviewEmptyFace;
-    return <Column gap={6} style={{margin: "12px 0", maxWidth: "360px", color: "var(--main-foreground, #303030)"}}>
-        <Text style={{fontWeight: "600", fontSize: "14px", margin: "0"}}>{copy.livePreviewTitle}</Text>
-        {faces.length > 1 ? <Select name="ncf-preview-face" label={copy.livePreviewFace} value={String(faces.indexOf(face))}
+    return Column({gap: 6, style: {margin: "12px 0", maxWidth: "360px", color: "var(--main-foreground, #303030)"},
+        children: [<Text style={{fontWeight: "600", fontSize: "14px", margin: "0"}}>{copy.livePreviewTitle}</Text>,
+        faces.length > 1 ? <Select name="ncf-preview-face" label={copy.livePreviewFace} value={String(faces.indexOf(face))}
             options={faces.map(({name}, i) => ({label: name, value: String(i)}))}
             onChange={event => {
                 const next = Number(event.value);
                 if (event.value !== "" && Number.isInteger(next) && faces[next]) onFaceChange(next);
-            }}/> : <Column gap={0}/>}
-        {photo}
-        <Text style={{fontSize: "13px", margin: "0"}}>{instruction}</Text>
-    </Column>;
+            }}/> : <Column gap={0}/>,
+        photo, ...content.flatMap(({controls}) => controls ? [controls] : []),
+        <Text style={{fontSize: "13px", margin: "0"}}>{instruction}</Text>],
+    });
 }
