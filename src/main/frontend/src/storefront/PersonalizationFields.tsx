@@ -38,6 +38,12 @@ const quantityButtonStyle = {
 };
 const TwoColumnImageGrid = mobileImageGrid(2);
 const ThreeColumnImageGrid = mobileImageGrid(3);
+const ColorSwatchButton = styled(Button)`
+    &:focus-visible {
+        outline: 2px solid currentColor !important;
+        outline-offset: 5px !important;
+    }
+`;
 
 type Props = {
     upload?: (field: PersonalizationField) => NubeComponent;
@@ -160,19 +166,47 @@ function input(
             style={{ label: labelStyle }} />;
     }
     if (field.fieldType === "COLOR_SELECT") {
-        const children: NubeComponent[]=[<Text color={color}>{label}</Text>,
-            <Row gap={10} style={{flexWrap:"wrap"}}>{(field.colorOptions ?? []).filter(option=>/^#[0-9a-f]{6}$/i.test(option.color)).map(option=>
-                <Button variant="transparent"
-                    style={{padding:"10px",border:"1px solid color-mix(in srgb,currentColor 40%,transparent)",borderRadius:"8px",maxWidth:"100%",
-                        outline:option.label===selected?"2px solid currentColor":"none",outlineOffset:"2px",color:"inherit"}}
-                    ariaLabel={`${label}: ${option.label}${option.label===selected?" ✓":""}`}
-                    onClick={()=>onValueChange(key,option.label)}>
-                    <Column gap={8} alignItems="center" style={{width:"100%",textAlign:"center"}}>
-                        {[<Row style={{backgroundColor:option.color,width:"28px",height:"28px",flexShrink:0,border:"1px solid currentColor",borderRadius:"50%"}} />,
-                            ...(field.showColorNames!==false?[<Text color={color}>{option.label}</Text>]:[])]}
+        const showNames = field.showColorNames !== false;
+        const es = locale?.toLowerCase().startsWith("es");
+        const options = (field.colorOptions ?? []).filter(option => /^#[0-9a-f]{6}$/i.test(option.color));
+        const heading = showNames ? <Text color={color}>{label}</Text> : (
+            <Select key={name} name={name} label={label}
+                value={typeof selected === "string" ? selected : ""}
+                options={[
+                    { label: field.placeholder?.trim() || (es ? "Seleccioná una opción" : "Selecione uma opção"),
+                        value: "", disabled: field.required },
+                    ...options.map(option => ({ label: option.label, value: option.label })),
+                ]}
+                onChange={({ value }) => {
+                    if (options.some(option => option.label === value) || (!field.required && value === "")) {
+                        onValueChange(key, value);
+                    }
+                }}
+                style={{ label: labelStyle, select: { minHeight: "44px", maxWidth: "100%" } }}
+            />
+        );
+        const swatches = <Row gap={10} style={{ flexWrap: "wrap" }}>{options.map(option => {
+            const active = option.label === selected;
+            const sample = <Row style={{ backgroundColor: option.color, width: "28px", height: "28px", flexShrink: 0,
+                border: "1px solid currentColor", borderRadius: "50%" }} />;
+            const content = showNames ? [sample, <Text color={color}>{option.label}</Text>] : [sample];
+            return (
+                <ColorSwatchButton key={`${name}__swatch_${option.label}`} variant="transparent"
+                    style={{ padding: "10px", border: "1px solid color-mix(in srgb,currentColor 40%,transparent)",
+                        borderRadius: "8px", maxWidth: "100%",
+                        outline: active ? "2px solid currentColor" : undefined, outlineOffset: "2px", color: "inherit" }}
+                    ariaLabel={`${label}: ${option.label}${active ? " ✓" : ""}`}
+                    onClick={() => onValueChange(key, option.label)}>
+                    <Column gap={8} alignItems="center" style={{ width: "100%", textAlign: "center" }}>
+                        {content}
                     </Column>
-                </Button>)}</Row>];
-        if(!field.required)children.push(<Button variant="link" onClick={()=>onValueChange(key,"")}>{locale?.startsWith("es")?"Borrar selección":"Limpar seleção"}</Button>);
+                </ColorSwatchButton>
+            );
+        })}</Row>;
+        const children: NubeComponent[] = [heading, swatches];
+        if (!field.required) children.push(<Button variant="link" onClick={() => onValueChange(key, "")}>
+            {es ? "Borrar selección" : "Limpar seleção"}
+        </Button>);
         return <Column gap={8}>{children}</Column>;
     }
     if (field.fieldType === "IMAGE_SELECT") {
