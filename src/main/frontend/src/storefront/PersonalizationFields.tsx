@@ -178,7 +178,8 @@ function input(
                     ...options.map(option => ({ label: option.label, value: option.label })),
                 ]}
                 onChange={({ value }) => {
-                    if (options.some(option => option.label === value) || (!field.required && value === "")) {
+                    if (typeof value === "string"
+                        && (options.some(option => option.label === value) || (!field.required && value === ""))) {
                         onValueChange(key, value);
                     }
                 }}
