@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.*;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -32,7 +34,7 @@ class BackofficeStorageUsageTest {
     long id;Store store;
     @BeforeEach void setup(){id=IDS.addAndGet(2);store=new Store();store.setStoreId(id);store.setStoreName("Loja de teste");store.setPlan(PlanType.PREMIUM_PLUS);stores.saveAndFlush(store);}
     @AfterEach void cleanup(){jdbc.update("delete from buyer_uploads where store_id in (?,?)",id,id+1);stores.deleteById(id);}
-    MockHttpSession backoffice(){var s=new MockHttpSession();s.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);return s;}
+    MockHttpSession backoffice(){var s=new MockHttpSession();backofficeAdmin(s);return s;}
     void file(long owner,String state,long bytes){
         var now=Timestamp.from(Instant.now());
         jdbc.update("insert into buyer_uploads(id,store_id,product_id,field_id,session_hash,request_id,size_bytes,state,created_at,expires_at) values(?,?,123,1,'test',?,?,?,?,?)",

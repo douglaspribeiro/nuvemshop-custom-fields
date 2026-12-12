@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import { DISABLED } from "../shared/config";
 
-type Node = { disabled?: boolean; type?: string; name?: string; children?: Node[]; onClick?: () => void; ariaLabel?: string; onChange?: (event: { value: string }) => void; options?: {label: string; value: string}[]; value?: string };
+type Node = { disabled?: boolean; type?: string; name?: string; label?: string; children?: Node[]; onClick?: () => void; ariaLabel?: string; onChange?: (event: { value: string }) => void; options?: {label: string; value: string; disabled?: boolean}[]; value?: string };
 
 describe("SDK storefront without a legacy script", () => {
 	let state: NubeSDKState;
@@ -51,7 +51,7 @@ describe("SDK storefront without a legacy script", () => {
 
 	function field(node: Node): Node | undefined {
 		if (node.type === "field" || node.type === "select" || node.type === "check") return node;
-		for (const child of node.children ?? []) {
+		for (const child of [node.children ?? []].flat()) {
 			const found = field(child);
 			if (found) return found;
 		}
@@ -495,19 +495,80 @@ describe("SDK storefront without a legacy script", () => {
         expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Capa:"Floral",_ncf_image_41:"signed-image"});
     });
 
-    it("renders named SDK colors and sends only the selected name", async () => {
-        vi.mocked(fetch).mockResolvedValue({ok:true,json:async()=>({...DISABLED,enabled:true,
-            fields:[{label:"Cor",propertyName:"Cor",fieldType:"COLOR_SELECT",required:true,maxLength:100,
-                placeholder:null,validationPattern:null,options:["Azul marinho"],colorOptions:[{label:"Azul marinho",color:"#123ABC"}]}],
-        })} as Response);
-        await boot();add();expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
-        const tree=render.mock.calls[render.mock.calls.length-1][1];expect(JSON.stringify(tree)).toContain("#123ABC");
-        function choice(node:Node):Node|undefined {
-            if(node.type==="button" && node.ariaLabel?.includes("Azul marinho"))return node;
-            for(const child of node.children ?? []){const result=choice(child);if(result)return result;}
+    async function bootColors({ required, showColorNames, locale = "pt-BR" }:
+        { required: boolean; showColorNames?: boolean; locale?: string }) {
+        vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({
+            ...DISABLED, enabled: true, locale,
+            fields: [{ label: "Cor", propertyName: "Cor", fieldType: "COLOR_SELECT", required, showColorNames,
+                maxLength: 100, placeholder: null, validationPattern: null,
+                options: ["Azul marinho", "Azul imperial"],
+                colorOptions: [{ label: "Azul marinho", color: "#123ABC" }, { label: "Azul imperial", color: "#123ABC" }] }],
+        }) } as Response);
+        await boot();
+    }
+
+    function colorSwatch(name: string, node = currentTree()): Node | undefined {
+        if (node.type === "button" && node.ariaLabel?.includes(name)) return node;
+        for (const child of [node.children ?? []].flat()) {
+            const match = colorSwatch(name, child);
+            if (match) return match;
         }
-        choice(tree)!.onClick!();send.mockClear();add();
-        expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Cor:"Azul marinho"});
+    }
+
+    it.each([true, undefined])("renders names on SDK swatches with showColorNames=%s", async showColorNames => {
+        await bootColors({ required: true, showColorNames });
+        expect(field(currentTree())).toBeUndefined();
+        const swatch = colorSwatch("Azul marinho")!;
+        expect(JSON.stringify(swatch.children)).toContain("Azul marinho");
+        swatch.onClick!();
+        add();
+        expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({ Cor: "Azul marinho" });
+    });
+
+    it("synchronizes the SDK text control and swatches with identical colors by option name", async () => {
+        await bootColors({ required: true, showColorNames: false });
+        const select = () => field(currentTree())!;
+        expect(select()).toMatchObject({ type: "select", label: "Cor *", value: "", options: [
+            { label: "Selecione uma opção", value: "", disabled: true },
+            { label: "Azul marinho", value: "Azul marinho" },
+            { label: "Azul imperial", value: "Azul imperial" },
+        ] });
+        expect(JSON.stringify(colorSwatch("Azul marinho")!.children)).toContain("#123ABC");
+        expect(JSON.stringify(colorSwatch("Azul imperial")!.children)).toContain("#123ABC");
+        expect(JSON.stringify(colorSwatch("Azul marinho")!.children)).not.toContain("Azul marinho");
+        add("empty-required");
+        expect(send.mock.calls[0][1]().eventPayload).toMatchObject({ proceed: false, reason: "validation_failed" });
+        colorSwatch("Azul marinho")!.onClick!();
+        expect(select().value).toBe("Azul marinho");
+        expect(colorSwatch("Azul marinho")!.ariaLabel).toBe("Cor *: Azul marinho ✓");
+        select().onChange!({ value: "Azul imperial" });
+        expect(select().value).toBe("Azul imperial");
+        expect(colorSwatch("Azul marinho")!.ariaLabel).toBe("Cor *: Azul marinho");
+        expect(colorSwatch("Azul imperial")!.ariaLabel).toBe("Cor *: Azul imperial ✓");
+        select().onChange!({ value: "" });
+        expect(select().value).toBe("Azul imperial");
+        send.mockClear();
+        add("named-option");
+        expect(send.mock.calls.find(([event]) => event === "cart:add")![1]().cart.items[0].properties)
+            .toEqual({ Cor: "Azul imperial" });
+    });
+
+    it("clears an optional SDK color selection through the Spanish text control", async () => {
+        await bootColors({ required: false, showColorNames: false, locale: "es-AR" });
+        const select = () => field(currentTree())!;
+        expect(select()).toMatchObject({ label: "Cor", options: [
+            { label: "Seleccioná una opción", value: "", disabled: false },
+            { label: "Azul marinho", value: "Azul marinho" },
+            { label: "Azul imperial", value: "Azul imperial" },
+        ] });
+        colorSwatch("Azul marinho")!.onClick!();
+        expect(select().value).toBe("Azul marinho");
+        select().onChange!({ value: "" });
+        expect(select().value).toBe("");
+        expect(colorSwatch("Azul marinho")!.ariaLabel).toBe("Cor: Azul marinho");
+        add("empty-optional");
+        expect(send.mock.calls[0][1]().eventPayload).toMatchObject({ proceed: true });
+        expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(false);
     });
 
     it("updates cart thumbnails without changing native cart properties", async () => {

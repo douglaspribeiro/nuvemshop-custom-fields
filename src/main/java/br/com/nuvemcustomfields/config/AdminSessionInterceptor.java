@@ -46,11 +46,13 @@ public class AdminSessionInterceptor implements HandlerInterceptor {
             return false;
         }
         if (ComplementInstallations.standalone(request.getSession(false))) {
-            String path = request.getRequestURI().substring(request.getContextPath().length());
-            if (path.equals(ComplementInstallations.PANEL_PATH)
-                    || path.startsWith(ComplementInstallations.PANEL_PATH + "/")) return true;
-            response.sendRedirect(request.getContextPath() + ComplementInstallations.PANEL_PATH);
-            return false;
+            if (!Boolean.TRUE.equals(request.getSession(false).getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY))) {
+                String path = request.getRequestURI().substring(request.getContextPath().length());
+                if (path.equals(ComplementInstallations.PANEL_PATH)
+                        || path.startsWith(ComplementInstallations.PANEL_PATH + "/")) return true;
+                response.sendRedirect(request.getContextPath() + ComplementInstallations.PANEL_PATH);
+                return false;
+            }
         }
         Object storeId = request.getSession().getAttribute(STORE_SESSION_KEY);
         if (storeId instanceof Long id) {
@@ -81,9 +83,8 @@ public class AdminSessionInterceptor implements HandlerInterceptor {
             }
         } else {
             LOGGER.warn(
-                    "admin.session.missing uri={} session_id={} store_id={}",
+                    "admin.session.missing uri={} store_id={}",
                     request.getRequestURI(),
-                    request.getSession().getId(),
                     storeId
             );
         }

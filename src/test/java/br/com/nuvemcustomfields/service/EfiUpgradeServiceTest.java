@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.service;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.payment.*;
@@ -174,7 +176,7 @@ class EfiUpgradeServiceTest {
         createQuote(null);paymentStatus.set("waiting");service.pay(storeId,quote.getId(),payer,token);
         assertThat(notificationOutbox.existsByProviderAndPaymentId(PaymentProviderType.EFI,quote.reference())).isFalse();
         mvc.perform(get("/backoffice/payments/upgrades")).andExpect(redirectedUrl("/backoffice/login"));
-        var operator=new MockHttpSession();operator.setAttribute(br.com.nuvemcustomfields.config.BackofficeSessionInterceptor.SESSION_KEY,true);
+        var operator=new MockHttpSession();backofficeAdmin(operator);
         String html=mvc.perform(get("/backoffice/payments/upgrades").session(operator)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(html).contains("Ajustes de upgrade","PAYMENT_PENDING","778899",quote.reference(),"991122");
     }

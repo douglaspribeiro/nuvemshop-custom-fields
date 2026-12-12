@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.entity.FeatureFlag;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.entity.PlanType;
 import java.time.Instant;
@@ -22,13 +23,27 @@ import static org.mockito.Mockito.when;
 class BackofficeServiceTest {
 
     private final StoreRepository storeRepository = mock(StoreRepository.class);
+    private final FeatureFlagRepository featureFlags = mock(FeatureFlagRepository.class);
     private final BackofficeService service = new BackofficeService(
             storeRepository,
             mock(PersonalizationRuleRepository.class),
             mock(PersonalizationFieldRepository.class),
             mock(PlanEventRepository.class),
-            mock(FeatureFlagRepository.class)
+            featureFlags
     );
+
+    @Test
+    void looksUpTheStrippedKeyAndUpdatesWithoutRenamingTheExistingFlag() {
+        FeatureFlag flag = new FeatureFlag();
+        flag.setKey("SCHEDULED_PIX");
+        when(featureFlags.findById("scheduled_pix")).thenReturn(Optional.of(flag));
+        when(featureFlags.save(flag)).thenReturn(flag);
+
+        assertThat(service.saveFlag("  scheduled_pix  ", true, "  descrição  ")).isEqualTo("SCHEDULED_PIX");
+        assertThat(flag.isEnabled()).isTrue();
+        assertThat(flag.getDescription()).isEqualTo("descrição");
+        verify(featureFlags).save(flag);
+    }
 
     @Test
     void paidOverrideProtectsManualAccessWithoutMarkingItAsCourtesy() {
