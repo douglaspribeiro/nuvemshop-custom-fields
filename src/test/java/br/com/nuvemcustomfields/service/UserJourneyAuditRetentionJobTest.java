@@ -22,7 +22,8 @@ import org.springframework.data.domain.PageRequest;
 
 class UserJourneyAuditRetentionJobTest {
     private static final Instant NOW = Instant.parse("2026-04-01T06:00:00.123456789Z");
-    private static final Instant CUTOFF = Instant.parse("2026-01-01T06:00:00.123456Z");
+    private static final Instant ROUTINE_CUTOFF = Instant.parse("2026-03-02T06:00:00.123456Z");
+    private static final Instant IMPORTANT_CUTOFF = Instant.parse("2026-01-01T06:00:00.123456Z");
     private static final PageRequest BATCH = PageRequest.of(0, 500);
 
     private final UserJourneyAuditRepository audits = mock(UserJourneyAuditRepository.class);
@@ -39,31 +40,31 @@ class UserJourneyAuditRetentionJobTest {
 
     @Test
     void simulationUsesUtcElapsedTimeAcrossDstAndNeverDeletes() {
-        when(audits.findExpiredIds(CUTOFF, BATCH)).thenReturn(List.of(3L, 4L));
+        when(audits.findExpiredIds(ROUTINE_CUTOFF, IMPORTANT_CUTOFF, BATCH)).thenReturn(List.of(3L, 4L));
 
         job(SIMULATE).run();
 
         var calls = inOrder(audits);
-        calls.verify(audits).findExpiredIds(CUTOFF, BATCH);
+        calls.verify(audits).findExpiredIds(ROUTINE_CUTOFF, IMPORTANT_CUTOFF, BATCH);
         verifyNoMoreInteractions(audits);
         assertEquals(2, metrics.get("audit.journey.retention.selected").tag("mode", "SIMULATE").counter().count());
         assertEquals(1, runs("SIMULATE", "success"));
     }
 
     @Test
-    void deletionReusesTheStrictCutoffAndOnlySendsSelectedIds() {
+    void deletionReusesBothStrictCutoffsAndOnlySendsSelectedIds() {
         var ids = List.of(7L, 8L);
-        when(audits.findExpiredIds(CUTOFF, BATCH)).thenReturn(ids, List.of());
-        when(audits.deleteExpiredIds(ids, CUTOFF)).thenReturn(1);
+        when(audits.findExpiredIds(ROUTINE_CUTOFF, IMPORTANT_CUTOFF, BATCH)).thenReturn(ids, List.of());
+        when(audits.deleteExpiredIds(ids, ROUTINE_CUTOFF, IMPORTANT_CUTOFF)).thenReturn(1);
         var job = job(DELETE);
 
         job.run();
         job.run();
 
         var calls = inOrder(audits);
-        calls.verify(audits).findExpiredIds(CUTOFF, BATCH);
-        calls.verify(audits).deleteExpiredIds(ids, CUTOFF);
-        calls.verify(audits).findExpiredIds(CUTOFF, BATCH);
+        calls.verify(audits).findExpiredIds(ROUTINE_CUTOFF, IMPORTANT_CUTOFF, BATCH);
+        calls.verify(audits).deleteExpiredIds(ids, ROUTINE_CUTOFF, IMPORTANT_CUTOFF);
+        calls.verify(audits).findExpiredIds(ROUTINE_CUTOFF, IMPORTANT_CUTOFF, BATCH);
         verifyNoMoreInteractions(audits);
         assertEquals(2, runs("DELETE", "success"));
         assertEquals(2, metrics.get("audit.journey.retention.selected").tag("mode", "DELETE").counter().count());
@@ -73,8 +74,8 @@ class UserJourneyAuditRetentionJobTest {
     @Test
     void failedDeleteDoesNotCountRowsAndNextRunRetriesTheBatch() {
         var ids = List.of(1L);
-        when(audits.findExpiredIds(CUTOFF, BATCH)).thenReturn(ids);
-        when(audits.deleteExpiredIds(ids, CUTOFF))
+        when(audits.findExpiredIds(ROUTINE_CUTOFF, IMPORTANT_CUTOFF, BATCH)).thenReturn(ids);
+        when(audits.deleteExpiredIds(ids, ROUTINE_CUTOFF, IMPORTANT_CUTOFF))
                 .thenThrow(new TransientDataAccessResourceException("unavailable"))
                 .thenReturn(1);
         var job = job(DELETE);
@@ -85,8 +86,8 @@ class UserJourneyAuditRetentionJobTest {
 
         var calls = inOrder(audits);
         for (int attempt = 0; attempt < 2; attempt++) {
-            calls.verify(audits).findExpiredIds(CUTOFF, BATCH);
-            calls.verify(audits).deleteExpiredIds(ids, CUTOFF);
+            calls.verify(audits).findExpiredIds(ROUTINE_CUTOFF, IMPORTANT_CUTOFF, BATCH);
+            calls.verify(audits).deleteExpiredIds(ids, ROUTINE_CUTOFF, IMPORTANT_CUTOFF);
         }
         verifyNoMoreInteractions(audits);
         assertEquals(1, runs("DELETE", "failed"));
@@ -96,13 +97,13 @@ class UserJourneyAuditRetentionJobTest {
 
     @Test
     void failedSelectionSkipsDeletion() {
-        when(audits.findExpiredIds(CUTOFF, BATCH))
+        when(audits.findExpiredIds(ROUTINE_CUTOFF, IMPORTANT_CUTOFF, BATCH))
                 .thenThrow(new TransientDataAccessResourceException("unavailable"));
 
         job(DELETE).run();
 
         var calls = inOrder(audits);
-        calls.verify(audits).findExpiredIds(CUTOFF, BATCH);
+        calls.verify(audits).findExpiredIds(ROUTINE_CUTOFF, IMPORTANT_CUTOFF, BATCH);
         verifyNoMoreInteractions(audits);
         assertEquals(1, runs("DELETE", "failed"));
         assertEquals(0, metrics.find("audit.journey.retention.deleted").counters().size());

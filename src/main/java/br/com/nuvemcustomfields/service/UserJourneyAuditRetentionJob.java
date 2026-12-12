@@ -17,7 +17,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class UserJourneyAuditRetentionJob {
     private static final Logger LOGGER = LoggerFactory.getLogger(UserJourneyAuditRetentionJob.class);
-    private static final Duration RETENTION = Duration.ofDays(90);
+    private static final Duration ROUTINE_RETENTION = Duration.ofDays(30);
+    private static final Duration IMPORTANT_RETENTION = Duration.ofDays(90);
     private static final PageRequest BATCH = PageRequest.of(0, 500);
 
     enum Mode { OFF, SIMULATE, DELETE }
@@ -40,23 +41,25 @@ public class UserJourneyAuditRetentionJob {
         this.clock = clock;
     }
 
-    @Scheduled(initialDelayString = "PT1H", fixedDelayString = "PT1H")
+    @Scheduled(initialDelayString = "PT1H", fixedDelayString = "PT48H")
     public void run() {
         if (mode == Mode.OFF) return;
 
-        Instant cutoff = clock.instant().minus(RETENTION).truncatedTo(ChronoUnit.MICROS);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant routineCutoff = now.minus(ROUTINE_RETENTION);
+        Instant importantCutoff = now.minus(IMPORTANT_RETENTION);
         int selected;
         int deleted = 0;
         try {
-            var ids = audits.findExpiredIds(cutoff, BATCH);
+            var ids = audits.findExpiredIds(routineCutoff, importantCutoff, BATCH);
             selected = ids.size();
             if (mode == Mode.DELETE && !ids.isEmpty()) {
-                deleted = audits.deleteExpiredIds(ids, cutoff);
+                deleted = audits.deleteExpiredIds(ids, routineCutoff, importantCutoff);
             }
         } catch (RuntimeException ex) {
             metrics.counter("audit.journey.retention.runs", "mode", mode.name(), "result", "failed").increment();
-            LOGGER.warn("audit.journey.retention.failed mode={} cutoff={} type={}",
-                    mode, cutoff, ex.getClass().getSimpleName());
+            LOGGER.warn("audit.journey.retention.failed mode={} routine_cutoff={} important_cutoff={} type={}",
+                    mode, routineCutoff, importantCutoff, ex.getClass().getSimpleName());
             return;
         }
 
@@ -65,7 +68,7 @@ public class UserJourneyAuditRetentionJob {
         if (mode == Mode.DELETE) {
             metrics.counter("audit.journey.retention.deleted").increment(deleted);
         }
-        LOGGER.info("audit.journey.retention.batch mode={} cutoff={} selected={} deleted={} limit={}",
-                mode, cutoff, selected, deleted, BATCH.getPageSize());
+        LOGGER.info("audit.journey.retention.batch mode={} routine_cutoff={} important_cutoff={} selected={} deleted={} limit={}",
+                mode, routineCutoff, importantCutoff, selected, deleted, BATCH.getPageSize());
     }
 }

@@ -23,23 +23,29 @@ Após OAuth/Nexo, a loja é identificada pela sessão resultante, sem atribuir a
 
 ### Retenção por idade (NC-46)
 
-A política proposta preserva 90 períodos de 24 horas. A rotina calcula o corte uma vez por execução em UTC, com precisão de microssegundos como a coluna `occurred_at`. A seleção considera apenas eventos estritamente anteriores ao corte. Eventos no instante do corte e posteriores são preservados. A hora de São Paulo na tela de auditoria é de apresentação.
+| Classe | Prazo | Exemplos |
+| --- | --- | --- |
+| Rotina concluída | 30 dias | Visão geral, lista de produtos, ajuda, dashboard, abertura e criação de sessão do painel, verificação de exibição do Rate Box. |
+| Importante | 90 dias | Mudanças de configuração, suporte, avaliações enviadas, erros, rejeições e demais ações sem classificação explícita. |
+| Pagamento | Sem expiração por idade | Planos escolhidos, cobrança, checkout, assinatura, upgrade, Pix, renovação, estorno, disputa e cupons. A rota e o nome da ação protegem também eventos históricos. |
 
-A configuração `audit.journey.retention.mode` tem três valores. O agendamento usa a instância de processamento em segundo plano e espera uma hora antes da primeira execução e entre execuções.
+Os prazos são períodos de 24 horas a partir de `occurred_at`. A rotina calcula os dois cortes em UTC, com precisão de microssegundos. Itens no instante do corte e posteriores são preservados.
+
+A configuração `audit.journey.retention.mode` tem três valores. A instância de processamento em segundo plano executa a primeira rodada uma hora após iniciar. Cada rodada seguinte começa 48 horas após o término da anterior.
 
 | Modo | Efeito |
 | --- | --- |
 | `OFF` (padrão) | Nenhuma consulta de retenção. |
-| `SIMULATE` | Lê até 500 identificadores elegíveis, ordenados por data e ID, e registra o corte, a quantidade selecionada e o limite. Uma contagem de 500 indica que o lote atingiu o limite. Rodadas de simulação podem contar os mesmos eventos. |
-| `DELETE` | Exclui somente os IDs selecionados que ainda atendem ao mesmo corte, em uma única transação. Cada rodada processa no máximo 500 eventos. |
+| `SIMULATE` | Lê até 500 identificadores elegíveis, ordenados por data e ID, e registra os cortes, a quantidade selecionada e o limite. Uma contagem de 500 indica que o lote atingiu o limite. Rodadas de simulação podem contar os mesmos eventos. |
+| `DELETE` | Exclui em uma transação somente os IDs selecionados que ainda atendem aos cortes e à classificação. Cada rodada processa no máximo 500 eventos. |
 
 A seleção usa o índice temporal da V63. Se outra execução ou a exclusão definitiva da loja já tiver removido parte do lote, a contagem reflete apenas as linhas efetivamente excluídas. Em falha de banco, a rodada termina, registra o tipo de erro e volta a consultar no próximo agendamento. A exclusão definitiva da loja continua removendo toda a sua auditoria, inclusive eventos recentes.
 
 O log `audit.journey.retention.batch` permite revisar o resultado da simulação pelo corte e pelas contagens, sem registrar eventos ou lojas. As métricas `audit.journey.retention.runs`, `audit.journey.retention.selected` e `audit.journey.retention.deleted` registram resultados de rodadas, seleções acumuladas e exclusões confirmadas. Uma rodada com falha aparece em `audit.journey.retention.failed` e no contador de rodadas com `result=failed`.
 
-Antes de autorizar o modo `DELETE`, a operação deve revisar a simulação, avaliar se o limite por hora comporta o volume e confirmar com o responsável pelo produto a política e a preservação de evidências de disputas, inclusive o consumo da auditoria na NC-53. A rotina se restringe à tabela da jornada.
+A rotina se restringe à tabela da jornada. Revise a simulação antes de ativar `DELETE`.
 
-Na homologação, use eventos sintéticos de duas lojas com idades acima e abaixo de 90 dias. Use o corte efetivo registrado no log para conferir a contagem simulada com uma consulta de leitura e verifique que todos os eventos continuam disponíveis. Com mais de 500 elegíveis, a contagem da rodada deve parar em 500.
+Na homologação, use eventos sintéticos com idades acima e abaixo dos dois cortes e inclua eventos financeiros mais antigos que 90 dias. Confira a contagem de simulação com os cortes registrados no log. Com mais de 500 elegíveis, a contagem da rodada deve parar em 500.
 
 ## Consulta da linha do tempo
 
