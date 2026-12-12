@@ -13,10 +13,10 @@ import { normalizedColor } from "../shared/properties";
 import { messages } from "../shared/i18n";
 import { createCartImageRenderer } from "./cart-images";
 import { PersonalizationFields, SDK_MARKER_ID } from "./PersonalizationFields";
-import { LIVE_PREVIEW_SLOT, livePreview, livePreviewField } from "./LivePreview";
+import { LIVE_PREVIEW_SLOT, livePreview, previewUsesField } from "./LivePreview";
 import { buyerUploadField, resetBuyerUploadFields } from "./BuyerUploadField";
 import { createBuyerUploads } from "./buyer-uploads";
-import { type FieldError, type ValueMap, hasAnyValue, keyOf, toCartProperties, validate } from "./values";
+import { type FieldError, type ValueMap, hasAnyValue, toCartProperties, validate } from "./values";
 import { installQuickBuy } from "./quick-buy";
 import { createCartAdder } from "./cart-add";
 import { createComplements, fetchComplements } from "./complements";
@@ -61,6 +61,7 @@ let submitted: { product: number; variant: number | undefined; generation: numbe
 
 let inFlightProduct: number | null = null;
 let previewRendered = false;
+let previewFace = 0;
 
 /** Ultimo desfecho do syncProduct, enviado no beacon de diagnostico. */
 let outcome = "boot";
@@ -223,13 +224,19 @@ function setVariant(nube: NubeSDK, next: number | null) {
 }
 
 function clearLivePreview(nube: NubeSDK) {
+    previewFace = 0;
     if (!previewRendered) return;
     previewRendered = false;
     nube.clearSlot(LIVE_PREVIEW_SLOT);
 }
 
 function renderLivePreview(nube: NubeSDK) {
-    const component = livePreview(config, values);
+    const generation = draftGeneration;
+    const component = livePreview(config, values, previewFace, next => {
+        if (generation !== draftGeneration || previewFace === next) return;
+        previewFace = next;
+        renderLivePreview(nube);
+    });
     if (!component) {
         clearLivePreview(nube);
         return;
@@ -241,7 +248,6 @@ function renderLivePreview(nube: NubeSDK) {
 
 function render(nube: NubeSDK) {
     renderLivePreview(nube);
-    const previewField = livePreviewField(config);
     const extraFields = complements.fields();
     if (!config.enabled && !config.paused && !extraFields) { nube.clearSlot(SLOT); return; }
     const renderProduct = productId;
@@ -263,7 +269,7 @@ function render(nube: NubeSDK) {
 				values[key] = value;
                 errors = errors.filter(error => error.propertyName !== key);
                 if (refresh) render(nube);
-                else if (previewField && keyOf(previewField) === key) renderLivePreview(nube);
+                else if (previewUsesField(config, previewFace, key)) renderLivePreview(nube);
 			}}
         /> : config.paused ? <Text>{messages(config.locale).personalizationPaused}</Text> : <Column gap={0} />;
     const content = <Column id={config.enabled ? undefined : SDK_MARKER_ID} gap={8}>{fields}{extraFields ?? <Column gap={0} />}

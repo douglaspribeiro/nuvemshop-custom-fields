@@ -2,6 +2,7 @@ package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.entity.FieldType;
 import br.com.nuvemcustomfields.entity.LivePreview;
+import br.com.nuvemcustomfields.entity.LivePreviewComposition;
 import br.com.nuvemcustomfields.entity.PersonalizationField;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.Store;
@@ -25,6 +26,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -136,10 +138,13 @@ class LivePreviewTest {
         context.setVariable("textFields", ownerRule.getFields());
         context.setVariable("catalogImages", List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1)));
         context.setVariable("previewError", "live.preview.invalid");
+        context.setVariable("maxFaces", LivePreviewComposition.MAX_FACES);
+        context.setVariable("maxAreas", LivePreviewComposition.MAX_AREAS);
+        context.setVariable("composition", LivePreviewComposition.ofLegacy(saved, "\"<script>Loja</script>").toJson());
         ownerRule.getFields().getFirst().setLabel("Texto <b>da loja</b>");
         var html = engine.process("admin/live-preview", context);
         assertThat(html).contains("action=\"/admin/products/45/live-preview\"", "value=\"test-operation-token\"",
-                "Texto &lt;b&gt;da loja&lt;/b&gt;",
+                "Texto &lt;b&gt;da loja&lt;/b&gt;", "data-max-faces=\"4\"", "&lt;script&gt;Loja&lt;/script&gt;",
                 locale.startsWith("pt") ? "Selecione uma imagem deste produto" : "Elegí una imagen de este producto");
     }
 
@@ -178,6 +183,75 @@ class LivePreviewTest {
         assertThat(result.enabled()).isTrue();
         assertThat(result.fields()).hasSize(1);
         assertThat(result.livePreview()).isNull();
+    }
+
+    @Test
+    void loadsAndEditsTheLegacyFaceWithoutRequiringBackfill() {
+        ownerRule.setLivePreview(saved);
+        assertThat(ownerRule.getLivePreviewFacesJson()).isNull();
+        var legacy = LivePreviewComposition.fromJson(service.editorComposition(ownerRule)).faces().getFirst();
+        assertThat(legacy.legacy()).isEqualTo(saved);
+        assertThat(legacy.areas().getFirst().rotation()).isZero();
+
+        when(rules.findWithFieldsByStoreIdAndProductId(7L, 45L)).thenReturn(Optional.of(ownerRule));
+        var upgraded = new LivePreviewComposition(List.of(new LivePreviewComposition.Face(
+                "Frente", saved.imageId(), null, legacy.areas())));
+        service.saveComposition(owner, 45L, upgraded, List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1)));
+        assertThat(ownerRule.getLivePreview()).isEqualTo(saved);
+        assertThat(LivePreviewComposition.fromJson(ownerRule.getLivePreviewFacesJson()).faces().getFirst().name())
+                .isEqualTo("Frente");
+        assertThatThrownBy(() -> service.save(owner, 45L, saved)).isInstanceOf(IllegalArgumentException.class);
+        service.save(owner, 45L, null);
+        assertThat(ownerRule.getLivePreview()).isNull();
+        assertThat(ownerRule.getLivePreviewFacesJson()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"999,91,20,7,30,0,#ffffff", "123,999,20,7,30,0,#ffffff",
+            "123,91,90,7,30,0,#ffffff", "123,91,20,16,30,0,#ffffff", "123,91,20,7,91,0,#ffffff",
+            "123,91,20,7,30,-61,#ffffff", "123,91,20,7,30,0,transparent"})
+    void rejectsInvalidFacesWithoutPartiallyUpdatingTheProduct(
+            long imageId, long fieldId, int left, int size, int degrees, int curve, String color) {
+        when(rules.findWithFieldsByStoreIdAndProductId(7L, 45L)).thenReturn(Optional.of(ownerRule));
+        ownerRule.setLivePreview(saved);
+        var front = LivePreviewComposition.ofLegacy(saved, "Frente").faces().getFirst();
+        var badArea = new LivePreviewComposition.Area(fieldId, left, 10, 60, 30, LivePreviewComposition.Font.SERIF,
+                color, size, LivePreviewComposition.Alignment.END, degrees, curve);
+        var back = new LivePreviewComposition.Face("Verso", imageId, null, List.of(badArea));
+        var draft = new LivePreviewComposition(List.of(front, back));
+        var catalog = List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1));
+        assertThatThrownBy(() -> service.saveComposition(owner, 45L, draft, catalog)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(ownerRule.getLivePreview()).isEqualTo(saved);
+        assertThat(ownerRule.getLivePreviewFacesJson()).isNull();
+    }
+
+    @Test
+    void savesTwoFacesWithCatalogUrlsAndExposesOnlyVisibleFieldsToTheGrantedInstallation() {
+        var stores = mock(StoreRepository.class);
+        var limits = mock(PlanLimitService.class);
+        configureStorefront(stores, limits, owner, ownerRule);
+        var front = LivePreviewComposition.ofLegacy(saved, "Frente").faces().getFirst();
+        var curve = new LivePreviewComposition.Area(91L, 15, 10, 60, 30, LivePreviewComposition.Font.MONO,
+                "#345abc", 6, LivePreviewComposition.Alignment.END, -30, 55);
+        var back = new LivePreviewComposition.Face("Verso", 456L, "https://untrusted.example.test/image.png", List.of(curve));
+        var catalog = List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1),
+                new LivePreviewService.CatalogImage(456L, "https://cdn.example.test/back.jpg", 2));
+        var draft = new LivePreviewComposition(List.of(front, back));
+        service.saveComposition(owner, 45L, draft, catalog);
+        assertThatThrownBy(() -> service.saveComposition(store(8L), 45L, draft, catalog))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+
+        var result = publicController(stores, limits).getFields(7L, 45L, "", new MockHttpServletRequest());
+        assertThat(result.livePreviewFaces()).hasSize(2);
+        assertThat(result.livePreviewFaces().getLast().imageUrl()).isEqualTo("https://cdn.example.test/back.jpg");
+        assertThat(result.livePreviewFaces().getLast().areas()).containsExactly(curve);
+        assertThat(result.withComplements().livePreviewFaces()).isEqualTo(result.livePreviewFaces());
+        assertThat(result.livePreview().imageUrl()).isEqualTo(saved.imageUrl());
+        ownerRule.getFields().getFirst().setFieldType(FieldType.NUMBER);
+        var withoutText = publicController(stores, limits).getFields(7L, 45L, "", new MockHttpServletRequest());
+        assertThat(withoutText.livePreview()).isNull();
+        assertThat(withoutText.livePreviewFaces()).isEmpty();
+        assertThat(withoutText.fields()).hasSize(1);
     }
 
     private PublicPersonalizationController publicController(StoreRepository stores, PlanLimitService limits) {
