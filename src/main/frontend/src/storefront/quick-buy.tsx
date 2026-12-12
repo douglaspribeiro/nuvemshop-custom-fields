@@ -1,5 +1,5 @@
 import { changesFieldScope, conflictsWithCart, fieldsForVariant, personalizationAllowed } from "../shared/variants";
-import { hasFieldConditions } from "./field-visibility";
+import { hasCartFieldConditions, hasFieldConditions } from "./field-visibility";
 import { Button, Column, NumberField, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import { fetchConfigRequired, safeState, storeId, type PersonalizationConfig } from "../shared/config";
@@ -34,10 +34,12 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         }
         return policies.get(key)!;
     }
-    function route(state: NubeSDKState, id: number): `/${string}` | null {
+    function productCandidates(state: NubeSDKState) {
         const data = state.location?.page?.data as {product?: Product; products?: Product[]; sections?: {products?: Product[]}[]} | undefined;
-        const candidates = [active, data?.product, ...(data?.products ?? []), ...(data?.sections ?? []).flatMap(section => section.products ?? [])];
-        const canonical = candidates.find(product => product?.id === id && product.canonical_url)?.canonical_url
+        return [active, data?.product, ...(data?.products ?? []), ...(data?.sections ?? []).flatMap(section => section.products ?? [])];
+    }
+    function route(state: NubeSDKState, id: number): `/${string}` | null {
+        const canonical = productCandidates(state).find(product => product?.id === id && product.canonical_url)?.canonical_url
             ?? state.cart?.items?.find(item => item.product_id === id)?.url;
         if (!canonical) return null;
         try {
@@ -180,7 +182,9 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         void policy(shop,id).then(config=>{
             if(safeState(nube)?.location.url!==origin || ownGeneration!==generation){answer(false,"quick_buy_context_changed");return;}
             if(!config.enabled || !config.fields.length){answer(true);return;}
-            if (hasFieldConditions(config.fields)) {
+            const variant = payload.item?.variant_id;
+            if (hasFieldConditions(config.fields) && (hasCartFieldConditions(config, variant)
+                || !productCandidates(state).some(product => product?.id === id && product.variants?.some(item => item.id === variant)))) {
                 answer(false, "personalization_requires_product_page");
                 redirect(state, id);
                 return;

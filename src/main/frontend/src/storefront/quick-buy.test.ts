@@ -249,17 +249,26 @@ it("sends and confirms the variant-specific historical image reference in quick-
     expect(additions()).toHaveLength(1);
 });
 
-it("redirects a conditional product before quick buy can add any variant", async () => {
+it.each([
+    {variant: 789, proceed: false, reason: "personalization_requires_product_page"},
+    {variant: 790, proceed: true, reason: "quick_buy_variant_without_fields"},
+    {variant: 791, proceed: false, reason: "personalization_requires_product_page"},
+    {variant: null, proceed: false, reason: "personalization_requires_product_page"},
+])("scopes native quick buy for a conditional product to variant $variant", async ({variant, proceed, reason}) => {
+    state.location = {...state.location, page: {type: "home", data: {sections: [{products: [{
+        ...product, variants: [...product.variants, {id: 790, values: [{pt: "Simples"}]}],
+    }]}]}}} as unknown as NubeSDKState["location"];
     fetchPolicy.mockResolvedValue({ok: true, json: async () => ({
-        ...configured, variantRestricted: true, variantIds: [999], fields: [
+        ...configured, variantRestricted: true, variantIds: [789], fields: [
             {...configured.fields[0], id: 100},
             {id: 101, label: "Nombre", propertyName: "Nombre", fieldType: "TEXT", options: [],
                 visibilityCondition: {sourceId: 100, option: "Molido"}},
         ],
     })});
-    expect(quick.intercept(add())).toBe(true);
-    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("/produtos/cafe/"));
-    expect(answer().proceed).toBe(false);
+    expect(quick.intercept(add(456, 0, 1, variant))).toBe(true);
+    await vi.waitFor(() => expect(answer()).toMatchObject({proceed, reason}));
+    if (proceed) expect(navigate).not.toHaveBeenCalled();
+    else expect(navigate).toHaveBeenCalledWith("/produtos/cafe/");
     expect(tree()).toBeUndefined();
     expect(additions()).toHaveLength(0);
 });
