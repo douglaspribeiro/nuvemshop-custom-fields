@@ -1,0 +1,15 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{production/fragments :: head(#{production.access.title})}"></head>
+<body class="merchant-page">
+<main class="shell">
+    <h1 th:text="${#messages.msg(activation == true ? 'production.access.credential' : 'production.access.invitation')}"></h1>
+    <section class="panel">
+        <p th:text="${#messages.msg(activation == true ? 'production.access.credential.help' : 'production.access.invitation.help')}"></p>
+        <code class="production-item-text" th:text="${secret}"></code>
+    </section>
+    <a class="button" th:href="${activation == true ? '/production' : '/production/team'}"
+       th:text="#{production.item.back}"></a>
+</main>
+</body>
+</html>

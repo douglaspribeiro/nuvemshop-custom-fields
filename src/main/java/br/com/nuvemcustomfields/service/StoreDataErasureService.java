@@ -86,6 +86,7 @@ public class StoreDataErasureService {
         jdbcTemplate.update("delete from upgrade_coupon_uses where store_id = ?", storeId);
         jdbcTemplate.update("delete from payment_subscriptions where store_id = ?", storeId);
         jdbcTemplate.update("delete from store_order_sales where store_id = ?", storeId);
+        jdbcTemplate.update("delete from order_production_status where store_id = ?", storeId);
         jdbcTemplate.update("delete from store_sales_sync where store_id = ?", storeId);
         int storesDeleted = jdbcTemplate.update("delete from stores where store_id = ?", storeId);
 

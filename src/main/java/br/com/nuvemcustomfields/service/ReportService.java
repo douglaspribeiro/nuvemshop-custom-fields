@@ -81,10 +81,19 @@ public class ReportService {
                 return unavailable(store, fields);
             }
             return new DashboardSummary(ruleRepository.countByStoreId(store.getStoreId()), fields,
-                    true, null, personalizedOrders(store, orders));
+                    true, null, personalizedOrders(store, orders, true));
         } catch (RestClientException | OrderPersonalizationCatalog.Unavailable ex) {
             return unavailable(store, fields);
         }
+    }
+
+    public DashboardSummary dashboardSummary(Store store, boolean ordersAvailable, String unavailableReason,
+                                             List<PersonalizedOrderSummary> orders) {
+        long fields = ruleRepository.findByStoreIdOrderByProductNameAsc(store.getStoreId()).stream()
+                .mapToLong(rule -> fieldRepository.countByRuleId(rule.getId()))
+                .sum();
+        return new DashboardSummary(ruleRepository.countByStoreId(store.getStoreId()), fields,
+                ordersAvailable, unavailableReason, orders == null ? List.of() : orders);
     }
 
     private DashboardSummary unavailable(Store store, long fields) {
@@ -92,12 +101,12 @@ public class ReportService {
                 false, "load_failed", List.of());
     }
 
-    private List<PersonalizedOrderSummary> personalizedOrders(Store store, JsonNode orders) {
+    List<PersonalizedOrderSummary> personalizedOrders(Store store, JsonNode orders, boolean reconcile) {
         List<PersonalizedOrderSummary> result = new ArrayList<>();
         var personalization = personalizationCatalog == null ? new OrderPersonalization(fieldRepository.findWithRuleByStoreId(store.getStoreId()))
                     : personalizationCatalog.forStore(store.getStoreId());
         for (JsonNode order : orders) {
-            if(uploadOrders!=null) {
+            if(reconcile && uploadOrders!=null) {
                 try {uploadOrders.process(store.getStoreId(),order);}
                 catch(RuntimeException error) {org.slf4j.LoggerFactory.getLogger(getClass()).warn("buyer.order.reconcile.failed store_id={} order_id={} type={}",store.getStoreId(),order.path("id").asLong(),error.getClass().getSimpleName());}
             }
@@ -117,7 +126,7 @@ public class ReportService {
                             product.path("name").asText("").strip(),
                             orderItemImageUrl(product),
                             product.path("quantity").asInt(), properties,
-                            uploadIds, fieldGroups(store.getStoreId(),properties,uploadIds)));
+                            uploadIds, fieldGroups(store.getStoreId(),properties,uploadIds,reconcile ? null : order.path("id").asLong(),product.path("id").asLong())));
                 }
             }
             if (!items.isEmpty()) {
@@ -132,7 +141,7 @@ public class ReportService {
         return result;
     }
 
-    private List<PersonalizedOrderSummary.Property> fieldGroups(long storeId,List<String> properties,List<String> ids) {
+    private List<PersonalizedOrderSummary.Property> fieldGroups(long storeId,List<String> properties,List<String> ids,Long orderId,long itemId) {
         var result=new ArrayList<PersonalizedOrderSummary.Property>();
         for(var property:properties) {
             var parts=property.split(": ",2);
@@ -141,7 +150,13 @@ public class ReportService {
         if(jdbc==null || ids.isEmpty())return result;
         var placeholders=String.join(",",java.util.Collections.nCopies(ids.size(),"?"));
         var args=new ArrayList<Object>();args.add(storeId);args.addAll(ids);
-        var rows=jdbc.queryForList("select u.id,u.field_id,u.original_name,f.label from buyer_uploads u left join personalization_fields f on f.id=u.field_id where u.store_id=? and u.id in ("+placeholders+") and u.state='ORDERED' order by u.created_at,u.id",args.toArray());
+        String orderFilter = "";
+        if (orderId != null) {
+            orderFilter = " and u.order_id=? and u.order_item_id=? and u.expires_at>current_timestamp";
+            args.add(orderId);
+            args.add(itemId);
+        }
+        var rows=jdbc.queryForList("select u.id,u.field_id,u.original_name,f.label from buyer_uploads u left join personalization_fields f on f.id=u.field_id where u.store_id=? and u.id in ("+placeholders+") and u.state='ORDERED'"+orderFilter+" order by u.created_at,u.id",args.toArray());
         var grouped=new java.util.LinkedHashMap<String,List<PersonalizedOrderSummary.Upload>>();
         for(var row:rows) {
             String label=java.util.Objects.toString(row.get("label"),"Arquivos");

@@ -1,0 +1,72 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{production/fragments :: head(#{production.item.sheet})}"></head>
+<body class="merchant-page">
+<main class="shell">
+    <header th:replace="~{production/fragments :: navigation}"></header>
+    <h1 th:text="#{production.item.line(${item.snapshot().orderNumber()},${item.key().itemId()},${item.snapshot().name()})}"></h1>
+    <p role="status" class="notice success" th:if="${saved}" th:text="#{production.item.saved}"></p>
+    <p role="note" class="notice error" th:if="${item.review().name() != 'NONE'}"
+       th:text="${#messages.msg('production.item.review.' + item.review().name())}"></p>
+    <section class="panel">
+        <h2 th:text="#{production.item.original}"></h2>
+        <section th:replace="~{production/fragments :: snapshot(${item.snapshot()})}"></section>
+        <div th:replace="~{production/fragments :: images(${item.snapshot()},${item},${imagesAvailable})}"></div>
+        <h2 th:if="${item.current() != null and !item.current().equals(item.snapshot())}" th:text="#{production.item.current}"></h2>
+        <th:block th:if="${item.current() != null and !item.current().equals(item.snapshot())}">
+            <section th:replace="~{production/fragments :: snapshot(${item.current()})}"></section>
+            <div th:replace="~{production/fragments :: images(${item.current()},${item},${imagesAvailable})}"></div>
+        </th:block>
+        <h2 th:text="#{production.item.attachments}"></h2>
+        <p th:if="${files.isEmpty()}" th:text="#{production.item.noFiles}"></p>
+        <ul th:unless="${files.isEmpty()}">
+            <li th:each="file : ${files}"><a th:text="${(file.id() == item.snapshot().composition() or (item.current() != null and file.id() == item.current().composition())) ? #messages.msg('production.item.composition') : file.name()}"
+                th:href="@{/production/orders/{order}/items/{item}/files/{file}(order=${item.key().orderId()},item=${item.key().itemId()},file=${file.id()})}"></a></li>
+        </ul>
+    </section>
+    <section class="panel">
+        <h2 th:text="#{production.filter.status}"></h2>
+        <p th:text="${#messages.msg('production.item.state.' + item.work().state().name())}"></p>
+        <p th:if="${item.review().name() == 'CANCELLED' or item.review().name() == 'REMOVED'}" class="production-item-text" th:text="${item.work().notes()}"></p>
+        <form class="production-filters" th:if="${item.review().name() == 'NONE' or (item.review().name() == 'CHANGED' and item.current() != null)}" method="post"
+              th:action="@{/production/orders/{order}/items/{item}(order=${item.key().orderId()},item=${item.key().itemId()})}">
+            <input type="hidden" name="csrf" th:value="${csrf}">
+            <input type="hidden" name="revision" th:value="${item.revision()}">
+            <label><span th:text="#{production.filter.status}"></span><select name="state" required>
+                <option th:each="state : ${states}" th:value="${state.name()}" th:selected="${state == item.work().state()}" th:text="${#messages.msg('production.item.state.' + state.name())}"></option>
+            </select></label>
+            <label><span th:text="#{production.item.priority}"></span><select name="priority" required>
+                <option th:each="priority : ${priorities}" th:value="${priority.name()}" th:selected="${priority == item.work().priority()}"
+                        th:text="${#messages.msg('production.item.priority.' + priority.name())}"></option>
+            </select></label>
+            <label><span th:text="#{production.item.dueDate}"></span><input type="date" name="dueDate" th:value="${item.work().dueDate()}"></label>
+            <label><span th:text="#{production.item.notes}"></span><textarea name="notes" maxlength="2000" rows="3" th:text="${item.work().notes()}"></textarea></label>
+            <label th:if="${item.review().name() == 'CHANGED'}"><input type="checkbox" name="acknowledge" value="true" required><span th:text="#{production.item.acknowledge}"></span></label>
+            <button class="button primary" type="submit" th:text="#{production.item.save}"></button>
+        </form>
+    </section>
+    <section class="panel">
+        <h2 th:text="#{production.item.history}"></h2>
+        <ol>
+            <li th:each="event : ${history}">
+                <time th:attr="datetime=${event.changedAt()}" th:text="${#temporals.format(event.changedAt(), 'dd/MM/yyyy HH:mm', 'America/Sao_Paulo')}"></time>
+                <strong th:text="${#messages.msg('production.item.operation.' + event.operation().name())}"></strong>
+                <span th:text="${event.actor()}"></span>
+                <dl th:if="${event.after() != null}">
+                    <dt th:text="#{production.filter.status}"></dt>
+                    <dd th:text="#{production.item.transition(${#messages.msg('production.item.state.' + event.before().state().name())},${#messages.msg('production.item.state.' + event.after().state().name())})}"></dd>
+                    <dt th:text="#{production.item.priority}"></dt>
+                    <dd th:text="#{production.item.transition(${#messages.msg('production.item.priority.' + event.before().priority().name())},${#messages.msg('production.item.priority.' + event.after().priority().name())})}"></dd>
+                    <dt th:text="#{production.item.dueDate}"></dt>
+                    <dd th:text="#{production.item.transition(${event.before().dueDate() ?: '—'},${event.after().dueDate() ?: '—'})}"></dd>
+                    <dt th:if="${event.before().notes() != event.after().notes()}" th:text="#{production.item.notes}"></dt>
+                    <dd th:if="${event.before().notes() != event.after().notes()}" class="production-item-text"
+                        th:text="#{production.item.transition(${event.before().notes()},${event.after().notes()})}"></dd>
+                </dl>
+                <p th:if="${event.review().name() != 'NONE'}" th:text="${#messages.msg('production.item.review.' + event.review().name())}"></p>
+            </li>
+        </ol>
+    </section>
+</main>
+</body>
+</html>

@@ -175,7 +175,9 @@ class ReportServiceTest {
         try {
             org.springframework.context.i18n.LocaleContextHolder.setLocale(locale);
             new br.com.nuvemcustomfields.controller.PersonalizedOrdersExportController(stores, reports,
-                    new br.com.nuvemcustomfields.i18n.Messages(source)).export(session, response, null);
+                    new br.com.nuvemcustomfields.i18n.Messages(source),
+                    mock(OrderProductionService.class), mock(OrderProductionExportService.class))
+                    .exportCsv(null, null, null, null, session, response);
         } finally { org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext(); }
         String csv = response.getContentAsString();
         assertThat(csv).contains(language.equals("es") ? "Respuesta" : "Resposta", labels[0], labels[1], labels[2],
