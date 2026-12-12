@@ -15,18 +15,32 @@
             <h1>Chamados de suporte</h1>
             <p class="muted"><span th:text="${openTickets}">0</span> chamados abertos</p>
         </div>
-        <a class="button" th:href="@{/backoffice}">Voltar</a>
-        <a class="button" th:href="@{/backoffice/suggestions}">Sugestões dos lojistas</a>
-        <a class="button" href="/backoffice/ratings">Avaliações dos lojistas</a>
+        <a th:unless="${supportReadOnly}" class="button" th:href="@{/backoffice}">Voltar</a>
+        <a th:unless="${supportReadOnly}" class="button" th:href="@{/backoffice/suggestions}">Sugestões dos lojistas</a>
+        <a th:unless="${supportReadOnly}" class="button" href="/backoffice/ratings">Avaliações dos lojistas</a>
+        <form th:if="${supportReadOnly}" method="post" th:action="@{/backoffice/logout}">
+            <button class="button" type="submit">Sair</button>
+        </form>
     </section>
     <section class="panel">
+        <form th:if="${supportReadOnly}" class="row-actions" method="get" th:action="@{/backoffice/support}">
+            <label>Buscar <input type="search" name="q" th:value="${query}" placeholder="Assunto, chamado ou loja"></label>
+            <label>Status <select name="status">
+                <option value="">Todos</option>
+                <option th:each="status : ${statuses}" th:value="${status}" th:selected="${status == selectedStatus}"
+                        th:text="${status.name() == 'OPEN' ? 'Aberto' : 'Fechado'}">Aberto</option>
+            </select></label>
+            <button class="button" type="submit">Filtrar</button>
+            <a class="button" th:href="@{/backoffice/support}">Limpar</a>
+        </form>
+        <div style="overflow-x:auto" tabindex="0" aria-label="Tabela de chamados" role="region">
         <div class="empty" th:if="${#lists.isEmpty(tickets)}">Nenhum chamado recebido.</div>
         <table class="table" th:if="${!#lists.isEmpty(tickets)}">
             <thead>
             <tr>
                 <th>ID</th>
                 <th>Loja</th>
-                <th>Plano</th>
+                <th th:unless="${supportReadOnly}">Plano</th>
                 <th>Aplicativo</th>
                 <th>Assunto</th>
                 <th>Status</th>
@@ -35,10 +49,10 @@
             </tr>
             </thead>
             <tbody>
-            <tr th:each="ticket : ${tickets}" th:classappend="${ticket.priority} ? ' priority-ticket' : ''">
+            <tr th:each="ticket : ${tickets}" th:classappend="${!supportReadOnly and ticket.priority} ? ' priority-ticket' : ''">
                 <td th:text="${ticket.id}">1</td>
                 <td th:text="${ticket.storeId}">0</td>
-                <td><strong th:if="${ticket.priority}">Prioritário · </strong><span th:text="${ticket.planAtOpen == null ? '-' : ticket.planAtOpen.displayName}">Free</span></td>
+                <td th:unless="${supportReadOnly}"><strong th:if="${ticket.priority}">Prioritário · </strong><span th:text="${ticket.planAtOpen == null ? '-' : ticket.planAtOpen.displayName}">Free</span></td>
                 <td th:text="${ticket.app.displayName}">Aplicativo</td>
                 <td th:text="${ticket.subject}">Assunto</td>
                 <td th:text="${ticket.status.name() == 'OPEN' ? 'Aberto' : 'Fechado'}">Aberto</td>
@@ -47,6 +61,7 @@
             </tr>
             </tbody>
         </table>
+        </div>
     </section>
 </main>
 </body>

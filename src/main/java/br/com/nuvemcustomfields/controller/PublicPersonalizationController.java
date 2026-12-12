@@ -7,14 +7,18 @@ import br.com.nuvemcustomfields.dto.FieldResponse;
 import br.com.nuvemcustomfields.dto.PersonalizationResponse;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.dto.PersonalizationStyleResponse;
+import br.com.nuvemcustomfields.entity.FieldType;
+import br.com.nuvemcustomfields.entity.LivePreviewComposition;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
+import br.com.nuvemcustomfields.service.LivePreviewAccess;
 import br.com.nuvemcustomfields.service.PlanLimitService;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -39,6 +43,7 @@ public class PublicPersonalizationController {
     @org.springframework.beans.factory.annotation.Autowired
     private br.com.nuvemcustomfields.service.ProductionMediaService productionMedia;
     private final FeatureAccessProperties features;
+    private final LivePreviewAccess livePreviewAccess;
     private final StoreRepository storeRepository;
     private final PersonalizationRuleRepository ruleRepository;
     private final PlanLimitService planLimitService;
@@ -50,10 +55,12 @@ public class PublicPersonalizationController {
             PlanLimitService planLimitService,
             IntegrationLogService integrationLogService,
             StorefrontCache cache,
-            FeatureAccessProperties features
+            FeatureAccessProperties features,
+            LivePreviewAccess livePreviewAccess
     ) {
         this.cache = cache;
         this.features = features;
+        this.livePreviewAccess = livePreviewAccess;
         this.storeRepository = storeRepository;
         this.ruleRepository = ruleRepository;
         this.planLimitService = planLimitService;
@@ -158,15 +165,34 @@ public class PublicPersonalizationController {
         if (fields.isEmpty() && variantFields.isEmpty()) return new CachedPersonalization(true, activeFields.isEmpty()
                 ? PersonalizationResponse.disabled()
                 : PersonalizationResponse.paused(StoreLocale.tagFor(store.getStoreCountryCode()), PersonalizationStyleResponse.from(store)));
-        return new CachedPersonalization(true, new PersonalizationResponse(
+        var response = new PersonalizationResponse(
                 true,
                 fields,
                 PersonalizationStyleResponse.from(store),
                 StoreLocale.tagFor(store.getStoreCountryCode()),
                 false, false, rule.isVariantRestricted(),
                 rule.usesIndependentVariants() ? List.copyOf(variantFields.keySet()) : rule.getVariantIds(),
-                variantFields
-        ));
+                variantFields, null, List.of()
+        );
+        if (!rule.usesIndependentVariants() && livePreviewAccess.allows(storeId)) {
+            response = withLivePreview(response, rule);
+        }
+        return new CachedPersonalization(true, response);
+    }
+
+    private PersonalizationResponse withLivePreview(PersonalizationResponse response, PersonalizationRule rule) {
+        var fieldIds = response.fields().stream().filter(field -> field.id() != null && field.fieldType() == FieldType.TEXT)
+                .map(FieldResponse::id).collect(Collectors.toSet());
+        if (rule.getLivePreviewFacesJson() != null) {
+            try {
+                return response.withLivePreviewFaces(LivePreviewComposition.fromJson(rule.getLivePreviewFacesJson()).visible(fieldIds));
+            } catch (IllegalArgumentException invalid) {
+                return response;
+            }
+        }
+        var preview = rule.getLivePreview();
+        return preview != null && preview.valid() && fieldIds.contains(preview.fieldId())
+                ? response.withLivePreview(preview) : response;
     }
 
     @GetMapping("/public/stores/{storeId}/style")

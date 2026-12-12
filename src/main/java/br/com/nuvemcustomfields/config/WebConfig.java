@@ -32,6 +32,7 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(requestTracking);
+        registry.addInterceptor(backofficeSessionInterceptor);
         registry.addInterceptor(journeyAudit)
                 .addPathPatterns("/admin/**", "/oauth/callback", "/support", "/support/", "/support/tickets/**");
         registry.addInterceptor(adminSessionInterceptor)
@@ -43,9 +44,6 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(merchantUiModelInterceptor)
                 .addPathPatterns("/admin/**", "/support/", "/support/tickets/{ticketId}")
                 .excludePathPatterns("/admin/embedded", "/admin/nexo/session", "/admin/nexo/open-tab");
-        registry.addInterceptor(backofficeSessionInterceptor)
-                .addPathPatterns("/backoffice/**")
-                .excludePathPatterns("/backoffice/login");
     }
 
     @Override

@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.service;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.*;
 import br.com.nuvemcustomfields.controller.BackofficeUpgradeCouponsController;
 import br.com.nuvemcustomfields.entity.*;
@@ -182,10 +184,10 @@ class DodoCouponServiceTest {
     }
 
     @Test void backofficeCreatesNativeCouponBeforeActivatingIt() throws Exception {
-        var s=new MockHttpSession();s.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        var s=new MockHttpSession();backofficeAdmin(s);
         mvc.perform(get("/backoffice/payments/coupons").session(s)).andExpect(status().isOk());
         var token=(String)s.getAttribute(BackofficeUpgradeCouponsController.TOKEN_KEY);
-        mvc.perform(post("/backoffice/payments/coupons").session(s).param("actionToken",token).param("code","NEW30")
+        mvc.perform(post("/backoffice/payments/coupons").header("Origin", "http://localhost").session(s).param("actionToken",token).param("code","NEW30")
                 .param("discountPercent","30").param("environment","SANDBOX").param("provider","DODO")
                 .param("purpose","FIRST_PAYMENT").param("targetPlan","PREMIUM").param("enabled","true").param("maxUses","3"))
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
@@ -194,9 +196,9 @@ class DodoCouponServiceTest {
     }
     @Test void uncertainNativeCreationLeavesCouponDisabledForAnExplicitRetry() throws Exception {
         doThrow(new PaymentGatewayException("unknown response")).when(gateway).synchronizeDiscount(any(),anyList());
-        var s=new MockHttpSession();s.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        var s=new MockHttpSession();backofficeAdmin(s);
         mvc.perform(get("/backoffice/payments/coupons").session(s));
-        mvc.perform(post("/backoffice/payments/coupons").session(s)
+        mvc.perform(post("/backoffice/payments/coupons").header("Origin", "http://localhost").session(s)
                 .param("actionToken",(String)s.getAttribute(BackofficeUpgradeCouponsController.TOKEN_KEY))
                 .param("code","FAIL30").param("discountPercent","30").param("environment","SANDBOX").param("provider","DODO")
                 .param("purpose","FIRST_PAYMENT").param("targetPlan","PREMIUM").param("enabled","true"))

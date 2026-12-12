@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.service;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
@@ -129,7 +131,7 @@ class WinbackTrackingIntegrationTest {
     void pendingErasureStatusExplainsTheInitialContactInBackoffice() throws Exception {
         erasureRequests.receive(STORE_ID, Instant.now());
         var session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
         mvc.perform(get("/backoffice/winback").session(session))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("E-mail inicial disponível")));
         mvc.perform(get("/backoffice/winback/" + campaign.getId()).session(session))
@@ -272,7 +274,7 @@ class WinbackTrackingIntegrationTest {
         String id = service.prepare(event.getId()); service.send(id);
         ses.ingest(sesBody(id, "Open", "2026-09-30T12:02:00Z"));
         mvc.perform(get("/backoffice/winback")).andExpect(redirectedUrl("/backoffice/login"));
-        var session = new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        var session = new MockHttpSession(); backofficeAdmin(session);
         mvc.perform(get("/backoffice/winback").session(session)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Loja de reconquista")))
                 .andExpect(content().string(containsString("Abertura detectada")));
@@ -301,7 +303,7 @@ class WinbackTrackingIntegrationTest {
         var day = store.getUninstalledAt().atZone(java.time.ZoneId.of("America/Sao_Paulo")).toLocalDate();
         assertThat(tracking.list(0, "", "", day, day).getTotalElements()).isEqualTo(1);
         assertThat(tracking.list(0, "", "", day.minusDays(1), day.minusDays(1)).getTotalElements()).isZero();
-        var session = new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        var session = new MockHttpSession(); backofficeAdmin(session);
         mvc.perform(get("/backoffice/winback").param("stage", "click").param("q", "reconquista")
                 .param("from", day.toString()).session(session)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Loja de reconquista")));

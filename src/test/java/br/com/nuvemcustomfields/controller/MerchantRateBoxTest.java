@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.*;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.repository.*;
@@ -61,9 +63,10 @@ class MerchantRateBoxTest {
         mvc.perform(post("/admin/rate-box/display").header("X-NCF-Action","rate-box")).andExpect(status().is3xxRedirection());
         mvc.perform(post("/admin/rate-box/display").session(session)).andExpect(status().isBadRequest());
         mvc.perform(post("/admin/rate-box/display").session(session).header("X-NCF-Action","wrong")).andExpect(status().isForbidden());
-        session.setAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY,true);
+        backofficeAdmin(session);
+        BackofficeSessionInterceptor.enterStoreMode(session, (Long) session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY));
         mvc.perform(post("/admin/rate-box/display").session(session).header("X-NCF-Action","rate-box")).andExpect(status().isForbidden());
-        session.removeAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY);
+        BackofficeSessionInterceptor.clearStoreMode(session, true);
         var other=ratings.saveAndFlush(new MerchantRating(storeId+100000,Instant.now()));
         try {
             mvc.perform(post("/admin/rate-box/"+other.getId()+"/rate").session(session).header("X-NCF-Action","rate-box")
@@ -108,7 +111,8 @@ class MerchantRateBoxTest {
         var store=stores.findByStoreId(storeId).orElseThrow();store.setStoreCountryCode("AR");stores.saveAndFlush(store);
         html=mvc.perform(get("/admin").session(session)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(html).contains("Tu opinión importa","¿Qué nota le das");
-        session.setAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY,true);
+        backofficeAdmin(session);
+        BackofficeSessionInterceptor.enterStoreMode(session, (Long) session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY));
         html=mvc.perform(get("/admin").session(session)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(html).doesNotContain("merchant-rate-box");
     }

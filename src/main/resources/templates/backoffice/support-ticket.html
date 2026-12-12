@@ -14,15 +14,16 @@
             <p class="eyebrow" th:text="'Chamado #' + ${ticket.id}">Chamado</p>
             <h1 th:text="${ticket.subject}">Assunto</h1>
             <p th:text="${ticket.app.displayName}">Aplicativo</p>
-            <p class="muted">
+            <p class="muted" th:unless="${supportReadOnly}">
                 <span th:text="${store.storeName ?: 'Loja sem nome'}">Loja</span>
                 · Store ID <span th:text="${store.storeId}">0</span>
                 · Plano do chamado <strong th:text="${ticket.planAtOpen == null ? store.effectivePlan.displayName : ticket.planAtOpen.displayName}">Free</strong>
                 <strong th:if="${ticket.priority}"> · Prioritário</strong>
             </p>
+            <p th:if="${supportReadOnly}" class="muted">Loja <span th:text="${ticket.storeId}">0</span></p>
         </div>
         <nav class="row-actions">
-            <a class="button" th:href="@{/backoffice/stores/{id}(id=${store.storeId})}">Ver loja</a>
+            <a th:unless="${supportReadOnly}" class="button" th:href="@{/backoffice/stores/{id}(id=${store.storeId})}">Ver loja</a>
             <a class="button" th:href="@{/backoffice/support}">Chamados</a>
         </nav>
     </section>
@@ -33,7 +34,7 @@
         <article class="message-card" th:each="item : ${messages}"
                  th:classappend="${item.authorType.name() == 'SUPPORT'} ? ' from-support' : ' from-store'">
             <div class="message-meta">
-                <strong th:text="${item.authorType.name() == 'SUPPORT' ? 'Suporte' : (store.storeName ?: 'Loja')}">Autor</strong>
+                <strong th:text="${item.authorType.name() == 'SUPPORT' ? 'Suporte' : (supportReadOnly ? 'Loja' : (store.storeName ?: 'Loja'))}">Autor</strong>
                 <span th:attr="data-local-time=${item.createdAt}" data-time-format="datetime" th:text="${#temporals.format(item.createdAt, 'dd/MM/yyyy HH:mm')}">Data</span>
             </div>
             <p th:text="${item.message}">Mensagem</p>
@@ -41,7 +42,7 @@
         </article>
     </section>
 
-    <div class="grid two settings-panel">
+    <div th:unless="${supportReadOnly}" class="grid two settings-panel">
         <section class="panel">
             <h2>Responder</h2>
             <form class="form" th:action="@{/backoffice/support/{id}/messages(id=${ticket.id})}" method="post" enctype="multipart/form-data">
