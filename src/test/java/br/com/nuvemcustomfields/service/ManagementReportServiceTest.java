@@ -1,5 +1,9 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.dto.SubscriptionReportRow;
+import br.com.nuvemcustomfields.dto.SubscriptionReportSelection;
+import br.com.nuvemcustomfields.dto.SubscriptionReportSelection.Axis;
+import br.com.nuvemcustomfields.dto.SubscriptionReportSelection.Period;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.repository.PersonalizationFieldRepository;
@@ -10,6 +14,8 @@ import br.com.nuvemcustomfields.repository.PaymentSubscriptionRepository;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -157,6 +163,53 @@ class ManagementReportServiceTest {
                 .containsExactlyInAnyOrder("Cortesia", "Cobrança suspensa", "Valor contratual não informado");
         assertThat(report.subscriptions()).allMatch(r -> !r.eligible());
         assertThat(report.mrrByCurrency()).isEmpty();
+    }
+
+    @Test
+    void selectsCurrentContractsByRecordedDateInSaoPauloAndKeepsTotalsSeparate() {
+        var day = LocalDate.of(2026, 10, 3);
+        var br = store(PlanType.PREMIUM, false); br.setStoreId(1L);
+        var usd = store(PlanType.PREMIUM, false); usd.setStoreId(2L);
+        var legacy = store(PlanType.PREMIUM, false); legacy.setStoreId(3L);
+        var missing = store(PlanType.PREMIUM, false); missing.setStoreId(4L);
+        var sandbox = store(PlanType.PREMIUM, false); sandbox.setStoreId(5L);
+        legacy.setBillingNextExecution(day);
+        legacy.setBillingLastSyncedAt(Instant.parse("2026-10-03T02:59:59Z"));
+        missing.setBillingNextExecution(day);
+        missing.setBillingLastSyncedAt(Instant.parse("2026-10-03T03:00:00Z"));
+        var brSub = subscription(1L, "BRL", "10.00");
+        brSub.applyWinbackCoupon("WELCOME", new BigDecimal("19.99"), new BigDecimal("10.00"));
+        brSub.setNextPaymentAt(Instant.parse("2026-10-03T03:00:00Z"));
+        brSub.setLastSyncedAt(Instant.parse("2026-10-03T02:59:59Z"));
+        var usdSub = subscription(2L, "usd", "12.00");
+        usdSub.setNextPaymentAt(Instant.parse("2026-10-04T02:59:59Z"));
+        usdSub.setLastSyncedAt(Instant.parse("2026-10-03T03:00:00Z"));
+        var missingSub = subscription(4L, "BRL", "14.00");
+        missingSub.setNextPaymentAt(null);
+        var sandboxSub = subscription(5L, "BRL", "999.00");
+        sandboxSub.setProviderEnvironment(PaymentEnvironment.SANDBOX);
+        sandboxSub.setNextPaymentAt(Instant.parse("2026-10-03T18:00:00Z"));
+        when(storeRepository.findAll()).thenReturn(List.of(br, usd, legacy, missing, sandbox));
+        when(subscriptions.findByStoreIdIn(List.of(1L, 2L, 3L, 4L, 5L)))
+                .thenReturn(List.of(brSub, usdSub, missingSub, sandboxSub));
+
+        var report = service.report();
+        var due = SubscriptionReportSelection.from(report.subscriptions(), new Period(Axis.NEXT_CHARGE, day, day));
+        assertThat(due.rows()).extracting(SubscriptionReportRow::id).containsExactly(1L, 2L, 3L, 5L);
+        assertThat(due.mrrByCurrency()).containsOnlyKeys("BRL", "USD");
+        assertThat(due.mrrByCurrency().get("BRL")).isEqualByComparingTo("39.98");
+        assertThat(due.mrrByCurrency().get("USD")).isEqualByComparingTo("12.00");
+        assertThat(due.withoutDate()).isEqualTo(1);
+
+        var synced = SubscriptionReportSelection.from(report.subscriptions(), new Period(Axis.LAST_SYNC, day, null));
+        assertThat(synced.rows()).extracting(SubscriptionReportRow::id).containsExactly(2L);
+        assertThat(synced.withoutDate()).isEqualTo(2);
+        var through = SubscriptionReportSelection.from(report.subscriptions(), new Period(Axis.LAST_SYNC, null, day.minusDays(1)));
+        assertThat(through.rows()).extracting(SubscriptionReportRow::id).containsExactly(1L, 3L);
+
+        var all = SubscriptionReportSelection.from(report.subscriptions(), new Period(Axis.LAST_SYNC, null, null));
+        assertThat(all.rows()).containsExactlyElementsOf(report.subscriptions());
+        assertThat(all.mrrByCurrency()).isEqualTo(report.mrrByCurrency());
     }
 
     private PaymentSubscription subscription(long storeId, String currency, String amount) {
