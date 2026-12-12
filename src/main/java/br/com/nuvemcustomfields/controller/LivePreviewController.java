@@ -5,6 +5,7 @@ import br.com.nuvemcustomfields.entity.LivePreviewComposition;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.service.AdminStoreService;
 import br.com.nuvemcustomfields.service.LivePreviewService;
+import br.com.nuvemcustomfields.service.OrderProductionService;
 import jakarta.servlet.http.HttpSession;
 import java.util.List;
 import java.util.UUID;
@@ -44,6 +45,9 @@ public class LivePreviewController {
         model.addAttribute("maxAreas", LivePreviewComposition.MAX_AREAS);
         model.addAttribute("maxCompositionBytes", LivePreviewComposition.MAX_JSON_BYTES);
         model.addAttribute("textFields", rule.getFields().stream().filter(LivePreview::acceptsField).toList());
+        if (OrderProductionService.allowed(store)) {
+            model.addAttribute("photoFields", rule.getFields().stream().filter(LivePreviewService::acceptsPhotoField).toList());
+        }
         String token = (String) session.getAttribute(sessionKey(store));
         if (token == null) {
             token = UUID.randomUUID().toString();

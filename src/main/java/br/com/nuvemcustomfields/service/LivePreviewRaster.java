@@ -2,6 +2,7 @@ package br.com.nuvemcustomfields.service;
 
 import br.com.nuvemcustomfields.entity.LivePreviewComposition.Area;
 import br.com.nuvemcustomfields.entity.LivePreviewComposition.Face;
+import br.com.nuvemcustomfields.entity.LivePreviewComposition.PhotoPose;
 import br.com.nuvemcustomfields.service.LivePreviewPurchases.Text;
 import java.awt.Color;
 import java.awt.Font;
@@ -10,6 +11,7 @@ import java.awt.RenderingHints;
 import java.awt.font.LineBreakMeasurer;
 import java.awt.font.TextAttribute;
 import java.awt.font.TextLayout;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -19,6 +21,7 @@ import java.text.AttributedString;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
@@ -31,7 +34,13 @@ final class LivePreviewRaster {
     record Raster(int width, int height, byte[] presentation, byte[] overlay) {}
 
     static Raster render(byte[] bytes, Face face, List<Text> answers) throws IOException {
-        BufferedImage base = decode(bytes);
+        return render(bytes, face, answers, Map.of());
+    }
+
+    record PlacedPhoto(BufferedImage image, PhotoPose pose) {}
+
+    static Raster render(byte[] bytes, Face face, List<Text> answers, Map<Integer, PlacedPhoto> photos) throws IOException {
+        BufferedImage base = decode(bytes, false);
         int width = base.getWidth();
         int height = base.getHeight();
         var textByField = new HashMap<Long, String>();
@@ -39,14 +48,24 @@ final class LivePreviewRaster {
 
         var overlay = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         var graphics = overlay.createGraphics();
-        boolean hasText = false;
+        boolean hasOverlay = false;
         try {
             graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            for (var area : face.areas()) {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            for (int index = 0; index < face.areas().size(); index++) {
+                var area = face.areas().get(index);
+                if (area.photo() != null) {
+                    var photo = photos.get(index);
+                    if (photo != null) {
+                        paintPhoto(graphics, width, height, area, photo);
+                        hasOverlay = true;
+                    }
+                    continue;
+                }
                 String text = textByField.getOrDefault(area.fieldId(), "").strip();
                 if (!text.isBlank()) {
                     paint(graphics, width, height, area, text);
-                    hasText = true;
+                    hasOverlay = true;
                 }
             }
         } finally {
@@ -59,29 +78,44 @@ final class LivePreviewRaster {
         } finally {
             graphics.dispose();
         }
-        return new Raster(width, height, png(base), hasText ? png(overlay) : null);
+        return new Raster(width, height, png(base), hasOverlay ? png(overlay) : null);
     }
 
-    private static BufferedImage decode(byte[] bytes) throws IOException {
+    static BufferedImage decodeBuyerImage(byte[] bytes) throws IOException {
+        return decode(bytes, true);
+    }
+
+    private static BufferedImage decode(byte[] bytes, boolean buyerImage) throws IOException {
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) throw new IOException("Unsupported catalog image");
             var reader = readers.next();
             try {
+                if (buyerImage && !java.util.Set.of("JPEG", "PNG").contains(reader.getFormatName().toUpperCase(java.util.Locale.ROOT))) {
+                    throw new IOException("Unsupported buyer image");
+                }
                 reader.setInput(input, true, true);
                 int sourceWidth = reader.getWidth(0);
                 int sourceHeight = reader.getHeight(0);
-                if (sourceWidth <= 0 || sourceHeight <= 0 || (long) sourceWidth * sourceHeight > MAX_SOURCE_PIXELS) {
+                long maxPixels = buyerImage ? BuyerFileValidator.MAX_IMAGE_PIXELS : MAX_SOURCE_PIXELS;
+                if (sourceWidth <= 0 || sourceHeight <= 0 || (long) sourceWidth * sourceHeight > maxPixels) {
                     throw new IOException("Catalog image dimensions exceed limit");
                 }
-                double scale = Math.min(1, (double) MAX_EDGE / Math.max(sourceWidth, sourceHeight));
+                int maxEdge = buyerImage ? 512 : MAX_EDGE;
+                int sourceEdge = Math.max(sourceWidth, sourceHeight);
+                double scale = Math.min(1, (double) maxEdge / sourceEdge);
                 int width = Math.max(1, (int) Math.round(sourceWidth * scale));
                 int height = Math.max(1, (int) Math.round(sourceHeight * scale));
                 var base = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
                 var graphics = base.createGraphics();
                 try {
                     graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                    graphics.drawImage(reader.read(0), 0, 0, width, height, null);
+                    var parameters = reader.getDefaultReadParam();
+                    if (buyerImage && sourceEdge > maxEdge) {
+                        int step = Math.max(1, sourceEdge / maxEdge);
+                        parameters.setSourceSubsampling(step, step, 0, 0);
+                    }
+                    graphics.drawImage(reader.read(0, parameters), 0, 0, width, height, null);
                 } finally {
                     graphics.dispose();
                 }
@@ -91,6 +125,30 @@ final class LivePreviewRaster {
             } finally {
                 reader.dispose();
             }
+        }
+    }
+
+    private static void paintPhoto(Graphics2D canvas, int width, int height, Area area, PlacedPhoto photo) {
+        double x = width * area.left() / 100.0;
+        double y = height * area.top() / 100.0;
+        double w = width * area.width() / 100.0;
+        double h = height * area.height() / 100.0;
+        var pose = photo.pose();
+        var image = photo.image();
+        double sx = w / image.getWidth();
+        double sy = h / image.getHeight();
+        double scale = (pose.crop() ? Math.max(sx, sy) : Math.min(sx, sy)) * pose.zoom() / 100;
+        var graphics = (Graphics2D) canvas.create();
+        try {
+            graphics.clip(new Rectangle2D.Double(x, y, w, h));
+            var transform = new AffineTransform();
+            transform.translate(x + w * (.5 + pose.x() / 100.0), y + h * (.5 + pose.y() / 100.0));
+            transform.rotate(Math.toRadians(pose.rotation()));
+            transform.scale(scale, scale);
+            transform.translate(-image.getWidth() / 2.0, -image.getHeight() / 2.0);
+            graphics.drawImage(image, transform, null);
+        } finally {
+            graphics.dispose();
         }
     }
 
@@ -177,7 +235,7 @@ final class LivePreviewRaster {
         };
     }
 
-    private static byte[] png(BufferedImage image) throws IOException {
+    static byte[] png(BufferedImage image) throws IOException {
         var bytes = new ByteArrayOutputStream();
         if (!ImageIO.write(image, "png", bytes)) throw new IOException("PNG encoder unavailable");
         return bytes.toByteArray();

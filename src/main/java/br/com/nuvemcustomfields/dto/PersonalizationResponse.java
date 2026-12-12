@@ -48,7 +48,8 @@ public record PersonalizationResponse(
     public PersonalizationResponse withLivePreviewFaces(List<LivePreviewComposition.Face> faces) {
         if (faces.isEmpty()) return this;
         return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, variantRestricted, variantIds, variantFields,
-                legacy(faces.getFirst().legacy()),
+                faces.stream().map(LivePreviewComposition.Face::legacy).filter(java.util.Objects::nonNull)
+                        .findFirst().map(PersonalizationResponse::legacy).orElse(null),
                 faces.stream().map(face -> new PreviewFace(face.name(), face.imageUrl(), face.areas(),
                         face.variantImages().stream().map(image -> new PreviewVariantImage(image.variantId(), image.imageUrl())).toList())).toList(), livePreviewRevision);
     }

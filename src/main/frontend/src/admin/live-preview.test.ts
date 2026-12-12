@@ -167,3 +167,37 @@ it.each([0, 1])("counts the reopened non-breaking space with %i byte(s) missing 
         dom.window.close();
     }
 });
+
+it("reopens photo permissions and sends them only for an image upload area", () => {
+    const html = editorHtml.replace('<option value="31">Nome</option>',
+        '<option value="31">Nome</option><option value="32" data-preview-photo>Arte</option>')
+        .replace('<select name="font">', '<div data-preview-text-settings><select name="font">')
+        .replace('<button type="button" data-remove-area>', `</div>
+            <fieldset data-preview-photo-settings hidden disabled>
+                <input name="photoPosition" type="checkbox"><input name="photoScale" type="checkbox">
+                <input name="photoCrop" type="checkbox"><input name="photoRotate" type="checkbox">
+            </fieldset><button type="button" data-remove-area>`);
+    const photo = {position: true, scale: false, crop: true, rotate: false};
+    const {dom, form} = setup([{name: "Frente", imageId: 11, areas: [{...area, fieldId: 32, photo}]}], html);
+    try {
+        const text = form.querySelector<HTMLElement>('[data-preview-text-settings]')!;
+        const permissions = form.querySelector<HTMLFieldSetElement>('[data-preview-photo-settings]')!;
+        const field = form.querySelector<HTMLSelectElement>('[name="fieldId"]')!;
+        const composition = form.querySelector<HTMLInputElement>('[name="composition"]')!;
+        const submit = () => {
+            expect(form.dispatchEvent(new dom.window.Event("submit", {cancelable: true}))).toBe(true);
+            return JSON.parse(composition.value).faces[0].areas[0];
+        };
+
+        expect(permissions.hidden).toBe(false);
+        expect(text.hidden).toBe(true);
+        expect(submit()).toMatchObject({fieldId: 32, photo});
+        field.value = "31";
+        field.dispatchEvent(new dom.window.Event("change"));
+        expect(permissions.disabled).toBe(true);
+        expect(text.hidden).toBe(false);
+        expect(submit()).toEqual(area);
+    } finally {
+        dom.window.close();
+    }
+});

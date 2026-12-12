@@ -13,7 +13,8 @@ import { normalizedColor, normalizeProperties } from "../shared/properties";
 import { messages } from "../shared/i18n";
 import { createCartImageRenderer } from "./cart-images";
 import { PersonalizationFields, SDK_MARKER_ID } from "./PersonalizationFields";
-import { LIVE_PREVIEW_SLOT, livePreview, previewUsesField } from "./LivePreview";
+import { LIVE_PREVIEW_SLOT, livePreview, previewPhotoUploads, previewUsesField } from "./LivePreview";
+import { createBuyerPhotoPreview, verifyUnseenPhotos } from "./BuyerPhotoPreview";
 import { buyerUploadField, resetBuyerUploadFields } from "./BuyerUploadField";
 import { createBuyerUploads } from "./buyer-uploads";
 import { type FieldError, type ValueMap, hasAnyValue, toCartProperties, validate } from "./values";
@@ -63,6 +64,11 @@ let submitted: { product: number; variant: number | undefined; generation: numbe
 let inFlightProduct: number | null = null;
 let previewRendered = false;
 let previewFace = 0;
+let photoPreview: ReturnType<typeof createBuyerPhotoPreview>;
+
+function draftFingerprint() {
+    return JSON.stringify([values, photoPreview.adjustments()]);
+}
 
 /** Ultimo desfecho do syncProduct, enviado no beacon de diagnostico. */
 let outcome = "boot";
@@ -72,6 +78,7 @@ export function App(nube: NubeSDK) {
 	// Sem este opt-in a plataforma nunca dispara cart:before_update.
 	nube.send("config:set", () => ({ config: { handle_cart_before_update: true } }));
     cartAdder = createCartAdder(nube);
+    photoPreview = createBuyerPhotoPreview(nube);
     complements = createComplements(nube, cartAdder, () => render(nube));
     const quickBuy = installQuickBuy(nube, cartAdder);
 
@@ -116,7 +123,7 @@ export function App(nube: NubeSDK) {
         const confirmed = matches(added.properties) || (!!sent.properties[COMPOSITION_PROPERTY]
             && (state.cart?.items ?? []).filter(item => item.product_id === sent.product && item.variant_id === sent.variant
                 && matches(item.properties)).length === 1);
-        if (!confirmed || sent.values !== JSON.stringify(values)) {
+        if (!confirmed || sent.values !== draftFingerprint()) {
             directMessage = config.locale.startsWith("es")
                 ? "Revisá la personalización en el carrito. Conservamos los datos ingresados."
                 : "Confira a personalização no carrinho. Mantivemos os dados preenchidos.";
@@ -149,6 +156,7 @@ function clearPurchasedValues(nube: NubeSDK) {
         }
     }
     values = {};
+    photoPreview.clear();
     errors = [];
 }
 
@@ -228,6 +236,7 @@ function setVariant(nube: NubeSDK, next: number | null) {
 
 function clearLivePreview(nube: NubeSDK) {
     previewFace = 0;
+    photoPreview.clear();
     if (!previewRendered) return;
     previewRendered = false;
     nube.clearSlot(LIVE_PREVIEW_SLOT);
@@ -239,11 +248,15 @@ function renderLivePreview(nube: NubeSDK) {
         return;
     }
     const generation = draftGeneration;
+    const selected = selectedVariantId(nube);
+    const photoContext = store && productId ? {store, product: productId, variant: selected,
+        locale: config.locale, refresh: () => renderLivePreview(nube)} : undefined;
     const component = livePreview(config, values, previewFace, next => {
         if (generation !== draftGeneration || previewFace === next) return;
         previewFace = next;
         renderLivePreview(nube);
-    }, selectedVariantId(nube));
+    }, selected, photoContext ? (face, index, area, label, value) =>
+        photoPreview.render(photoContext, face, index, area, label, value) : undefined);
     if (!component) {
         clearLivePreview(nube);
         return;
@@ -269,7 +282,13 @@ function render(nube: NubeSDK) {
             locale={config.locale}
             upload={field => buyerUploadField(nube,store!,productId!,field,String(values[field.propertyName || field.label] || ""),value => {
                 if(productId!==renderProduct || draftGeneration!==renderGeneration) return;
-                values[field.propertyName || field.label]=value; errors=errors.filter(e => e.propertyName !== (field.propertyName || field.label));
+                const key = field.propertyName || field.label;
+                if (value !== values[key]) {
+                    photoPreview.clear(field.id);
+                    values[key] = value;
+                    if (previewUsesField(config, previewFace, key)) renderLivePreview(nube);
+                }
+                errors = errors.filter(error => error.propertyName !== key);
             }, () => render(nube), !config.variantRestricted)}
 			onValueChange={(key, value, refresh = true) => {
                 if (productId !== renderProduct || draftGeneration !== renderGeneration) return;
@@ -404,6 +423,20 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 
 	const properties = toCartProperties(activeFields, values, eligibleVariant);
     const revision = personalizationAllowed(config, eligibleVariant) && state?.location?.page?.type === "product" ? config.livePreviewRevision : undefined;
+    const photoContext = revision && store && productId ? {
+        store, product: productId, variant: payload.item?.variant_id ?? selectedVariantId(nube),
+    } : undefined;
+    const photoUploads = photoContext ? previewPhotoUploads(config, values) : [];
+    const photoReadiness = () => photoContext ? photoPreview.readiness(photoContext, photoUploads) : undefined;
+    const showPhotoError = () => {
+        directMessage = messages(config.locale).livePreviewPhoto.wait;
+        render(nube);
+    };
+    if (photoReadiness()?.blocked) {
+        showPhotoError();
+        respond(nube, requestId, false, "preview_image_unavailable");
+        return;
+    }
     if (!revision && config.variantRestricted && config.fields.length && conflictsWithCart(state, productId, requestedVariant ?? variantId, properties)) {
         const conflictMessage = config.locale.startsWith("es")
             ? "Esta variante ya está en el carrito con otros datos. Revisá el carrito antes de continuar."
@@ -424,10 +457,11 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
         const checkedGeneration = draftGeneration;
         const checkedVariant = selectedVariantId(nube);
         const variant = payload.item?.variant_id ?? checkedVariant;
-        const checkedValues = JSON.stringify(values);
+        const checkedValues = draftFingerprint();
+        const adjustments = photoPreview.adjustments();
         const current = () => store === checkedStore && productId === checkedProduct
             && draftGeneration === checkedGeneration && selectedVariantId(nube) === checkedVariant
-            && JSON.stringify(values) === checkedValues;
+            && draftFingerprint() === checkedValues;
         const client = uploads.length
             ? createBuyerUploads(checkedStore, checkedProduct, nube.getBrowserAPIs().asyncSessionStorage) : null;
         void Promise.all(activeFields.filter(field => field.fieldType === "FILE_UPLOAD")
@@ -437,10 +471,19 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
                 if (revision) {
                     if (!variant) throw new Error();
                     const headers: Record<string, string> = {"Content-Type": "application/json"};
-                    if (client) headers["X-Upload-Session"] = await client.sessionToken();
+                    const token = client ? await client.sessionToken() : undefined;
+                    if (token) headers["X-Upload-Session"] = token;
+                    if (!current()) return;
+                    const readiness = photoReadiness();
+                    if (readiness?.blocked) { showPhotoError(); return; }
+                    if (readiness?.unchecked.length) {
+                        const verified = token && await verifyUnseenPhotos(checkedStore, readiness.unchecked, token).catch(() => false);
+                        if (!current()) return;
+                        if (!verified || photoReadiness()?.blocked) { showPhotoError(); return; }
+                    }
                     const response = await fetch(`${appOrigin()}/public/stores/${checkedStore}/buyer-uploads/composition`, {
                         method: "POST", credentials: "omit", headers,
-                        body: JSON.stringify({productId: checkedProduct, variantId: variant, revision, properties}),
+                        body: JSON.stringify({productId: checkedProduct, variantId: variant, revision, properties, ...(adjustments.length ? {adjustments} : {})}),
                     });
                     if (!response.ok) throw new Error();
                     const {reference} = await response.json();
@@ -450,6 +493,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
                     properties[COMPOSITION_PROPERTY] = reference;
                 }
                 if (current()) {
+                    if (photoReadiness()?.blocked) { showPhotoError(); return; }
                     errors = [];
                     directMessage = "";
                     reissue(nube, payload, properties);
@@ -509,9 +553,9 @@ function reissue(
         render(nube);
         return;
     }
-    const sentValues = JSON.stringify(values);
+    const sentValues = draftFingerprint();
     if (complements.add({product_id, variant_id, quantity, properties}, () => {
-        if (sentValues === JSON.stringify(values)) clearPurchasedValues(nube);
+        if (sentValues === draftFingerprint()) clearPurchasedValues(nube);
     })) return;
     submitted = {product: product_id, variant: variant_id, generation: draftGeneration,
         values: sentValues, properties: {...properties}};

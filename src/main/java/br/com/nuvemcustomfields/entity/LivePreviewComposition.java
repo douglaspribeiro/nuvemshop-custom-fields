@@ -46,17 +46,40 @@ public record LivePreviewComposition(List<Face> faces) {
         }
 
         public LivePreview legacy() {
-            Area area = areas.getFirst();
+            Area area = areas.stream().filter(candidate -> candidate.photo() == null).findFirst().orElse(null);
+            if (area == null) return null;
             return new LivePreview(imageId, imageUrl, area.fieldId(), area.left(), area.top(), area.width(), area.height());
+        }
+    }
+
+    public record PhotoPermissions(boolean position, boolean scale, boolean crop, boolean rotate) {}
+
+    public record PhotoPose(int x, int y, int zoom, boolean crop, int rotation) {
+        public static final PhotoPose DEFAULT = new PhotoPose(0, 0, 100, false, 0);
+
+        public boolean allowed(PhotoPermissions permissions) {
+            return x >= -50 && x <= 50 && y >= -50 && y <= 50 && zoom >= 100 && zoom <= 200
+                    && rotation >= -90 && rotation <= 90
+                    && (permissions.position() || (x == 0 && y == 0))
+                    && (permissions.scale() || zoom == 100)
+                    && (permissions.crop() || !crop)
+                    && (permissions.rotate() || rotation == 0);
         }
     }
 
     /** Size is a percentage of image width. Rotation is in degrees and curve in percentage points. */
     public record Area(Long fieldId, Integer left, Integer top, Integer width, Integer height,
-                       Font font, String color, Integer size, Alignment alignment, Integer rotation, Integer curve) {
-        boolean valid() {
-            return fieldId != null && fieldId > 0 && LivePreview.areaFits(left, top, width, height)
-                    && font != null && color != null && color.matches("#[a-fA-F0-9]{6}") && within(size, 2, 15)
+                       Font font, String color, Integer size, Alignment alignment, Integer rotation, Integer curve,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) PhotoPermissions photo) {
+        public Area(Long fieldId, Integer left, Integer top, Integer width, Integer height,
+                    Font font, String color, Integer size, Alignment alignment, Integer rotation, Integer curve) {
+            this(fieldId, left, top, width, height, font, color, size, alignment, rotation, curve, null);
+        }
+
+        boolean valid(Set<Long> textFields, Set<Long> photoFields) {
+            if (fieldId == null || fieldId <= 0 || !LivePreview.areaFits(left, top, width, height)) return false;
+            if (photo != null) return photoFields.contains(fieldId);
+            return textFields.contains(fieldId) && font != null && color != null && color.matches("#[a-fA-F0-9]{6}") && within(size, 2, 15)
                     && alignment != null && within(rotation, -90, 90) && within(curve, -60, 60);
         }
 
@@ -99,6 +122,11 @@ public record LivePreviewComposition(List<Face> faces) {
 
     /** Canonicalize only after all faces and areas are checked. Image URLs come from the store catalog. */
     public LivePreviewComposition validated(Set<Long> fieldIds, Function<Long, String> catalogUrl, Set<Long> variantIds) {
+        return validated(fieldIds, Set.of(), catalogUrl, variantIds);
+    }
+
+    public LivePreviewComposition validated(Set<Long> textFields, Set<Long> photoFields,
+                                             Function<Long, String> catalogUrl, Set<Long> variantIds) {
         if (faces == null || faces.isEmpty() || faces.size() > MAX_FACES) throw invalid();
         Set<String> names = new HashSet<>();
         return new LivePreviewComposition(faces.stream().map(face -> {
@@ -109,7 +137,7 @@ public record LivePreviewComposition(List<Face> faces) {
                     || !names.add(name.toLowerCase(Locale.ROOT))) throw invalid();
             String url = catalogUrl.apply(face.imageId);
             if (!LivePreview.validImageUrl(url) || face.areas.stream().anyMatch(
-                    area -> area == null || !area.valid() || !fieldIds.contains(area.fieldId))) throw invalid();
+                    area -> area == null || !area.valid(textFields, photoFields))) throw invalid();
             return new Face(name, face.imageId, url, List.copyOf(face.areas),
                     validatedVariantImages(face.variantImages, catalogUrl, variantIds));
         }).toList());
@@ -128,12 +156,16 @@ public record LivePreviewComposition(List<Face> faces) {
     }
 
     public List<Face> visible(Set<Long> fieldIds, Set<Long> allowedVariants) {
+        return visible(fieldIds, Set.of(), allowedVariants);
+    }
+
+    public List<Face> visible(Set<Long> textFields, Set<Long> photoFields, Set<Long> allowedVariants) {
         if (faces == null || faces.size() > MAX_FACES) return List.of();
         return faces.stream()
                 .filter(face -> face != null && face.name != null && !face.name.isBlank()
                         && LivePreview.validImageUrl(face.imageUrl) && face.areas != null && face.areas.size() <= MAX_AREAS)
                 .map(face -> new Face(face.name, face.imageId, face.imageUrl, face.areas.stream()
-                        .filter(area -> area != null && area.valid() && fieldIds.contains(area.fieldId)).toList(),
+                        .filter(area -> area != null && area.valid(textFields, photoFields)).toList(),
                         face.variantImages.stream().filter(image -> image != null && image.variantId() != null
                                 && image.variantId() > 0 && image.imageId() != null && image.imageId() > 0
                                 && LivePreview.validImageUrl(image.imageUrl())
