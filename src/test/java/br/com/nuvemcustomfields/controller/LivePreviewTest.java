@@ -237,6 +237,8 @@ class LivePreviewTest {
         var catalog = List.of(new LivePreviewService.CatalogImage(123L, saved.imageUrl(), 1),
                 new LivePreviewService.CatalogImage(456L, "https://cdn.example.test/back.jpg", 2));
         var draft = new LivePreviewComposition(List.of(front, back));
+        ownerRule.setVariantRestricted(true);
+        ownerRule.setVariantIds(List.of(987L));
         service.saveComposition(owner, 45L, draft, catalog);
         assertThatThrownBy(() -> service.saveComposition(store(8L), 45L, draft, catalog))
                 .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
@@ -246,6 +248,8 @@ class LivePreviewTest {
         assertThat(result.livePreviewFaces().getLast().imageUrl()).isEqualTo("https://cdn.example.test/back.jpg");
         assertThat(result.livePreviewFaces().getLast().areas()).containsExactly(curve);
         assertThat(result.withComplements().livePreviewFaces()).isEqualTo(result.livePreviewFaces());
+        assertThat(result.withComplements().variantRestricted()).isTrue();
+        assertThat(result.withComplements().variantIds()).containsExactly(987L);
         assertThat(result.livePreview().imageUrl()).isEqualTo(saved.imageUrl());
         ownerRule.getFields().getFirst().setFieldType(FieldType.NUMBER);
         var withoutText = publicController(stores, limits).getFields(7L, 45L, "", new MockHttpServletRequest());

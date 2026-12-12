@@ -71,6 +71,7 @@ export type PersonalizationConfig = {
     complements?: boolean;
     livePreview?: LivePreviewConfig;
     livePreviewFaces?: LivePreviewFace[];
+    livePreviewRevision?: string;
 	fields: PersonalizationField[];
 	style: PersonalizationStyle;
 	locale: string;
@@ -163,12 +164,14 @@ function normalize(config: PersonalizationConfig): PersonalizationConfig {
 	return {
 		enabled: true,
         complements: config.complements === true,
-        ...(config.livePreview && validPreviewArea(config.livePreview) && validPreviewImage(config.livePreview.imageUrl)
-            ? {livePreview: config.livePreview} : {}),
-        ...(config.livePreviewFaces ? {livePreviewFaces: normalizePreviewFaces(config.livePreviewFaces)} : {}),
         variantRestricted: config.variantRestricted === true,
         independentVariants: config.variantFields != null,
         variantIds: (config.variantIds ?? []).filter(id => Number.isSafeInteger(id) && id > 0),
+        ...(config.livePreview && validPreviewArea(config.livePreview) && validPreviewImage(config.livePreview.imageUrl)
+            ? {livePreview: config.livePreview} : {}),
+        ...(config.livePreviewFaces ? {livePreviewFaces: normalizePreviewFaces(config.livePreviewFaces)} : {}),
+        ...(typeof config.livePreviewRevision === "string" && /^[a-f0-9]{64}$/.test(config.livePreviewRevision)
+            ? {livePreviewRevision: config.livePreviewRevision} : {}),
 		fields: (fieldList ?? []).filter((field) => !!field?.label).map(field => ({
             ...field,
             locale: config.locale,

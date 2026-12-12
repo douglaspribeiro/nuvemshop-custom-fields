@@ -111,11 +111,12 @@ public class ProductionItemService {
     private final TransactionTemplate transactions;
     private final ReportService reports;
     private final BuyerUploadOrders attachments;
+    private final LivePreviewPurchases compositions;
     private final ObjectMapper json;
 
     public ProductionItemService(JdbcTemplate jdbc, StoreRepository stores, TransactionTemplate transactions,
                                  ReportService reports, ObjectMapper json, NuvemshopApiClient api, ProductionAccessService access,
-                                 ProductionMediaService media, BuyerUploadOrders attachments) {
+                                 ProductionMediaService media, BuyerUploadOrders attachments, LivePreviewPurchases compositions) {
         this.jdbc = jdbc;
         this.stores = stores;
         this.transactions = transactions;
@@ -125,6 +126,7 @@ public class ProductionItemService {
         this.access = access;
         this.media = media;
         this.attachments = attachments;
+        this.compositions = compositions;
     }
 
     public void synchronize(long storeId, JsonNode order) {
@@ -185,6 +187,7 @@ public class ProductionItemService {
             if (existing.stream().anyMatch(item -> item.updatedAt().isAfter(updatedAt))) return;
 
             if (reprocessing) attachments.reprocess(store.getStoreId(), order);
+            compositions.reconcile(store.getStoreId(), orderId, order, createdAt);
             Map<Long, Source> lines = sources(store, order, orderId, createdAt);
             boolean complete = lines.size() == order.path("products").size();
             for (Stored record : existing) {
@@ -299,22 +302,39 @@ public class ProductionItemService {
 
     public List<Upload> files(Store store, Item item) {
         OrderProductionService.requireUltra(store);
-        return jdbc.query("""
+        var attachments = jdbc.query("""
                 select id,original_name from buyer_uploads
                 where store_id=? and order_id=? and order_item_id=? and state='ORDERED'
                 and expires_at>current_timestamp(6) order by created_at,id
                 """, (rs, row) -> new Upload(rs.getString(1), rs.getString(2)), store.getStoreId(),
                 item.key().orderId(), item.key().itemId());
+        var composition = jdbc.queryForList("""
+                select id from live_preview_purchases where store_id=? and order_id=? and item_id=?
+                and expires_at>current_timestamp(6)
+                """, String.class, store.getStoreId(), item.key().orderId(), item.key().itemId());
+        if (composition.isEmpty()) return attachments;
+        var files = new ArrayList<>(attachments);
+        files.add(new Upload(composition.getFirst(), "composicao.json"));
+        return List.copyOf(files);
+    }
+
+    public String compositionFile(Store store, Item item, String id) {
+        OrderProductionService.requireUltra(store);
+        return compositions.snapshot(store.getStoreId(), item.key().orderId(), item.key().itemId(), id);
     }
 
     public Map<Key, Integer> fileCounts(Store store, OrderProductionService.Window window) {
         OrderProductionService.requireUltra(store);
         Map<Key, Integer> counts = new HashMap<>();
         jdbc.query("""
-                select p.order_id,p.item_id,count(u.id) from production_items p join buyer_uploads u
-                on u.store_id=p.store_id and u.order_id=p.order_id and u.order_item_id=p.item_id
+                select p.order_id,p.item_id,count(u.id)+count(distinct c.id)
+                from production_items p
+                left join buyer_uploads u on u.store_id=p.store_id and u.order_id=p.order_id and u.order_item_id=p.item_id
+                    and u.state='ORDERED' and u.expires_at>current_timestamp(6)
+                left join live_preview_purchases c on c.store_id=p.store_id and c.order_id=p.order_id and c.item_id=p.item_id
+                    and c.expires_at>current_timestamp(6)
                 where p.store_id=? and p.order_created_at>=? and p.order_created_at<?
-                and u.state='ORDERED' and u.expires_at>current_timestamp(6)
+                    and (u.id is not null or c.id is not null)
                 group by p.order_id,p.item_id
                 """, rs -> {
             counts.put(new Key(rs.getLong(1), rs.getLong(2)), rs.getInt(3));

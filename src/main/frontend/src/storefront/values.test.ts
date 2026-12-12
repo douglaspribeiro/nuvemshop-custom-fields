@@ -62,6 +62,29 @@ describe("validate", () => {
 		const broken = field({ required: true, validationPattern: "[" });
 		expect(validate([broken], { Nome: "qualquer" })).toEqual([]);
 	});
+
+    it.each([
+        ["^Ana\\sMaria$", "Ana\u00A0Maria", true],
+        ["^Ana[+\\s]Maria$", "Ana\uFEFFMaria", true],
+        ["^Ana\\sMaria$", "Ana\u0085Maria", false],
+        ["^Ana[\\S]Maria$", "Ana\u0085Maria", true],
+        ["^Ana\\SMaria$", "Ana\u00A0Maria", false],
+        ["^Ana[^\\s]Maria$", "Ana\u00A0Maria", false],
+        ["^Ana\\\\sMaria$", "Ana\\sMaria", true],
+        ["^Ana\\wMaria$", "AnaéMaria", false],
+        ["^[A-Z&&\\s]+$", "A&B", true],
+        ["^[A-Z&&\\s]+$", "ANA MARIA", true],
+        ["^[A-Z&&\\s]+$", "A!B", false],
+        ["^[^&&]+$", "A&B", false],
+        ["^[\\]&&]+$", "]&", true],
+        ["^[\\]&&]+$", "A", false],
+        ["^[A-Z[&&]+$", "A[&B", true],
+        ["^[A-Z[&&]+$", "a", false],
+        ["^[A-Z]+&&[A-Z]+$", "A&&B", true],
+        ["^[A-Z]+&&[A-Z]+$", "A&B", false],
+    ])("valida %s contra %j com a mesma regra da confirmação", (validationPattern, value, accepted) => {
+        expect(validate([field({validationPattern})], {Nome: value})).toHaveLength(accepted ? 0 : 1);
+    });
 });
 
 describe("toCartProperties", () => {
