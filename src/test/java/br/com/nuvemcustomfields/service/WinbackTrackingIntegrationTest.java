@@ -37,6 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class WinbackTrackingIntegrationTest {
     private static final long STORE_ID = 991122330L;
     @Autowired StoreRepository stores;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired WinbackOutboxRepository outbox;
     @Autowired WinbackCampaignRepository campaigns;
     @Autowired WinbackEmailRepository emails;
@@ -55,6 +56,12 @@ class WinbackTrackingIntegrationTest {
     WinbackCampaign campaign;
     WinbackOutbox event;
     MimeMessage message;
+
+    @org.junit.jupiter.api.AfterEach
+    void cleanupGuard() {
+        if (org.springframework.test.context.transaction.TestTransaction.isActive()) org.springframework.test.context.transaction.TestTransaction.end();
+        jdbc.update("delete from email_dispatch_once_guard where store_id=?", STORE_ID);
+    }
 
     @BeforeEach
     void setup() {

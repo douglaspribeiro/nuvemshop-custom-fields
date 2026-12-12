@@ -37,7 +37,7 @@ class ConfigurationPauseEmailDispatcherTest {
     @Test void claimsBeforeSendingAndRecordsSuccess() {
         worker.dispatch(); var order=inOrder(queue,emails);
         order.verify(queue).saveAndFlush(row);
-        order.verify(emails).sendAction(eq(12L),contains("pausadas"),contains("continuam salvos"),any(),eq("https://app.example.com/admin/billing"));
+        order.verify(emails).sendAction(eq(12L),contains("pausadas"),contains("continuam salvos"),any(),eq("https://app.example.com/admin/billing"),eq("CONFIGURATION_PAUSE"),any());
         assertThat(row.getState()).isEqualTo(SENT);
     }
     @Test void skipsRecoveredConfiguration() {
@@ -51,15 +51,15 @@ class ConfigurationPauseEmailDispatcherTest {
     @Test void efiRecoveryUsesExistingSamePlanCardForm() {
         when(subscriptions.reactivationPlan(12L)).thenReturn(Optional.of(PlanType.PREMIUM_ULTRA));
         worker.dispatch(); verify(emails).sendAction(eq(12L),any(),any(),any(),
-                eq("https://app.example.com/admin/billing/reactivate?storeId=12"));
+                eq("https://app.example.com/admin/billing/reactivate?storeId=12"),eq("CONFIGURATION_PAUSE"),any());
     }
     @Test void smtpTimeoutNeedsReviewInsteadOfAutomaticResend() {
-        doThrow(new IllegalStateException("timeout")).when(emails).sendAction(any(),any(),any(),any(),any());
+        doThrow(new IllegalStateException("timeout")).when(emails).sendAction(any(),any(),any(),any(),any(),eq("CONFIGURATION_PAUSE"),any());
         worker.dispatch(); assertThat(row.getState()).isEqualTo(REVIEW);
-        verify(emails,times(1)).sendAction(any(),any(),any(),any(),any());
+        verify(emails,times(1)).sendAction(any(),any(),any(),any(),any(),eq("CONFIGURATION_PAUSE"),any());
     }
     @Test void validationFailureIsVisibleAndNeverReportedAsSent() {
-        doThrow(new IllegalArgumentException("missing recipient")).when(emails).sendAction(any(),any(),any(),any(),any());
+        doThrow(new IllegalArgumentException("missing recipient")).when(emails).sendAction(any(),any(),any(),any(),any(),eq("CONFIGURATION_PAUSE"),any());
         worker.dispatch(); assertThat(row.getState()).isEqualTo(FAILED);
     }
     @Test void spanishNoticeDescribesActualPauseAndNoFalseDeadline() {

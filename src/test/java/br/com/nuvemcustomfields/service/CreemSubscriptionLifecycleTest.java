@@ -125,7 +125,7 @@ class CreemSubscriptionLifecycleTest {
         when(queue.findById(1L)).thenReturn(Optional.of(row));when(queue.saveAndFlush(row)).thenReturn(row);
         new RenewalFailureEmailDispatcher(queue,subscriptions,notices,manager).dispatch();
         assertThat(row.getState()).isEqualTo(RenewalFailureEmail.State.SENT);
-        verify(mail,times(1)).sendAction(eq(42L),contains("renovar"),contains("falha na renovação"),any(),any());
+        verify(mail,times(1)).sendAction(eq(42L),contains("renovar"),contains("falha na renovação"),any(),any(),eq("RENEWAL_FAILURE"),any());
         // A newly confirmed transaction wins even if the remote status has not caught up yet.
         when(gateway.getLatestInvoice("sub_1")).thenReturn(Optional.of(invoice("tran_renewed","paid")));
         service.synchronizeFromSubscription(PaymentProviderType.CREEM,"sub_1");

@@ -12,7 +12,10 @@ import org.springframework.transaction.annotation.*;
 @Service
 public class StoreEmailHistoryService {
     private final JdbcTemplate jdbc;
+    private EmailDispatchGuardService onceGuard;
     public StoreEmailHistoryService(JdbcTemplate jdbc) { this.jdbc=jdbc; }
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setOnceGuard(EmailDispatchGuardService guard) { this.onceGuard=guard; }
 
     public static void identify(MimeMessage mail, long storeId, String category, String sourceKey) throws MessagingException {
         mail.setHeader("X-NCF-Store-ID", Long.toString(storeId));
@@ -40,6 +43,8 @@ public class StoreEmailHistoryService {
             var steps=jdbc.queryForList("select step from nc39_activation_email_outbox where id=?",String.class,Long.valueOf(source.substring(11)));
             if(!steps.isEmpty()) category="ACTIVATION_"+steps.getFirst();
         }
+        if (category==null || category.isBlank()) throw new IllegalStateException("Email without category");
+        if (onceGuard!=null) onceGuard.enforceAtTransport(Long.valueOf(store), category, source);
         jdbc.update("""
             insert into store_email_history(id,store_id,category,source_key,recipient,subject,body,state,attempted_at)
             values(?,?,?,?,?,?,?,'SENDING',?)
