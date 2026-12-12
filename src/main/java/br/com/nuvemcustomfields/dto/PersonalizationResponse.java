@@ -37,7 +37,9 @@ public record PersonalizationResponse(
 
     public record Preview(String imageUrl, Long fieldId, int left, int top, int width, int height) {}
 
-    public record PreviewFace(String name, String imageUrl, List<LivePreviewComposition.Area> areas) {}
+    public record PreviewFace(String name, String imageUrl, List<LivePreviewComposition.Area> areas,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<PreviewVariantImage> variantImages) {}
+    public record PreviewVariantImage(Long variantId, String imageUrl) {}
 
     public PersonalizationResponse withLivePreview(LivePreview value) {
         return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, variantRestricted, variantIds, variantFields, legacy(value), List.of(), livePreviewRevision);
@@ -47,7 +49,8 @@ public record PersonalizationResponse(
         if (faces.isEmpty()) return this;
         return new PersonalizationResponse(enabled, fields, style, locale, paused, complements, variantRestricted, variantIds, variantFields,
                 legacy(faces.getFirst().legacy()),
-                faces.stream().map(face -> new PreviewFace(face.name(), face.imageUrl(), face.areas())).toList(), livePreviewRevision);
+                faces.stream().map(face -> new PreviewFace(face.name(), face.imageUrl(), face.areas(),
+                        face.variantImages().stream().map(image -> new PreviewVariantImage(image.variantId(), image.imageUrl())).toList())).toList(), livePreviewRevision);
     }
 
     public PersonalizationResponse withLivePreviewRevision(String revision) {

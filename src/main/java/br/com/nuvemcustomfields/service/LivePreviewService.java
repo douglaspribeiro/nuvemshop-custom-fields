@@ -41,10 +41,13 @@ public class LivePreviewService {
 
     public record CatalogImage(long id, String url, int position) {}
 
-    public List<CatalogImage> images(Store store, Long productId) {
+    public record Catalog(List<CatalogImage> images, List<NuvemshopApiClient.ProductVariant> variants) {}
+
+    public Catalog catalog(Store store, Long productId) {
         if (!available(store)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var product = api.getCatalogProduct(store, productId);
         var images = new ArrayList<CatalogImage>();
-        for (var node : api.getCatalogProduct(store, productId).path("images")) {
+        for (var node : product.path("images")) {
             long id = node.path("id").asLong();
             String url = node.path("src").asText("").strip();
             if (url.startsWith("http://")) url = "https://" + url.substring("http://".length());
@@ -52,7 +55,14 @@ public class LivePreviewService {
                 images.add(new CatalogImage(id, url, node.path("position").asInt(images.size() + 1)));
             }
         }
-        return images.stream().sorted(Comparator.comparingInt(CatalogImage::position)).toList();
+        return new Catalog(images.stream().sorted(Comparator.comparingInt(CatalogImage::position)).toList(),
+                NuvemshopApiClient.productVariants(store, productId, product));
+    }
+
+    public List<NuvemshopApiClient.ProductVariant> eligibleVariants(PersonalizationRule rule, Catalog catalog) {
+        if (!rule.isVariantRestricted()) return catalog.variants();
+        var eligible = java.util.Set.copyOf(rule.getVariantIds());
+        return catalog.variants().stream().filter(variant -> eligible.contains(variant.id())).toList();
     }
 
     public String editorComposition(PersonalizationRule rule) {
@@ -62,14 +72,18 @@ public class LivePreviewService {
     }
 
     @Transactional
-    public void saveComposition(Store store, Long productId, LivePreviewComposition draft, List<CatalogImage> catalog) {
+    public void saveComposition(Store store, Long productId, LivePreviewComposition draft, Catalog catalog) {
         var rule = requireRule(store, productId);
         var urls = new HashMap<Long, String>();
-        catalog.forEach(image -> urls.putIfAbsent(image.id(), image.url()));
+        catalog.images().forEach(image -> urls.putIfAbsent(image.id(), image.url()));
         var fieldIds = rule.getFields().stream().filter(LivePreview::acceptsField)
                 .map(PersonalizationField::getId).collect(Collectors.toSet());
-        var canonical = draft.validated(fieldIds, urls::get);
-        rule.setLivePreviewFacesJson(canonical.toJson());
+        var variantIds = eligibleVariants(rule, catalog).stream().map(NuvemshopApiClient.ProductVariant::id)
+                .collect(Collectors.toSet());
+        var canonical = draft.validated(fieldIds, urls::get, variantIds);
+        String json = canonical.toJson();
+        LivePreviewComposition.requireFitsStorage(json);
+        rule.setLivePreviewFacesJson(json);
         rule.setLivePreview(canonical.faces().getFirst().legacy());
     }
 
