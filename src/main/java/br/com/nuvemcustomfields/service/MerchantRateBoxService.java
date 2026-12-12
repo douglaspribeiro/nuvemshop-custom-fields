@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.service;
 
 import br.com.nuvemcustomfields.entity.*;
+import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.repository.*;
 import java.time.*;
 import java.util.*;
@@ -10,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MerchantRateBoxService {
     public static final String REVIEW_URL="https://www.nuvemshop.com.br/loja-aplicativos-nuvem/campos-personalizados7/rating";
+    private static final String TIENDANUBE_REVIEW_URL =
+            "https://www.tiendanube.com/tienda-aplicaciones-nube/campos-personalizados7/rating";
     private final StoreRepository stores;
     private final PaymentSubscriptionRepository subscriptions;
     private final MerchantRatingRepository ratings;
@@ -61,14 +64,21 @@ public class MerchantRateBoxService {
         var entry=ratings.findByIdAndStoreId(id,storeId).orElseThrow(()->new IllegalArgumentException("ratebox.unavailable"));
         String text=score==5 || comment==null || comment.isBlank()?null:comment.strip();
         if(entry.getRating()!=null) {
-            if(entry.getRating().equals(score) && Objects.equals(entry.getComment(),text))return saved(score);
+            if(entry.getRating().equals(score) && Objects.equals(entry.getComment(),text))return saved(store,score);
             throw new IllegalArgumentException("ratebox.unavailable");
         }
         if(!eligible(store,now) || entry.getDismissedAt()!=null
                 || !now.isBefore(entry.getDisplayedAt().plus(Duration.ofDays(21))))throw new IllegalArgumentException("ratebox.unavailable");
-        entry.rate(score,text,now);ratings.saveAndFlush(entry);return saved(score);
+        entry.rate(score,text,now);ratings.saveAndFlush(entry);return saved(store,score);
     }
-    private Saved saved(int score){return new Saved(score,score==5?REVIEW_URL:null);}
+
+    private Saved saved(Store store, int score) {
+        if (score != 5) {
+            return new Saved(score, null);
+        }
+        boolean spanish = StoreLocale.ES.equals(StoreLocale.forCountry(store.getStoreCountryCode()));
+        return new Saved(score, spanish ? TIENDANUBE_REVIEW_URL : REVIEW_URL);
+    }
     @Transactional
     public void publicReviewClicked(long storeId,String id) {
         lock(storeId);
