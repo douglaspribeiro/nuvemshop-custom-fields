@@ -36,6 +36,13 @@ class WebhookSecurityServiceTest {
         assertThat(new WebhookSecurityService(properties).isValid(body, "invalid")).isFalse();
     }
 
+    @Test
+    void matchesTheConfiguredAppAndSupportsSignedLegacyEventsWithoutItsId() {
+        assertThat(WebhookSecurityService.matchesApp(100L, "100")).isTrue();
+        assertThat(WebhookSecurityService.matchesApp(200L, "100")).isFalse();
+        assertThat(WebhookSecurityService.matchesApp(null, "100")).isTrue();
+    }
+
     private String hmac(String body, String secret) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));

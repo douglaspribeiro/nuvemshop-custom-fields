@@ -1,10 +1,11 @@
 package br.com.nuvemcustomfields.controller;
 
-import br.com.nuvemcustomfields.dto.WebhookPayload;
 import br.com.nuvemcustomfields.service.LgpdWebhookService;
 import br.com.nuvemcustomfields.service.ProductionItemService;
 import br.com.nuvemcustomfields.service.WebhookLifecycleService;
 import br.com.nuvemcustomfields.service.WebhookSecurityService;
+import br.com.nuvemcustomfields.dto.WebhookPayload;
+import br.com.nuvemcustomfields.restock.RestockAccess;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -25,13 +26,14 @@ class WebhookControllerTest {
     private final LgpdWebhookService lgpdWebhookService = mock(LgpdWebhookService.class);
     private final WebhookLifecycleService lifecycle = mock(WebhookLifecycleService.class);
     private final ProductionItemService production = mock(ProductionItemService.class);
+    private final RestockAccess restock = mock(RestockAccess.class);
     private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new WebhookController(
             new ObjectMapper(),
             securityService,
             lifecycle,
             lgpdWebhookService,
             production,
-            mock(br.com.nuvemcustomfields.restock.RestockAccess.class)
+            restock
     )).build();
 
     @Test
@@ -77,6 +79,38 @@ class WebhookControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(production).synchronize(123L, order);
+    }
+
+    @Test
+    void refusesToDispatchUninstallForAnotherApp() throws Exception {
+        String body = "{\"store_id\":123,\"event\":\"app/uninstalled\",\"id\":200}";
+        when(securityService.isValid(body, "valid")).thenReturn(true);
+        when(securityService.matchesApp(200L)).thenReturn(false);
+
+        mockMvc.perform(post("/webhooks/nuvemshop")
+                        .header("x-linkedstore-hmac-sha256", "valid")
+                        .contentType("application/json")
+                        .content(body))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(lifecycle, restock);
+    }
+
+    @Test
+    void dispatchesSignedLegacyUninstallOnTheNcRoute() throws Exception {
+        String body = "{\"store_id\":123,\"event\":\"app/uninstalled\"}";
+        when(securityService.isValid(body, "valid")).thenReturn(true);
+        when(securityService.matchesApp(null)).thenReturn(true);
+
+        mockMvc.perform(post("/webhooks/nuvemshop")
+                        .header("x-linkedstore-hmac-sha256", "valid")
+                        .contentType("application/json")
+                        .content(body))
+                .andExpect(status().isNoContent());
+
+        var payload = new WebhookPayload(123L, "app/uninstalled", null);
+        verify(lifecycle).handle(payload);
+        verify(restock).ncEvent(payload);
     }
 
     private void assertForwarded(String path, String requestType) throws Exception {

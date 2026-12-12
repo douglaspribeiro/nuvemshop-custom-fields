@@ -22,6 +22,14 @@ public class WebhookSecurityService {
         return isValid(rawBody, hmacHeader, properties.clientSecret());
     }
 
+    public boolean matchesApp(Long appId) {
+        return matchesApp(appId, properties.clientId());
+    }
+
+    public static boolean matchesApp(Long appId, String clientId) {
+        return appId == null || appId.toString().equals(clientId);
+    }
+
     public static boolean isValid(String rawBody, String hmacHeader, String clientSecret) {
         if (hmacHeader == null || hmacHeader.isBlank()) {
             return false;

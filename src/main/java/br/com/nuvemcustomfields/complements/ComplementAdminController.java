@@ -3,7 +3,6 @@ package br.com.nuvemcustomfields.complements;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.i18n.Messages;
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
-import br.com.nuvemcustomfields.service.AdminStoreService;
 import br.com.nuvemcustomfields.service.NuvemshopApiClient;
 import jakarta.servlet.http.HttpSession;
 import java.util.LinkedHashMap;
@@ -24,22 +23,19 @@ public class ComplementAdminController {
     private static final String HOME = "redirect:/admin/apps/complements";
     private static final String CSRF = "complementAdminCsrf";
 
-    private final AdminStoreService stores;
+    private final ComplementAdminAccess access;
     private final NuvemshopApiClient catalog;
     private final ComplementOffers offers;
     private final Messages messages;
     private final NuvemshopProperties properties;
-    private final ComplementInstallations installations;
 
-    public ComplementAdminController(AdminStoreService stores, NuvemshopApiClient catalog,
-                                     ComplementOffers offers, Messages messages, NuvemshopProperties properties,
-                                     ComplementInstallations installations) {
-        this.stores = stores;
+    public ComplementAdminController(ComplementAdminAccess access, NuvemshopApiClient catalog,
+                                     ComplementOffers offers, Messages messages, NuvemshopProperties properties) {
+        this.access = access;
         this.catalog = catalog;
         this.offers = offers;
         this.messages = messages;
         this.properties = properties;
-        this.installations = installations;
     }
 
     @GetMapping
@@ -50,7 +46,7 @@ public class ComplementAdminController {
 
     @GetMapping("/complements")
     public String list(HttpSession session, Model model) {
-        Store store = page(session, model);
+        Store store = page(session, model).store();
         model.addAttribute("offerGroups", offers.list(store.getStoreId()).stream()
                 .collect(Collectors.groupingBy(ComplementOffers.Offer::parentId, LinkedHashMap::new, Collectors.toList())));
         return "admin/complements";
@@ -61,9 +57,9 @@ public class ComplementAdminController {
         if (!ComplementInstallations.standalone(session)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        Store store = page(session, model);
-        model.addAttribute("canReadCatalog", ComplementOffers.hasScope(store, "read_products"));
-        model.addAttribute("canCreateProducts", ComplementOffers.hasScope(store, "write_products"));
+        var context = page(session, model);
+        model.addAttribute("canReadCatalog", context.canReadCatalog());
+        model.addAttribute("canCreateProducts", ComplementOffers.hasScope(context.store(), "write_products"));
         return "admin/complement-settings";
     }
 
@@ -74,10 +70,12 @@ public class ComplementAdminController {
                            @RequestParam(defaultValue = "1") int page,
                            @RequestParam(required = false) String q,
                            HttpSession session, Locale locale, Model model) {
-        Store store = page(session, model);
+        var context = page(session, model);
+        Store store = context.catalogStore();
         boolean canCreate = ComplementOffers.hasScope(store, "write_products");
         model.addAttribute("canCreate", canCreate);
-        model.addAttribute("canReauthorize", !ComplementInstallations.standalone(session) && !canCreate && ComplementOffers.hasScope(properties.scopes(), "write_products"));
+        model.addAttribute("canReauthorize", context.origin() == ComplementAdminAccess.Origin.NC_PILOT
+                && !canCreate && ComplementOffers.hasScope(properties.scopes(), "write_products"));
         model.addAttribute("parentId", parentId);
         model.addAttribute("productId", productId);
         model.addAttribute("creationForm", parentId != null && create && canCreate);
@@ -107,7 +105,7 @@ public class ComplementAdminController {
                        @RequestParam String label, @RequestParam(required = false) String subtitle,
                        @RequestParam String csrf, HttpSession session, Locale locale,
                        RedirectAttributes flash) {
-        Store store = authorized(session, csrf);
+        Store store = authorized(session, csrf).catalogStore();
         try {
             offers.link(store, parentId, productId, variantId, label, subtitle, locale.getLanguage());
             notice(flash, "saved");
@@ -125,7 +123,7 @@ public class ComplementAdminController {
                          @RequestParam(required = false) String subtitle,
                          @ModelAttribute ComplementOffers.NewProduct product, @RequestParam String csrf,
                          HttpSession session, Locale locale, RedirectAttributes flash) {
-        Store store = authorized(session, csrf);
+        Store store = authorized(session, csrf).store();
         try {
             offers.create(store, requestId, parentId, label, subtitle, product, locale.getLanguage());
             notice(flash, "saved");
@@ -143,7 +141,7 @@ public class ComplementAdminController {
     @PostMapping("/complements/{id}/recover")
     public String recover(@PathVariable UUID id, @RequestParam String csrf, HttpSession session,
                           RedirectAttributes flash) {
-        Store store = authorized(session, csrf);
+        Store store = authorized(session, csrf).catalogStore();
         try {
             offers.recover(store, id);
             notice(flash, "saved");
@@ -158,7 +156,7 @@ public class ComplementAdminController {
     @GetMapping("/complements/{id}/preview")
     @ResponseBody
     public Preview preview(@PathVariable UUID id, HttpSession session) {
-        Store store = currentStore(session);
+        Store store = access.require(session).catalogStore();
         var offer = offers.list(store.getStoreId()).stream()
                 .filter(candidate -> candidate.ready() && candidate.id().equals(id.toString())).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -187,7 +185,7 @@ public class ComplementAdminController {
                          @RequestParam(defaultValue = "true") boolean showBorder, @RequestParam(defaultValue = "true") boolean roundedCorners,
                          @RequestParam String csrf,
                          HttpSession session, RedirectAttributes flash) {
-        Store store = authorized(session, csrf);
+        Store store = authorized(session, csrf).store();
         try {
             offers.update(store.getStoreId(), id, label, subtitle, enabled,
                     new ComplementOffers.Appearance(showImage, backgroundColor, textColor, accentColor, showBorder, roundedCorners));
@@ -201,7 +199,7 @@ public class ComplementAdminController {
     @PostMapping("/complements/{id}/remove")
     public String remove(@PathVariable UUID id, @RequestParam String csrf, HttpSession session,
                          RedirectAttributes flash) {
-        Store store = authorized(session, csrf);
+        Store store = authorized(session, csrf).store();
         try {
             offers.remove(store.getStoreId(), id);
             notice(flash, "removed");
@@ -211,25 +209,18 @@ public class ComplementAdminController {
         return HOME;
     }
 
-    private Store currentStore(HttpSession session) {
-        if (session.getAttribute(ComplementInstallations.SESSION_KEY) instanceof Long storeId) {
-            return installations.store(storeId).orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
-        }
-        return stores.requireCurrentStore(session);
-    }
-
-    private Store page(HttpSession session, Model model) {
-        Store store = currentStore(session);
+    private ComplementAdminAccess.Context page(HttpSession session, Model model) {
+        var context = access.require(session);
         if (session.getAttribute(CSRF) == null) session.setAttribute(CSRF, UUID.randomUUID().toString());
         model.addAttribute("csrf", session.getAttribute(CSRF));
-        model.addAttribute("store", store);
-        return store;
+        model.addAttribute("store", context.store());
+        return context;
     }
 
-    private Store authorized(HttpSession session, String token) {
-        Store store = currentStore(session);
+    private ComplementAdminAccess.Context authorized(HttpSession session, String token) {
+        var context = access.require(session);
         if (!token.equals(session.getAttribute(CSRF))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        return store;
+        return context;
     }
 
     private void error(RedirectAttributes flash, ComplementOffers.Invalid ex) {

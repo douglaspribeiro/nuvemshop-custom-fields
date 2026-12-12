@@ -56,6 +56,9 @@ public class WebhookController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
         WebhookPayload payload = objectMapper.readValue(body, WebhookPayload.class);
+        if ("app/uninstalled".equals(payload.event()) && !securityService.matchesApp(payload.id())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         LOGGER.info("webhook.receive.valid event={} store_id={}", payload.event(), payload.storeId());
         var order = lifecycleService.handle(payload);
         if (order != null) productionItems.synchronize(payload.storeId(), order);
