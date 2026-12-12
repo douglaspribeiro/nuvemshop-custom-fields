@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.payment.*;
@@ -58,22 +60,22 @@ class BackofficeStripePlansTest {
         var session=admin(); mvc.perform(get("/backoffice/plans").session(session)); String token=(String)session.getAttribute("planActionToken");
         mvc.perform(create(session,token)).andExpect(flash().attributeExists("error"));
         var operation=publications.findAll().getFirst(); assertThat(operation.getStatus()).isEqualTo("UNKNOWN");
-        mvc.perform(post("/backoffice/plans/stripe/"+operation.getId()+"/resume").session(session).param("actionToken",token)).andExpect(flash().attributeExists("message"));
+        mvc.perform(post("/backoffice/plans/stripe/"+operation.getId()+"/resume").header("Origin", "http://localhost").session(session).param("actionToken",token)).andExpect(flash().attributeExists("message"));
         assertThat(publications.findById(operation.getId()).orElseThrow().getPriceId()).isEqualTo("price_saved");
         verify(gateway,times(2)).createProductAndPrice(anyString(),anyString(),anyString(),any(),any(),eq(operation.getPublicationKey()));
     }
     @Test void requiresAuthenticationAndActionTokenForCreationResumeAndBind() throws Exception {
         mvc.perform(create(new MockHttpSession(),"bad")).andExpect(status().is3xxRedirection());
         mvc.perform(create(admin(),"bad")).andExpect(status().isForbidden());
-        mvc.perform(post("/backoffice/plans/stripe/1/resume").session(admin()).param("actionToken","bad")).andExpect(status().isForbidden());
-        mvc.perform(post("/backoffice/plans/stripe/bind").session(admin()).param("actionToken","bad").param("plan","PREMIUM")
+        mvc.perform(post("/backoffice/plans/stripe/1/resume").header("Origin", "http://localhost").session(admin()).param("actionToken","bad")).andExpect(status().isForbidden());
+        mvc.perform(post("/backoffice/plans/stripe/bind").header("Origin", "http://localhost").session(admin()).param("actionToken","bad").param("plan","PREMIUM")
                 .param("environment","SANDBOX").param("currency","ARS").param("amount","5599").param("priceId","price_saved")).andExpect(status().isForbidden());
         verify(gateway,never()).createProductAndPrice(anyString(),anyString(),anyString(),any(),any(),anyString());
         verify(gateway,never()).validatedProductId(any());
     }
     @Test void bindsAnExistingMonthlyPriceWithoutCreatingAProduct() throws Exception {
         var session=admin(); mvc.perform(get("/backoffice/plans").session(session));
-        mvc.perform(post("/backoffice/plans/stripe/bind").session(session).param("actionToken",(String)session.getAttribute("planActionToken"))
+        mvc.perform(post("/backoffice/plans/stripe/bind").header("Origin", "http://localhost").session(session).param("actionToken",(String)session.getAttribute("planActionToken"))
                 .param("plan","PREMIUM_PLUS").param("environment","SANDBOX").param("currency","ARS").param("amount","8399").param("priceId","price_existing"))
                 .andExpect(flash().attributeExists("message"));
         var price=catalog.findByProviderAndEnvironmentAndCountryCodeIgnoreCaseAndPlan(PaymentProviderType.STRIPE,PaymentEnvironment.SANDBOX,"AR",PlanType.PREMIUM_PLUS).orElseThrow();
@@ -81,8 +83,8 @@ class BackofficeStripePlansTest {
         verify(gateway,never()).createProductAndPrice(anyString(),anyString(),anyString(),any(),any(),anyString());
     }
     org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder create(MockHttpSession session,String token) {
-        return post("/backoffice/plans/stripe/create").session(session).param("actionToken",token).param("plan","PREMIUM")
+        return post("/backoffice/plans/stripe/create").header("Origin", "http://localhost").session(session).param("actionToken",token).param("plan","PREMIUM")
                 .param("environment","SANDBOX").param("name","Essencial").param("description","Mensal").param("currency","ARS").param("amount","5599");
     }
-    MockHttpSession admin() { var session=new MockHttpSession(); session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true); return session; }
+    MockHttpSession admin() { var session=new MockHttpSession(); backofficeAdmin(session); return session; }
 }

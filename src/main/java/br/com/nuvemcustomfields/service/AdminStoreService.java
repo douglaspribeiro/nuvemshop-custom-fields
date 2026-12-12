@@ -27,10 +27,10 @@ public class AdminStoreService {
 
     public Store requireCurrentStore(HttpSession session) {
         Long storeId = (Long) session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY);
-        LOGGER.debug("admin.store.require session_id={} store_id={}", session.getId(), storeId);
+        LOGGER.debug("admin.store.require store_id={}", storeId);
         return storeRepository.findActiveByStoreId(storeId)
                 .orElseThrow(() -> {
-                    LOGGER.error("admin.store.not_found session_id={} store_id={}", session.getId(), storeId);
+                    LOGGER.error("admin.store.not_found store_id={}", storeId);
                     return new IllegalStateException("Loja ativa nao encontrada na sessao.");
                 });
     }

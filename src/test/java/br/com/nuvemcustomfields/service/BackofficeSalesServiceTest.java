@@ -16,8 +16,11 @@ import java.time.Instant;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.atLeastOnce;
 
@@ -60,6 +63,89 @@ class BackofficeSalesServiceTest {
         assertThat(starts.getAllValues().getFirst()).isEqualTo(Instant.parse("2025-07-01T00:00:00Z"));
         assertThat(state.isComplete()).isTrue();
         assertThat(state.getHistoricalThrough()).isEqualTo(state.getLastSyncedAt());
+    }
+
+    @Test
+    void importsNextPageWhenTheFirstPageIsFull() {
+        var stores = mock(StoreRepository.class);
+        var states = mock(StoreSalesSyncRepository.class);
+        var sales = mock(StoreOrderSalesRepository.class);
+        var api = mock(NuvemshopApiClient.class);
+        var store = new Store();
+        store.setStoreId(123L);
+        store.setAccessToken("fixture-token");
+        store.setScope("read_orders");
+        var state = new StoreSalesSync(123L);
+        state.setHistoricalThrough(Instant.now().minusSeconds(3600));
+        when(stores.findAll()).thenReturn(List.of(store));
+        when(states.findAll()).thenReturn(List.of(state));
+        var fullPage = json.createArrayNode();
+        for (int orderId = 1; orderId <= 200; orderId++) {
+            fullPage.addObject().put("id", orderId);
+        }
+        when(api.listOrdersForSales(eq(store), eq(1), eq(200), any(), any(), isNull(), isNull()))
+                .thenReturn(fullPage);
+        when(api.listOrdersForSales(eq(store), eq(2), eq(200), any(), any(), isNull(), isNull()))
+                .thenAnswer(invocation -> {
+                    assertThat(state.isComplete()).isFalse();
+                    return json.createArrayNode();
+                });
+
+        new BackofficeSalesService(stores, sales, states, api, fields).syncOnePendingStore();
+
+        verify(api).listOrdersForSales(eq(store), eq(2), eq(200), any(), any(), isNull(), isNull());
+        assertThat(state.isComplete()).isTrue();
+        assertThat(state.getHistoricalThrough()).isEqualTo(state.getLastSyncedAt());
+    }
+
+    @Test
+    void retriesRecentCompletedStoreAfterCooldownAndClearsErrorOnlyAfterSuccess() {
+        var stores = mock(StoreRepository.class);
+        var states = mock(StoreSalesSyncRepository.class);
+        var api = mock(NuvemshopApiClient.class);
+        var store = new Store();
+        store.setStoreId(123L);
+        store.setAccessToken("new-token");
+        store.setScope("write_orders");
+        var state = new StoreSalesSync(123L);
+        state.setComplete(true);
+        state.setPersonalizedValueBackfilled(true);
+        state.setLastAttemptAt(Instant.now().minusSeconds(7200));
+        var lastSynced = Instant.now().minusSeconds(10800);
+        var historicalThrough = lastSynced.minusSeconds(86400);
+        state.setHistoricalThrough(historicalThrough);
+        state.setLastSyncedAt(lastSynced);
+        state.setLastError("AUTH_REQUIRED");
+        when(stores.findAll()).thenReturn(List.of(store));
+        when(states.findAll()).thenReturn(List.of(state));
+        var emptyOrders = json.createArrayNode();
+        when(api.listOrdersForSales(eq(store), eq(1), anyInt(), isNull(), isNull(),
+                eq(lastSynced.minusSeconds(3600)), any())).thenAnswer(invocation -> {
+            assertThat(state.getLastError()).isEqualTo("AUTH_REQUIRED");
+            throw new org.springframework.web.client.HttpClientErrorException(
+                    org.springframework.http.HttpStatus.TOO_MANY_REQUESTS);
+        }).thenAnswer(invocation -> {
+            assertThat(state.getLastError()).isEqualTo("RATE_LIMITED");
+            return emptyOrders;
+        });
+        var service = new BackofficeSalesService(stores, mock(StoreOrderSalesRepository.class), states, api, fields);
+
+        service.syncOnePendingStore();
+        assertThat(state.getLastError()).isEqualTo("RATE_LIMITED");
+        assertThat(state.getLastSyncedAt()).isEqualTo(lastSynced);
+        assertThat(state.getHistoricalThrough()).isEqualTo(historicalThrough);
+        org.mockito.Mockito.clearInvocations(api, states);
+        service.syncOnePendingStore();
+        verifyNoInteractions(api);
+        verify(states, org.mockito.Mockito.never()).save(any());
+
+        state.setLastAttemptAt(Instant.now().minusSeconds(7200));
+        service.syncOnePendingStore();
+        verify(api).listOrdersForSales(eq(store), eq(1), anyInt(), isNull(), isNull(),
+                eq(lastSynced.minusSeconds(3600)), any());
+        assertThat(state.getLastError()).isNull();
+        assertThat(state.getLastSyncedAt()).isAfter(lastSynced);
+        assertThat(state.getHistoricalThrough()).isEqualTo(historicalThrough);
     }
 
     @org.junit.jupiter.params.ParameterizedTest

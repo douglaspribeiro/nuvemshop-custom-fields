@@ -13,6 +13,7 @@ import { normalizedColor } from "../shared/properties";
 import { messages } from "../shared/i18n";
 import { createCartImageRenderer } from "./cart-images";
 import { PersonalizationFields, SDK_MARKER_ID } from "./PersonalizationFields";
+import { LIVE_PREVIEW_SLOT, livePreview, previewUsesField } from "./LivePreview";
 import { buyerUploadField, resetBuyerUploadFields } from "./BuyerUploadField";
 import { createBuyerUploads } from "./buyer-uploads";
 import { type FieldError, type ValueMap, hasAnyValue, toCartProperties, validate } from "./values";
@@ -59,6 +60,8 @@ let submitted: { product: number; variant: number | undefined; generation: numbe
 
 
 let inFlightProduct: number | null = null;
+let previewRendered = false;
+let previewFace = 0;
 
 /** Ultimo desfecho do syncProduct, enviado no beacon de diagnostico. */
 let outcome = "boot";
@@ -189,6 +192,7 @@ async function syncProduct(nube: NubeSDK, state: NubeSDKState | null) {
     const loadProductGeneration = productGeneration;
     inFlightProduct = nextProduct;
     nube.clearSlot(SLOT);
+    clearLivePreview(nube);
     const nextConfig = await fetchConfig(nextStore, nextProduct);
     if (loadProductGeneration !== productGeneration) return;
     inFlightProduct = null;
@@ -219,7 +223,31 @@ function setVariant(nube: NubeSDK, next: number | null) {
     render(nube);
 }
 
+function clearLivePreview(nube: NubeSDK) {
+    previewFace = 0;
+    if (!previewRendered) return;
+    previewRendered = false;
+    nube.clearSlot(LIVE_PREVIEW_SLOT);
+}
+
+function renderLivePreview(nube: NubeSDK) {
+    const generation = draftGeneration;
+    const component = livePreview(config, values, previewFace, next => {
+        if (generation !== draftGeneration || previewFace === next) return;
+        previewFace = next;
+        renderLivePreview(nube);
+    });
+    if (!component) {
+        clearLivePreview(nube);
+        return;
+    }
+    // The preview has its own slot because replacing the form during input would lose focus.
+    nube.render(LIVE_PREVIEW_SLOT, component);
+    previewRendered = true;
+}
+
 function render(nube: NubeSDK) {
+    renderLivePreview(nube);
     const extraFields = complements.fields();
     if (!config.enabled && !config.paused && !extraFields) { nube.clearSlot(SLOT); return; }
     const renderProduct = productId;
@@ -241,6 +269,7 @@ function render(nube: NubeSDK) {
 				values[key] = value;
                 errors = errors.filter(error => error.propertyName !== key);
                 if (refresh) render(nube);
+                else if (previewUsesField(config, previewFace, key)) renderLivePreview(nube);
 			}}
         /> : config.paused ? <Text>{messages(config.locale).personalizationPaused}</Text> : <Column gap={0} />;
     const content = <Column id={config.enabled ? undefined : SDK_MARKER_ID} gap={8}>{fields}{extraFields ?? <Column gap={0} />}
@@ -314,6 +343,7 @@ function clear(nube: NubeSDK) {
     draftGeneration++; productGeneration++; submitted = null;
     directPending = false; directQuantity = 1; directMessage = "";
 	nube.clearSlot(SLOT);
+    clearLivePreview(nube);
 }
 
 /**

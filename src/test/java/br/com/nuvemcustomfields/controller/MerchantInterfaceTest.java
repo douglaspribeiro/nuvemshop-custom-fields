@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.MerchantInterfacePreference.Choice;
@@ -161,7 +163,8 @@ class MerchantInterfaceTest {
         assertThat(preferences.getChoice(first)).contains(Choice.PREVIEW);
         assertThat(preferences.getChoice(second)).isEmpty();
 
-        session.setAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY, true);
+        backofficeAdmin(session);
+        BackofficeSessionInterceptor.enterStoreMode(session, (Long) session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY));
         overview(session, true, true, false).andExpect(model().attributeDoesNotExist(CSRF));
         mvc.perform(choose(session, "classic").param("csrf", csrf)).andExpect(status().isForbidden());
         assertThat(preferences.getChoice(first)).contains(Choice.PREVIEW);

@@ -202,7 +202,7 @@ public class BackofficeSalesService {
             }
             state.setLastError(syncError(ex));
             syncStates.save(state);
-            LOGGER.warn("backoffice.sales_sync.failed store_id={} error={}", store.getStoreId(), ex.toString());
+            LOGGER.warn("backoffice.sales_sync.failed store_id={} error={}", store.getStoreId(), state.getLastError());
         }
     }
 
@@ -304,10 +304,11 @@ public class BackofficeSalesService {
                 missingPrice ? null : personalizedProductValue.setScale(2, RoundingMode.HALF_UP), currency);
     }
 
-    private static boolean hasReadOrdersScope(String scopes) {
+    static boolean hasReadOrdersScope(String scopes) {
         if (scopes == null) return false;
         for (String scope : scopes.split(",")) {
-            if ("read_orders".equals(scope.strip())) return true;
+            String permission = scope.strip();
+            if ("read_orders".equals(permission) || "write_orders".equals(permission)) return true;
         }
         return false;
     }

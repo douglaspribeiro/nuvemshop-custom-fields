@@ -1,6 +1,6 @@
 # Auditoria da jornada do lojista
 
-Implementação local em 28/10/2026. Tabela `user_journey_audit`, migration V63. Sem cron ou exclusão automática por idade; o prazo de 90 dias fica para implementação futura.
+A coleta da NC-32 usa a tabela `user_journey_audit`, criada pela migration V63. A NC-46 acrescenta uma rotina de retenção desligada por padrão.
 
 ## Eventos registrados
 
@@ -19,7 +19,27 @@ Após OAuth/Nexo, a loja é identificada pela sessão resultante, sem atribuir a
 - Desinstalação (`app/uninstalled`): preserva auditoria.
 - Solicitação `store/redact`: preserva auditoria enquanto aguarda a revisão manual existente.
 - Ação do operador **Excluir loja**, com as proteções existentes do backoffice: apaga auditoria da loja na mesma transação de exclusão dos demais dados.
-- Nenhum job, cron, TTL ou deleção automática por 90 dias nesta versão; registros antigos permanecem.
+- Com a configuração padrão, os eventos permanecem até a exclusão definitiva da loja.
+
+### Retenção por idade (NC-46)
+
+A política proposta preserva 90 períodos de 24 horas. A rotina calcula o corte uma vez por execução em UTC, com precisão de microssegundos como a coluna `occurred_at`. A seleção considera apenas eventos estritamente anteriores ao corte. Eventos no instante do corte e posteriores são preservados. A hora de São Paulo na tela de auditoria é de apresentação.
+
+A configuração `audit.journey.retention.mode` tem três valores. O agendamento usa a instância de processamento em segundo plano e espera uma hora antes da primeira execução e entre execuções.
+
+| Modo | Efeito |
+| --- | --- |
+| `OFF` (padrão) | Nenhuma consulta de retenção. |
+| `SIMULATE` | Lê até 500 identificadores elegíveis, ordenados por data e ID, e registra o corte, a quantidade selecionada e o limite. Uma contagem de 500 indica que o lote atingiu o limite. Rodadas de simulação podem contar os mesmos eventos. |
+| `DELETE` | Exclui somente os IDs selecionados que ainda atendem ao mesmo corte, em uma única transação. Cada rodada processa no máximo 500 eventos. |
+
+A seleção usa o índice temporal da V63. Se outra execução ou a exclusão definitiva da loja já tiver removido parte do lote, a contagem reflete apenas as linhas efetivamente excluídas. Em falha de banco, a rodada termina, registra o tipo de erro e volta a consultar no próximo agendamento. A exclusão definitiva da loja continua removendo toda a sua auditoria, inclusive eventos recentes.
+
+O log `audit.journey.retention.batch` permite revisar o resultado da simulação pelo corte e pelas contagens, sem registrar eventos ou lojas. As métricas `audit.journey.retention.runs`, `audit.journey.retention.selected` e `audit.journey.retention.deleted` registram resultados de rodadas, seleções acumuladas e exclusões confirmadas. Uma rodada com falha aparece em `audit.journey.retention.failed` e no contador de rodadas com `result=failed`.
+
+Antes de autorizar o modo `DELETE`, a operação deve revisar a simulação, avaliar se o limite por hora comporta o volume e confirmar com o responsável pelo produto a política e a preservação de evidências de disputas, inclusive o consumo da auditoria na NC-53. A rotina se restringe à tabela da jornada.
+
+Na homologação, use eventos sintéticos de duas lojas com idades acima e abaixo de 90 dias. Use o corte efetivo registrado no log para conferir a contagem simulada com uma consulta de leitura e verifique que todos os eventos continuam disponíveis. Com mais de 500 elegíveis, a contagem da rodada deve parar em 500.
 
 ## Consulta da linha do tempo
 
@@ -32,7 +52,7 @@ WHERE store_id = :store_id
 ORDER BY occurred_at, id;
 ```
 
-Índices por `(store_id, occurred_at, id)` para rastreio e por `occurred_at` para a futura retenção. `occurred_at` é obrigatório e possui default no banco, além da inicialização na entidade.
+Índices por `(store_id, occurred_at, id)` para rastreio e por `occurred_at` para retenção. `occurred_at` é obrigatório e possui default no banco, além da inicialização na entidade.
 
 São observações de requisições ao servidor a partir da implantação, sem retroatividade. Digitação não enviada, fechamento da aba, preview somente no navegador e motivo subjetivo de abandono não são observados. Uma sequência de requisições não informa a razão de quem desistiu sem explicar. Eventos de plataforma, sincronizações e confirmação financeira continuam nos registros e modelos específicos existentes, sem serem atribuídos ao lojista como cliques.
 
