@@ -62,7 +62,7 @@ describe("SDK storefront without a legacy script", () => {
 			if (found) return found;
 		}
 	}
-	function add(requestId = "native", variant = 101) {
+	function add(requestId = "native", variant: number | null = 101) {
 		listeners.get("cart:before_update")!({ ...state, eventPayload: { request_id: requestId,
 			action: "ADD", item: { product_id: 341531127, variant_id: variant,
 				previous_quantity: 0, new_quantity: 2 } },
@@ -403,6 +403,37 @@ describe("SDK storefront without a legacy script", () => {
         tree = currentTree();
         action(tree)!.onClick!();
         expect(send.mock.calls.find(c => c[0] === "cart:add")![1]().cart.items[0]).toMatchObject({variant_id: 102, properties: {Nome: "Ana"}});
+    });
+
+    it.each(["idea", "patagonia"])("limits the conditional cart guard to the requested variant on %s", async theme => {
+        const fields = [
+            {id: 10, label: "Personalizar", fieldType: "SELECT", options: ["Sim", "Não"]},
+            {id: 11, label: "Nome", fieldType: "TEXT", required: true, options: [],
+                visibilityCondition: {sourceId: 10, option: "Sim"}},
+        ];
+        const product = {id: 341531127, variants: [{id: 101}, {id: 102}]};
+        state = {...state, store: {...state.store, theme}, location: {
+            url: "https://store.test/produtos/caneca/?variant=101",
+            page: {type: "product", data: {product}},
+        }} as unknown as NubeSDKState;
+        vi.mocked(fetch).mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true, variantRestricted: true, variantIds: [101], variantFields: {101: fields},
+        })} as Response);
+        await boot();
+
+        add("plain", 102);
+        add("conditional", 101);
+        add("unknown", 999);
+        add("unspecified", null);
+
+        expect(send.mock.calls.filter(([event]) => event === "cart:before_update:result")
+            .map(([, payload]) => payload().eventPayload)).toEqual([
+            {request_id: "plain", proceed: true, reason: undefined},
+            {request_id: "conditional", proceed: false, reason: "conditional_cart_requires_supported_path"},
+            {request_id: "unknown", proceed: false, reason: "conditional_cart_requires_supported_path"},
+            {request_id: "unspecified", proceed: false, reason: "conditional_cart_requires_supported_path"},
+        ]);
+        expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(false);
     });
 
     it("rejects coincident conditional adds and retains the latest draft after a late confirmation", async () => {

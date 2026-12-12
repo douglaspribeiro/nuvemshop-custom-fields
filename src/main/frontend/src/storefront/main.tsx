@@ -18,7 +18,7 @@ import { createBuyerPhotoPreview, verifyUnseenImages } from "./BuyerPhotoPreview
 import { buyerUploadField, resetBuyerUploadFields } from "./BuyerUploadField";
 import { createBuyerUploads } from "./buyer-uploads";
 import { type FieldError, type ValueMap, hasAnyValue, keyOf, toCartProperties, validate } from "./values";
-import { clearHiddenAnswers, conditionalPurchaseUnavailable, hasFieldConditions, visibleFields } from "./field-visibility";
+import { clearHiddenAnswers, conditionalPurchaseUnavailable, hasCartFieldConditions, hasFieldConditions, visibleFields } from "./field-visibility";
 import { installQuickBuy } from "./quick-buy";
 import { createCartAdder } from "./cart-add";
 import { createComplements, fetchComplements } from "./complements";
@@ -112,7 +112,7 @@ export function App(nube: NubeSDK) {
         const isProductAdd = payload?.action === "ADD" && productId != null
             && (itemProduct == null || itemProduct === productId);
         // A P2 request must never reach the product/variant/delta matcher.
-        if ((isProductAdd && hasFieldConditions(config.fields)) || !quickBuy.intercept(state)) {
+        if ((isProductAdd && cartRequestHasConditions(state, payload.item?.variant_id)) || !quickBuy.intercept(state)) {
             gate(nube, state);
         }
     });
@@ -408,6 +408,14 @@ function clear(nube: NubeSDK) {
     clearLivePreview(nube);
 }
 
+function cartRequestHasConditions(state: NubeSDKState | null, variant: number | null | undefined): boolean {
+    const page = state?.location?.page;
+    const variants = page?.type === "product" && page.data.product.id === productId
+        ? page.data.product.variants ?? [] : [];
+    const requested = variant ?? (variants.length === 1 ? variants[0].id : null);
+    return hasCartFieldConditions(config, variants.some(item => item.id === requested) ? requested : null);
+}
+
 /**
  * Intercepta a adicao nativa ao carrinho. `properties` nao pode ser anexada ao
  * evento nativo, entao cancelamos e reemitimos via `cart:add`, que aceita properties.
@@ -435,7 +443,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 		return;
 	}
 
-    if (hasFieldConditions(config.fields)) {
+    if (cartRequestHasConditions(state, payload.item?.variant_id ?? (direct ? directVariantId : null))) {
         directMessage = conditionalPurchaseUnavailable(config.locale);
         respond(nube, requestId, false, "conditional_cart_requires_supported_path");
         render(nube);

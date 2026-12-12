@@ -1,8 +1,15 @@
-import type { PersonalizationField } from "../shared/config";
+import type { PersonalizationConfig, PersonalizationField } from "../shared/config";
+import { fieldsForVariant } from "../shared/variants";
 import { keyOf, type ValueMap } from "./values";
 
 export function hasFieldConditions(fields: PersonalizationField[]): boolean {
     return fields.some(field => field.visibilityCondition != null);
+}
+
+export function hasCartFieldConditions(config: PersonalizationConfig, variant: number | null | undefined): boolean {
+    // Without a confirmed variant, the add could target any conditional field scope.
+    return hasFieldConditions(variant != null && Number.isSafeInteger(variant) && variant > 0
+        ? fieldsForVariant(config, variant) : config.fields);
 }
 
 export function visibleFields(fields: PersonalizationField[], values: ValueMap): PersonalizationField[] {

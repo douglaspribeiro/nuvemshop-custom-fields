@@ -1,5 +1,5 @@
 import { changesFieldScope, conflictsWithCart, fieldsForVariant, personalizationAllowed } from "../shared/variants";
-import { hasFieldConditions } from "./field-visibility";
+import { hasCartFieldConditions, hasFieldConditions } from "./field-visibility";
 import { Button, Column, NumberField, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import { fetchConfigRequired, safeState, storeId, type PersonalizationConfig } from "../shared/config";
@@ -180,7 +180,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         void policy(shop,id).then(config=>{
             if(safeState(nube)?.location.url!==origin || ownGeneration!==generation){answer(false,"quick_buy_context_changed");return;}
             if(!config.enabled || !config.fields.length){answer(true);return;}
-            if (hasFieldConditions(config.fields)) {
+            if (hasCartFieldConditions(config, payload.item?.variant_id)) {
                 answer(false, "personalization_requires_product_page");
                 redirect(state, id);
                 return;

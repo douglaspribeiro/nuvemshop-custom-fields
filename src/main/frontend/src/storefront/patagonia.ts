@@ -10,7 +10,7 @@ import { langOf } from "../shared/i18n";
 import { normalizedColor } from "../shared/properties";
 import { configureTemporalInput, isTemporal, temporalRestrictionsHint } from "./temporal-fields";
 import { type ValueMap, keyOf, toCartProperties, validate } from "./values";
-import { conditionalPurchaseUnavailable, hasFieldConditions, visibleFields } from "./field-visibility";
+import { conditionalPurchaseUnavailable, hasCartFieldConditions, visibleFields } from "./field-visibility";
 
 type Listener = (state: NubeSDKState) => void;
 /** Interface do barramento na página; diferente do NubeSDK recebido pelo Worker. */
@@ -330,13 +330,13 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		if (page?.type !== "product" || page.data?.product?.id !== productId) return;
 		const root = purchaseRoot();
         if (!root?.contains(button)) return;
-        if (hasFieldConditions(config.fields)) {
+        const chosen = variantFromControls(state, root) ?? variantId;
+        if (hasCartFieldConditions(config, chosen)) {
             event.preventDefault();
             event.stopImmediatePropagation();
             status(conditionalPurchaseUnavailable(config.locale));
             return;
         }
-		const chosen = variantFromControls(state, root) ?? variantId;
 		if (chosen !== variantId) updateVariant(chosen);
 		if (!personalizationAllowed(config, chosen)) {
 			if (!conflictsWithCart(state, productId, chosen, {})) {
@@ -382,8 +382,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
                 await Promise.all(activeFields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>client.ensure(String(values[keyOf(field)] || ""))));
             } catch(error) {status(error instanceof Error?error.message:"Reenvie o arquivo para continuar.");return;}
             finally{verifyingUploads=false;}
-            if(productId!==checkedProduct || disposed || variantId!==checkedVariant || draftGeneration!==checkedDraft
-                    || (hasFieldConditions(config.fields) && JSON.stringify(readValues()) !== JSON.stringify(values))) return;
+            if(productId!==checkedProduct || disposed || variantId!==checkedVariant || draftGeneration!==checkedDraft) return;
         }
         if ((variantFromControls(state) ?? variantId) !== checkedVariant) return;
 		if (!variantId || !page.data.product.variants?.some((variant) => variant.id === variantId)) {
