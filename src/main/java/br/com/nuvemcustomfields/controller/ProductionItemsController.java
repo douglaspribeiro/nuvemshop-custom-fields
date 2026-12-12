@@ -1,9 +1,13 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
+import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.LivePreviewComposition;
+import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.i18n.AppLocaleResolver;
 import br.com.nuvemcustomfields.i18n.Messages;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
+import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.BuyerUploadLedger;
 import br.com.nuvemcustomfields.service.BuyerUploadPolicy;
 import br.com.nuvemcustomfields.service.BuyerUploadService;
@@ -32,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -57,6 +62,8 @@ public class ProductionItemsController {
     private static final String CSRF = "productionCsrf";
 
     private final ProductionAccessService access;
+    private final StoreRepository stores;
+    private final boolean operatorAccessEnabled;
     private final ProductionItemService items;
     private final BuyerUploadService uploads;
     private final ProductionMediaService media;
@@ -66,8 +73,11 @@ public class ProductionItemsController {
 
     public ProductionItemsController(ProductionAccessService access, ProductionItemService items,
                                      BuyerUploadService uploads, ProductionMediaService media, Messages messages,
-                                     ProductionItemExportService exports, LivePreviewArtwork artwork) {
+                                     ProductionItemExportService exports, LivePreviewArtwork artwork, StoreRepository stores,
+                                     @Value("${production.operator-access-enabled:false}") boolean operatorAccessEnabled) {
         this.access = access;
+        this.stores = stores;
+        this.operatorAccessEnabled = operatorAccessEnabled;
         this.items = items;
         this.uploads = uploads;
         this.media = media;
@@ -85,12 +95,15 @@ public class ProductionItemsController {
 
     @GetMapping("/production/login")
     String login(HttpSession session, Model model) {
+        if (session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY) instanceof Long) return "redirect:/production";
+        if (!operatorAccessEnabled) return "redirect:/admin/embedded";
         model.addAttribute("csrf", token(session));
         return "production/login";
     }
 
     @PostMapping("/production/login")
     String login(@RequestParam String credential, @RequestParam String csrf, HttpServletRequest request) {
+        requireOperatorAccess();
         verify(request.getSession(false), csrf);
         var authorization = access.login(credential);
         open(request, authorization.member().id(), authorization.store().getStoreCountryCode());
@@ -99,6 +112,7 @@ public class ProductionItemsController {
 
     @PostMapping("/production/activate")
     String activate(@RequestParam String invitation, @RequestParam String csrf, HttpServletRequest request, Model model) {
+        requireOperatorAccess();
         verify(request.getSession(false), csrf);
         var activation = access.activate(invitation);
         var authorization = access.require(activation.member().id());
@@ -110,6 +124,7 @@ public class ProductionItemsController {
 
     @PostMapping("/production/logout")
     String logout(@RequestParam String csrf, HttpServletRequest request) {
+        requireOperatorAccess();
         var session = request.getSession(false);
         verify(session, csrf);
         if (session.getAttribute(SESSION_MEMBER) != null) session.invalidate();
@@ -181,7 +196,7 @@ public class ProductionItemsController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.filename("face-" + face + "-" + layer + ".png").build().toString())
                 .contentType(MediaType.IMAGE_PNG).contentLength(body.length)
                 .body(output -> {
-                    access.require(authorization.member().id());
+                    recheck(request, authorization);
                     output.write(body);
                 });
     }
@@ -193,7 +208,7 @@ public class ProductionItemsController {
                   @RequestParam String csrf, HttpServletRequest request, RedirectAttributes redirect) {
         var authorization = change(request, csrf);
         items.update(authorization.store(), Map.of(new Key(orderId, itemId), revision), state, priority,
-                dueDate, notes, true, acknowledge, authorization.member().actor());
+                dueDate, notes, true, acknowledge, authorization.actor());
         redirect.addFlashAttribute("saved", true);
         return "redirect:/production/orders/" + orderId + "/items/" + itemId;
     }
@@ -206,7 +221,7 @@ public class ProductionItemsController {
                 @RequestParam String csrf, HttpServletRequest request, RedirectAttributes redirect) {
         var authorization = change(request, csrf);
         items.update(authorization.store(), selected(selection), state, null, null, null,
-                false, false, authorization.member().actor());
+                false, false, authorization.actor());
         redirect.addAttribute("from", from);
         redirect.addAttribute("to", to);
         redirect.addAttribute("order", order);
@@ -256,7 +271,7 @@ public class ProductionItemsController {
         } catch (IOException ex) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "production.export.failed", ex);
         }
-        require(request);
+        recheck(request, authorization);
         var disposition = format.inline() ? ContentDisposition.inline() : ContentDisposition.attachment();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.filename(format.fileName()).build().toString())
@@ -279,7 +294,7 @@ public class ProductionItemsController {
                     .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("composicao.json").build().toString())
                     .contentType(MediaType.APPLICATION_JSON).contentLength(body.length)
                     .body(output -> {
-                        access.require(authorization.member().id());
+                        recheck(request, authorization);
                         output.write(body);
                     });
         }
@@ -297,7 +312,7 @@ public class ProductionItemsController {
                         .filename(file.name(), StandardCharsets.UTF_8).build().toString())
                 .contentType(MediaType.APPLICATION_OCTET_STREAM).contentLength(file.size())
                 .body(output -> {
-                    access.require(authorization.member().id());
+                    recheck(request, authorization);
                     try (var input = uploads.openArchiveFile(file)) { input.transferTo(output); }
                 });
     }
@@ -314,7 +329,7 @@ public class ProductionItemsController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .contentType(MediaType.IMAGE_JPEG)
                 .body(output -> {
-                    access.require(authorization.member().id());
+                    recheck(request, authorization);
                     try (var input = media.open(authorization.store().getStoreId(), id)) { input.transferTo(output); }
                 });
     }
@@ -326,14 +341,14 @@ public class ProductionItemsController {
     @GetMapping("/production/team")
     String team(HttpServletRequest request, Model model) {
         var authorization = view(request, model);
-        model.addAttribute("members", access.roster(authorization.member().id()));
+        model.addAttribute("members", access.roster(authorization.operatorId()));
         return "production/team";
     }
 
     @PostMapping("/production/team/invite")
     String invite(@RequestParam String name, @RequestParam String csrf, HttpServletRequest request, Model model) {
         var manager = change(request, csrf);
-        model.addAttribute("secret", access.inviteOperator(manager.member().id(), name));
+        model.addAttribute("secret", access.inviteOperator(manager.operatorId(), name));
         return "production/code";
     }
 
@@ -341,7 +356,7 @@ public class ProductionItemsController {
     String revoke(@PathVariable String id, @RequestParam String csrf, HttpServletRequest request,
                   RedirectAttributes redirect) {
         var manager = change(request, csrf);
-        access.revokeOperator(manager.member().id(), id);
+        access.revokeOperator(manager.operatorId(), id);
         redirect.addFlashAttribute("saved", true);
         return "redirect:/production/team";
     }
@@ -352,12 +367,14 @@ public class ProductionItemsController {
         String reason = ex.getReason();
         model.addAttribute("error", messages.get(reason != null && (reason.startsWith("production.")
                 || reason.startsWith("admin.dashboard.")) ? reason : "production.item.failed"));
-        model.addAttribute("signIn", request.getSession(false) == null
-                || request.getSession(false).getAttribute(SESSION_MEMBER) == null);
+        var session = request.getSession(false);
+        boolean merchant = session != null && session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY) instanceof Long;
+        model.addAttribute("merchant", merchant);
+        model.addAttribute("signIn", !merchant && (session == null || session.getAttribute(SESSION_MEMBER) == null));
         return "production/error";
     }
 
-    private ProductionAccessService.Access view(HttpServletRequest request, Model model) {
+    private Authorization view(HttpServletRequest request, Model model) {
         var authorization = require(request);
         model.addAttribute("member", authorization.member());
         model.addAttribute("csrf", token(request.getSession(false)));
@@ -366,24 +383,58 @@ public class ProductionItemsController {
         return authorization;
     }
 
-    private ProductionAccessService.Access change(HttpServletRequest request, String csrf) {
+    private Authorization change(HttpServletRequest request, String csrf) {
         verify(request.getSession(false), csrf);
         return require(request);
     }
 
-    private ProductionAccessService.Access require(HttpServletRequest request) {
+    private Authorization require(HttpServletRequest request) {
         var session = request.getSession(false);
-        if (session == null || !(session.getAttribute(SESSION_MEMBER) instanceof String id)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "production.access.denied");
+        if (session == null || Boolean.TRUE.equals(session.getAttribute(BackofficeSessionInterceptor.STORE_MODE_SESSION_KEY))) {
+            throw denied();
         }
+        if (session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY) instanceof Long storeId) {
+            var store = stores.findActiveByStoreId(storeId).orElseThrow(ProductionItemsController::denied);
+            OrderProductionService.requireUltra(store);
+            return new Authorization(store, null);
+        }
+        if (!operatorAccessEnabled || !(session.getAttribute(SESSION_MEMBER) instanceof String id)) throw denied();
         try {
             if (!(session.getAttribute(SESSION_EXPIRY) instanceof Instant expiry) || !Instant.now().isBefore(expiry)) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "production.access.denied");
+                throw denied();
             }
-            return access.require(id);
+            var authorization = access.require(id);
+            return new Authorization(authorization.store(), authorization.member());
         } catch (ResponseStatusException ex) {
             session.invalidate();
             throw ex;
+        }
+    }
+
+    private void requireOperatorAccess() {
+        if (!operatorAccessEnabled) throw denied();
+    }
+
+    private void recheck(HttpServletRequest request, Authorization original) {
+        var current = require(request);
+        if (!Objects.equals(original.store().getStoreId(), current.store().getStoreId())
+                || !Objects.equals(original.member(), current.member())) {
+            throw denied();
+        }
+    }
+
+    private static ResponseStatusException denied() {
+        return new ResponseStatusException(HttpStatus.FORBIDDEN, "production.access.denied");
+    }
+
+    private record Authorization(Store store, ProductionAccessService.Member member) {
+        String operatorId() {
+            if (member == null) throw denied();
+            return member.id();
+        }
+
+        String actor() {
+            return member == null ? "merchant:" + store.getStoreId() : member.actor();
         }
     }
 

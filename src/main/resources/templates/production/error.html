@@ -5,7 +5,8 @@
 <main class="shell">
     <h1 th:text="#{production.access.title}"></h1>
     <p role="alert" class="notice error" th:text="${error}"></p>
-    <a class="button primary" th:href="${signIn ? '/production/login' : '/production'}"
+    <a class="button primary" th:if="${merchant}" th:href="@{/admin/dashboard}" th:text="#{admin.dashboard.title}"></a>
+    <a class="button primary" th:unless="${merchant}" th:href="${signIn ? '/production/login' : '/production'}"
        th:text="${#messages.msg(signIn ? 'production.access.signIn' : 'production.item.queue')}"></a>
 </main>
 </body>

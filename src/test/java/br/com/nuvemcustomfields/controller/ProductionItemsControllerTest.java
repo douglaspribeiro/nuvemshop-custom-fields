@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.dto.PersonalizedOrderSummary;
+import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.i18n.Messages;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -27,6 +28,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.http.HttpStatus;
@@ -46,8 +48,9 @@ class ProductionItemsControllerTest {
     private final BuyerUploadService uploads = mock(BuyerUploadService.class);
     private final ProductionItemExportService exports = mock(ProductionItemExportService.class);
     private final LivePreviewArtwork artwork = mock(LivePreviewArtwork.class);
+    private final StoreRepository stores = mock(StoreRepository.class);
     private final ProductionItemsController controller = new ProductionItemsController(access, items, uploads,
-            mock(ProductionMediaService.class), mock(Messages.class), exports, artwork);
+            mock(ProductionMediaService.class), mock(Messages.class), exports, artwork, stores, true);
     private final Member operator = new Member("operator-1", 10, "Operador", Role.OPERATOR);
 
     @Test
@@ -79,13 +82,13 @@ class ProductionItemsControllerTest {
     }
 
     @Test
-    void appSessionCannotReadProductionAndProductionLoginClearsAppAndBackofficeSessions() throws Exception {
+    void productionOperatorLoginClearsAppAndBackofficeSessions() throws Exception {
         var request = new MockHttpServletRequest();
         var before = request.getSession();
-        before.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, 10L);
-        before.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
         var page = new ExtendedModelMap();
         controller.login(before, page);
+        before.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, 10L);
+        before.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
         assertForbidden(() -> controller.queue(null, null, "", "", "", null, request, new ExtendedModelMap()));
 
         var store = new Store();
@@ -106,6 +109,28 @@ class ProductionItemsControllerTest {
             assertThat(admin.preHandle(request, response, new Object())).isFalse();
             assertThat(response.getRedirectedUrl()).isEqualTo("/production");
         }
+    }
+
+    @Test
+    void merchantSessionOpensUltraProductionWithoutAnOperatorCredential() {
+        var merchantController = new ProductionItemsController(access, items, uploads,
+                mock(ProductionMediaService.class), mock(Messages.class), exports, artwork, stores, false);
+        var request = new MockHttpServletRequest();
+        var session = request.getSession();
+        assertThat(merchantController.login(session, new ExtendedModelMap())).isEqualTo("redirect:/admin/embedded");
+        assertForbidden(() -> merchantController.login("code", "csrf", request));
+        session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, 10L);
+        var store = new Store();
+        store.setStoreId(10L);
+        store.setPlan(PlanType.PREMIUM_ULTRA);
+        when(stores.findActiveByStoreId(10L)).thenReturn(Optional.of(store));
+        var model = new ExtendedModelMap();
+        assertThat(merchantController.queue(null, null, "", "", "", null, request, model)).isEqualTo("production/queue");
+        assertThat(model.get("member")).isNull();
+        assertForbidden(() -> merchantController.team(request, new ExtendedModelMap()));
+        store.setPlan(PlanType.PREMIUM);
+        assertForbidden(() -> merchantController.queue(null, null, "", "", "", null, request, new ExtendedModelMap()));
+        verifyNoInteractions(access);
     }
 
     @Test

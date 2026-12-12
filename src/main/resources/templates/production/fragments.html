@@ -11,8 +11,9 @@
 <header th:fragment="navigation" class="page-header">
     <a class="button" th:href="@{/production}" th:text="#{production.item.queue}"></a>
     <div class="production-filter-actions">
-        <a class="button small" th:if="${member.role().name() == 'MANAGER'}" th:href="@{/production/team}" th:text="#{production.access.team}"></a>
-        <form method="post" th:action="@{/production/logout}">
+        <a class="button small" th:if="${member == null}" th:href="@{/admin/dashboard}" th:text="#{admin.dashboard.title}"></a>
+        <a class="button small" th:if="${member != null and member.role().name() == 'MANAGER'}" th:href="@{/production/team}" th:text="#{production.access.team}"></a>
+        <form th:if="${member != null}" method="post" th:action="@{/production/logout}">
             <input type="hidden" name="csrf" th:value="${csrf}">
             <button class="button small" type="submit" th:text="#{production.access.logout}"></button>
         </form>
