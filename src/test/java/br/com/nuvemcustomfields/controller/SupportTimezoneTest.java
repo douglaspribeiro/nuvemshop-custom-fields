@@ -54,6 +54,7 @@ class SupportTimezoneTest {
         String url = "/backoffice/support/" + ticket.getId() + "/messages";
 
         mvc.perform(multipart(url)
+                        .header("Origin", "http://localhost")
                         .file(new MockMultipartFile("attachments", "carrito.png", "image/png", png))
                         .file(new MockMultipartFile("attachments", "checkout.png", "image/png", png))
                         .param("message", "Capturas adjuntas").session(session))

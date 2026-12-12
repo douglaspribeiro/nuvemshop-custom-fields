@@ -11,7 +11,7 @@ import org.springframework.data.domain.PageRequest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DataJpaTest
+@DataJpaTest(properties = "spring.sql.init.mode=never")
 class UserJourneyAuditRetentionRepositoryTest {
     private static final Instant NOW = Instant.parse("2026-12-11T12:00:00Z");
     private static final Instant ROUTINE_CUTOFF = NOW.minus(30, ChronoUnit.DAYS);

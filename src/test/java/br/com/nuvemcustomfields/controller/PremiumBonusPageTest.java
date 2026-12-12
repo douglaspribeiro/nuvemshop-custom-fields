@@ -273,7 +273,7 @@ class PremiumBonusPageTest {
         mvc.perform(get(path).session(session)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Conceder Essencial")))
                 .andExpect(content().string(containsString("Conceder Pro")));
-        mvc.perform(post(path + "/premium-bonus").param("plan", "PREMIUM").session(session))
+        mvc.perform(post(path + "/premium-bonus").header("Origin", "http://localhost").param("plan", "PREMIUM").session(session))
                 .andExpect(redirectedUrl(path));
         Store saved = stores.findByStoreId(7654321L).orElseThrow();
         assertThat(saved.getEffectivePlan()).isEqualTo(PlanType.PREMIUM);
@@ -285,7 +285,7 @@ class PremiumBonusPageTest {
                 .andExpect(content().string(containsString("Trocar para Pro (manter prazo)")))
                 .andExpect(content().string(not(containsString("Trocar para Essencial"))));
 
-        mvc.perform(post(path + "/premium-bonus").param("plan", "PREMIUM_PLUS").session(session))
+        mvc.perform(post(path + "/premium-bonus").header("Origin", "http://localhost").param("plan", "PREMIUM_PLUS").session(session))
                 .andExpect(redirectedUrl(path))
                 .andExpect(flash().attribute("message", containsString("data de termino foi mantida")));
         saved = stores.findByStoreId(7654321L).orElseThrow();
@@ -365,7 +365,7 @@ class PremiumBonusPageTest {
         String path="/backoffice/stores/7654399";
         mvc.perform(get(path).session(owner)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("value=\"7\"")));
-        mvc.perform(post(path+"/premium-bonus").param("plan","PREMIUM").param("days","7").session(owner))
+        mvc.perform(post(path+"/premium-bonus").header("Origin", "http://localhost").param("plan","PREMIUM").param("days","7").session(owner))
                 .andExpect(redirectedUrl(path)).andExpect(flash().attribute("message",containsString("7 dias")));
         var saved=stores.findByStoreId(7654399L).orElseThrow();var expiration=saved.getPremiumBonusExpiresAt();
         assertThat(java.time.Duration.between(saved.getPremiumBonusStartedAt(),expiration)).isEqualTo(java.time.Duration.ofDays(7));
@@ -373,9 +373,9 @@ class PremiumBonusPageTest {
         mvc.perform(get("/admin").session(merchant)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Você está no plano Essencial por 7 dias.")))
                 .andExpect(content().string(containsString("Restam 7 dias.")));
-        mvc.perform(post(path+"/premium-bonus").param("plan","PREMIUM_PLUS").session(owner)).andExpect(redirectedUrl(path));
+        mvc.perform(post(path+"/premium-bonus").header("Origin", "http://localhost").param("plan","PREMIUM_PLUS").session(owner)).andExpect(redirectedUrl(path));
         assertThat(stores.findByStoreId(7654399L).orElseThrow().getPremiumBonusExpiresAt()).isEqualTo(expiration);
-        mvc.perform(post(path+"/premium-bonus").param("plan","PREMIUM").param("days","8").session(owner))
+        mvc.perform(post(path+"/premium-bonus").header("Origin", "http://localhost").param("plan","PREMIUM").param("days","8").session(owner))
                 .andExpect(flash().attributeExists("error"));
         assertThat(saved.getPremiumBonusExpiresAt()).isEqualTo(expiration);
         verifyNoInteractions(billing);

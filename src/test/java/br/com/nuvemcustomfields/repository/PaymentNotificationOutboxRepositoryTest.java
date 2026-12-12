@@ -13,7 +13,7 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DataJpaTest
+@DataJpaTest(properties = "spring.sql.init.mode=never")
 class PaymentNotificationOutboxRepositoryTest {
     @Autowired PaymentNotificationOutboxRepository outbox;
 

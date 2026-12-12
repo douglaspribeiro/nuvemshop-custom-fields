@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import static org.assertj.core.api.Assertions.*;
 
-@DataJpaTest
+@DataJpaTest(properties = "spring.sql.init.mode=never")
 @Import(PlanCatalogService.class)
 class PlanCatalogServiceTest {
     @Autowired PlanCatalogService catalog;
