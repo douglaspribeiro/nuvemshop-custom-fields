@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Vínculo externo de Mercado Pago | Backoffice</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+</head>
+<body>
+<main class="shell">
+    <header class="panel">
+        <a th:href="@{/backoffice/stores/{storeId}(storeId=${demoStoreId})}">← Loja fictícia</a>
+        <h1>Vínculo externo de Mercado Pago</h1>
+        <p>Homologação local com dados fictícios. O vínculo registra a conferência sem alterar plano, acesso ou cobrança.</p>
+        <form th:action="@{/backoffice/nc-41/mercado-pago}" method="get">
+            <label for="contract">Identificador do contrato fictício</label>
+            <input id="contract" name="contract" maxlength="80" required th:value="${contractId}">
+            <button class="button" type="submit">Conferir prévia</button>
+        </form>
+        <p class="notice error" role="alert" th:if="${error}" th:text="${error}"></p>
+        <p class="notice" role="status" th:if="${message}" th:text="${message}"></p>
+    </header>
+    <section class="panel" th:if="${preview != null}">
+        <h2>Prévia</h2>
+        <dl>
+            <dt>Loja</dt><dd><span th:text="${preview.storeName()}"></span> · <span th:text="${preview.storeId()}"></span></dd>
+            <dt>Plano vigente</dt><dd th:text="${preview.currentPlan().displayName}"></dd>
+            <dt>Contrato</dt><dd th:text="${preview.contract().id()}"></dd>
+            <dt>Conta e ambiente</dt><dd th:text="${preview.contract().account() + ' · ' + preview.contract().environment()}"></dd>
+            <dt>Plano do contrato</dt><dd th:text="${preview.contract().plan().displayName}"></dd>
+            <dt>Valor</dt><dd th:text="${preview.contract().currency() + ' ' + preview.contract().amount()}"></dd>
+            <dt>Situação do contrato</dt><dd th:text="${preview.contract().status()}"></dd>
+            <dt>Pagamento</dt><dd th:text="${preview.contract().payment()}"></dd>
+            <dt>Período coberto</dt><dd th:text="${preview.contract().paidFrom() + ' a ' + preview.contract().paidThrough()}"></dd>
+        </dl>
+        <p class="notice error" th:if="${preview.conflict() != null}" th:text="${preview.conflict()}"></p>
+        <form th:if="${preview.audit() == null and preview.conflict() == null}"
+              th:action="@{/backoffice/nc-41/mercado-pago/link}" method="post">
+            <input type="hidden" name="token" th:value="${formToken}">
+            <input type="hidden" name="contract" th:value="${preview.contract().id()}">
+            <button class="button primary" type="submit">Registrar vínculo fictício</button>
+        </form>
+        <div th:if="${preview.audit() != null}" th:with="audit=${preview.audit()}">
+            <h3>Auditoria</h3>
+            <p>Vínculo registrado por <strong th:text="${audit.linkedBy()}"></strong> em <span th:text="${audit.linkedAt()}"></span>.</p>
+            <p>Evidência sintética <span th:text="${audit.evidence()}"></span>.</p>
+            <p th:if="${audit.unlinkedAt() != null}">Removido por <strong th:text="${audit.unlinkedBy()}"></strong> em <span th:text="${audit.unlinkedAt()}"></span>.</p>
+            <form th:if="${audit.unlinkedAt() == null}"
+                  th:action="@{/backoffice/nc-41/mercado-pago/unlink}" method="post">
+                <input type="hidden" name="token" th:value="${formToken}">
+                <input type="hidden" name="contract" th:value="${preview.contract().id()}">
+                <button class="button" type="submit">Remover vínculo fictício</button>
+            </form>
+        </div>
+    </section>
+</main>
+</body>
+</html>
