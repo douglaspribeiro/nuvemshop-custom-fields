@@ -54,7 +54,7 @@ public class AdminEmbeddedController {
             LOGGER.debug("admin.embedded.session_present store_id={}", id);
             return "redirect:"+OrderFilesLinkController.afterAuthentication(session,id);
         }
-        LOGGER.debug("admin.embedded.open session_id={}", session.getId());
+        LOGGER.debug("admin.embedded.open");
         model.addAttribute("nuvemshopClientId", properties.clientId());
         return "admin/embedded";
     }
@@ -71,8 +71,9 @@ public class AdminEmbeddedController {
             return storeRepository.findActiveByStoreId(storeId)
                     .map(store -> {
                         session.removeAttribute(RestockAccess.SESSION);
+                        BackofficeSessionInterceptor.clearStoreMode(session, false);
                         session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, store.getStoreId());
-                        LOGGER.info("admin.nexo.session.created session_id={} store_id={}", session.getId(), store.getStoreId());
+                        LOGGER.info("admin.nexo.session.created store_id={}", store.getStoreId());
                         return ResponseEntity.ok(Map.<String, Object>of("redirect", OrderFilesLinkController.afterAuthentication(session,store.getStoreId())));
                     })
                     .orElseGet(() -> {

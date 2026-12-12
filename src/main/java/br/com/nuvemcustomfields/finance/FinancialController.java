@@ -1,7 +1,6 @@
 package br.com.nuvemcustomfields.finance;
 
 import br.com.nuvemcustomfields.entity.*;
-import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import jakarta.servlet.http.*;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -27,7 +26,6 @@ public class FinancialController {
     }
     @ModelAttribute public void common(HttpSession session,Model model,HttpServletResponse response){
         response.setHeader("Cache-Control","no-store");
-        if(!Boolean.TRUE.equals(session.getAttribute(BackofficeSessionInterceptor.SESSION_KEY)))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         if(session.getAttribute("financeCsrf")==null)session.setAttribute("financeCsrf",UUID.randomUUID().toString());
         model.addAttribute("labels",Map.ofEntries(Map.entry("PAYMENT","Pagamento confirmado"),Map.entry("RELEASE","Disponibilidade no gateway"),Map.entry("PAYOUT","Repasse"),Map.entry("BANK","Crédito bancário conciliado"),Map.entry("ADJUSTMENT","Ajuste"),Map.entry("CONFIRMED","Confirmado"),Map.entry("PROVIDER","Informado pelo provedor"),Map.entry("ESTIMATED","Estimado"),Map.entry("UNKNOWN","Não informado"),Map.entry("PRODUCTION","Produção"),Map.entry("SANDBOX","Sandbox / teste"),Map.entry("DAILY","Diário"),Map.entry("WEEKLY","Semanal"),Map.entry("FORTNIGHTLY","Quinzenal"),Map.entry("MONTHLY","Mensal"),Map.entry("MANUAL","Sob solicitação")));
         model.addAttribute("csrf",session.getAttribute("financeCsrf"));model.addAttribute("providers",PaymentProviderType.values());

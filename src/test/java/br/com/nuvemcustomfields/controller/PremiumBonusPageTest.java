@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.PlanType;
@@ -265,7 +267,7 @@ class PremiumBonusPageTest {
         store.setStoreCountryCode("BR");
         stores.save(store);
         MockHttpSession session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
         String path = "/backoffice/stores/7654321";
 
         mvc.perform(get(path).session(session)).andExpect(status().isOk())
@@ -359,7 +361,7 @@ class PremiumBonusPageTest {
     }
     @Test void grantsSevenDaysAndPreservesExpirationOnPlanChange() throws Exception {
         Store store=new Store();store.setStoreId(7654399L);store.setAccessToken("test");store.setStoreCountryCode("BR");stores.save(store);
-        var owner=new MockHttpSession();owner.setAttribute(BackofficeSessionInterceptor.SESSION_KEY,true);
+        var owner=new MockHttpSession();backofficeAdmin(owner);
         String path="/backoffice/stores/7654399";
         mvc.perform(get(path).session(owner)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("value=\"7\"")));

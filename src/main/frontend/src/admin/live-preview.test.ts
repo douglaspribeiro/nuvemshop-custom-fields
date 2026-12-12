@@ -1,0 +1,94 @@
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+import { expect, it } from "vitest";
+
+const script = readFileSync(new URL("../../../resources/static/assets/admin-live-preview.js", import.meta.url), "utf8");
+
+const editorHtml = `<form data-live-preview-form data-loading="Carregando" data-error="Falhou" data-invalid="Inválida">
+    <input type="hidden" name="composition">
+    <div data-faces></div>
+    <div data-face-actions hidden><button type="button" data-add-face>Adicionar face</button></div>
+    <p data-composition-status></p>
+    <template data-face-template><fieldset data-face>
+        <legend data-face-title></legend>
+        <input name="faceName" required>
+        <select name="imageId"><option value="">Selecione</option>
+            <option value="11" data-image-url="https://cdn.example.test/front.jpg">Imagem 1</option>
+            <option value="22" data-image-url="https://cdn.example.test/back.jpg">Imagem 2</option>
+        </select>
+        <figure data-live-preview-figure hidden><img data-live-preview-image><div data-areas-overlay></div></figure>
+        <p data-image-status></p><div data-areas></div>
+        <button type="button" data-add-area>Adicionar área</button>
+        <button type="button" data-remove-face>Remover face</button>
+    </fieldset></template>
+    <template data-area-template><fieldset data-area>
+        <select name="fieldId"><option value="">Selecione</option><option value="31">Nome</option></select>
+        <input name="left" type="number"><input name="top" type="number">
+        <input name="width" type="number"><input name="height" type="number">
+        <select name="font"><option>SANS</option><option>SERIF</option></select>
+        <input name="color" type="color"><input name="size" type="number">
+        <select name="alignment"><option>CENTER</option><option>START</option></select>
+        <input name="rotation" type="number"><input name="curve" type="number">
+        <button type="button" data-remove-area>Remover área</button>
+    </fieldset></template>
+</form>`;
+
+function setup(faces: object[]) {
+    const dom = new JSDOM(editorHtml, {runScripts: "outside-only"});
+    const form = dom.window.document.querySelector("form")!;
+    form.dataset.model = JSON.stringify({faces});
+    dom.window.eval(script);
+    return {dom, form};
+}
+
+const area = {fieldId: 31, left: 10, top: 20, width: 70, height: 40, font: "SERIF",
+    color: "#123456", alignment: "START", size: 5, rotation: -20, curve: 35};
+
+it("loads a legacy face, shows image states and blocks a composition outside the image", () => {
+    const {dom, form} = setup([{name: "", imageId: 11, areas: [area]}]);
+    try {
+        expect(form.querySelector("[data-face-title]")?.textContent).toBe("Face 1");
+        expect(form.querySelector<HTMLInputElement>("[name='faceName']")?.value).toBe("Face 1");
+        const figure = form.querySelector("figure")!;
+        const image = form.querySelector("img")!;
+        const status = form.querySelector("[data-image-status]")!;
+        expect(figure.hidden).toBe(true);
+        expect(status.textContent).toBe("Carregando");
+        image.dispatchEvent(new dom.window.Event("load"));
+        expect(figure.hidden).toBe(false);
+        expect(form.querySelector<HTMLSpanElement>("[data-areas-overlay] span")?.style.top).toBe("20%");
+        const left = form.querySelector<HTMLInputElement>("[name='left']")!;
+        left.value = "90";
+        left.dispatchEvent(new dom.window.Event("input", {bubbles: true}));
+        expect(form.querySelector("[data-areas-overlay] span")).toBeNull();
+        expect(form.dispatchEvent(new dom.window.Event("submit", {cancelable: true}))).toBe(false);
+        expect(form.querySelector<HTMLInputElement>("[name='width']")?.validationMessage).toBe("Inválida");
+        image.dispatchEvent(new dom.window.Event("error"));
+        expect(figure.hidden).toBe(true);
+        expect(status.textContent).toBe("Falhou");
+    } finally {
+        dom.window.close();
+    }
+});
+
+it("submits both faces and their text controls and moves keyboard focus when a face is added", () => {
+    const {dom, form} = setup([{name: "Frente", imageId: 11, areas: [area]}]);
+    try {
+        form.querySelector<HTMLButtonElement>("[data-add-face]")!.click();
+        const back = form.querySelectorAll("[data-face]")[1];
+        const name = back.querySelector<HTMLInputElement>("[name='faceName']")!;
+        expect(dom.window.document.activeElement).toBe(name);
+        name.value = "Verso";
+        back.querySelector<HTMLSelectElement>("[name='imageId']")!.value = "22";
+        back.querySelector<HTMLSelectElement>("[name='fieldId']")!.value = "31";
+        back.querySelector<HTMLButtonElement>("[data-add-area]")!.click();
+        expect(back.querySelectorAll("[data-area]")).toHaveLength(2);
+        back.querySelectorAll<HTMLButtonElement>("[data-remove-area]")[1].click();
+        form.dispatchEvent(new dom.window.Event("submit", {cancelable: true}));
+        const payload = JSON.parse(form.querySelector<HTMLInputElement>("[name='composition']")!.value);
+        expect(payload.faces[0]).toEqual({name: "Frente", imageId: 11, areas: [area]});
+        expect(payload.faces[1]).toMatchObject({name: "Verso", imageId: 22, areas: [{fieldId: 31, curve: 0, font: "SANS"}]});
+    } finally {
+        dom.window.close();
+    }
+});

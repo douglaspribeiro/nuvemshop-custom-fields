@@ -33,12 +33,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Uses only randomly named disposable schemas on a loopback test server. Never cleans an existing schema.
  */
 class MysqlMigrationContractIT {
-    @Test void backfillsEmailDispatchesFromPopulatedV110AndBlocksReplay() {
+    @Test void backfillsEmailDispatchesFromPopulatedV118AndBlocksReplay() {
         isolatedDatabase(source -> {
             var jdbc = new JdbcTemplate(source);
             assertThat(jdbc.queryForObject("SELECT @@SESSION.sql_mode", String.class))
                     .contains("STRICT_TRANS_TABLES", "NO_ZERO_DATE");
-            assertThat(flyway(source, "110").migrate().targetSchemaVersion).isEqualTo("110");
+            assertThat(flyway(source, "118").migrate().targetSchemaVersion).isEqualTo("118");
             jdbc.update("INSERT INTO stores(store_id,access_token,plan) VALUES (900099,'fixture','FREE')");
             jdbc.update("""
                     INSERT INTO nc39_activation_email_outbox
@@ -72,9 +72,9 @@ class MysqlMigrationContractIT {
                     """);
             var original = snapshot(jdbc);
 
-            var upgrade = flyway(source, "111");
+            var upgrade = flyway(source, "119");
             var migration = upgrade.migrate();
-            assertThat(migration.targetSchemaVersion).isEqualTo("111");
+            assertThat(migration.targetSchemaVersion).isEqualTo("119");
             assertThat(migration.migrationsExecuted).isEqualTo(1);
             assertThat(upgrade.validateWithResult().validationSuccessful).isTrue();
             assertThat(upgrade.migrate().migrationsExecuted).isZero();

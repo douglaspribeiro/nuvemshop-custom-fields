@@ -61,7 +61,30 @@ public class SupportService {
 
     @Transactional(readOnly = true)
     public List<SupportTicket> allTickets() {
-        return ticketRepository.findAllByOrderByLastMessageAtDesc().stream()
+        return ordered(ticketRepository.findAllByOrderByLastMessageAtDesc());
+    }
+
+    @Transactional(readOnly = true)
+    public List<TicketSummary> customFieldTickets() {
+        return ordered(ticketRepository.findByAppOrderByLastMessageAtDesc(SupportApp.CUSTOM_FIELDS)).stream()
+                .map(TicketSummary::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<TicketSummary> customFieldTicket(Long id) {
+        return ticketRepository.findByIdAndApp(id, SupportApp.CUSTOM_FIELDS).map(TicketSummary::from);
+    }
+
+    public record TicketSummary(Long id, Long storeId, SupportApp app, String subject, SupportTicketStatus status,
+                                Instant lastMessageAt) {
+        private static TicketSummary from(SupportTicket ticket) {
+            return new TicketSummary(ticket.getId(), ticket.getStoreId(), ticket.getApp(), ticket.getSubject(),
+                    ticket.getStatus(), ticket.getLastMessageAt());
+        }
+    }
+
+    private static List<SupportTicket> ordered(List<SupportTicket> tickets) {
+        return tickets.stream()
                 .sorted(java.util.Comparator.comparing((SupportTicket ticket) -> ticket.getStatus() != SupportTicketStatus.OPEN)
                         .thenComparing(ticket -> !ticket.isPriority())
                         .thenComparing(SupportTicket::getLastMessageAt, java.util.Comparator.reverseOrder()))

@@ -11,7 +11,8 @@ public record FeatureAccessProperties(String allowed) {
         RESTOCK("restock"),
         PRODUCT_COMPLEMENTS("product-complements"),
         SCHEDULED_PIX("scheduled-pix"),
-        MERCHANT_INTERFACE_PREVIEW("merchant-interface-preview");
+        MERCHANT_INTERFACE_PREVIEW("merchant-interface-preview"),
+        LIVE_PREVIEW("live-preview");
 
         private final String key;
         Feature(String key) { this.key = key; }
