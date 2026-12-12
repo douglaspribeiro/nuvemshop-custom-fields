@@ -1,0 +1,97 @@
+package br.com.nuvemcustomfields.controller;
+
+import br.com.nuvemcustomfields.entity.LivePreview;
+import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.service.AdminStoreService;
+import br.com.nuvemcustomfields.service.LivePreviewService;
+import jakarta.servlet.http.HttpSession;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+@Controller
+@RequestMapping("/admin/products/{productId}/live-preview")
+public class LivePreviewController {
+    private final AdminStoreService stores;
+    private final LivePreviewService preview;
+
+    public LivePreviewController(AdminStoreService stores, LivePreviewService preview) {
+        this.stores = stores;
+        this.preview = preview;
+    }
+
+    @GetMapping
+    public String edit(@PathVariable Long productId, HttpSession session, Model model) {
+        Store store = stores.requireCurrentStore(session);
+        var rule = preview.requireRule(store, productId);
+        model.addAttribute("store", store);
+        model.addAttribute("rule", rule);
+        model.addAttribute("textFields", rule.getFields().stream().filter(LivePreview::acceptsField).toList());
+        String token = (String) session.getAttribute(sessionKey(store));
+        if (token == null) {
+            token = UUID.randomUUID().toString();
+            session.setAttribute(sessionKey(store), token);
+        }
+        model.addAttribute("previewToken", token);
+        try {
+            model.addAttribute("catalogImages", preview.images(store, productId));
+        } catch (RestClientException | IllegalArgumentException unavailable) {
+            model.addAttribute("catalogUnavailable", true);
+            model.addAttribute("catalogImages", List.of());
+        }
+        return "admin/live-preview";
+    }
+
+    @PostMapping
+    public String save(@PathVariable Long productId, @RequestParam String token, @RequestParam Long imageId,
+                       @RequestParam Long fieldId, @RequestParam Integer left, @RequestParam Integer top,
+                       @RequestParam Integer width, @RequestParam Integer height,
+                       HttpSession session, RedirectAttributes flash) {
+        Store store = authorized(session, token);
+        preview.requireRule(store, productId);
+        try {
+            var image = preview.images(store, productId).stream().filter(item -> imageId == item.id())
+                    .findFirst().orElseThrow(IllegalArgumentException::new);
+            preview.save(store, productId, new LivePreview(imageId, image.url(), fieldId, left, top, width, height));
+            flash.addFlashAttribute("previewSaved", true);
+        } catch (RestClientException unavailable) {
+            flash.addFlashAttribute("previewError", "live.preview.catalog.error");
+        } catch (IllegalArgumentException invalid) {
+            flash.addFlashAttribute("previewError", "live.preview.invalid");
+        }
+        return redirect(productId);
+    }
+
+    @PostMapping("/remove")
+    public String remove(@PathVariable Long productId, @RequestParam String token,
+                         HttpSession session, RedirectAttributes flash) {
+        preview.save(authorized(session, token), productId, null);
+        flash.addFlashAttribute("previewRemoved", true);
+        return redirect(productId);
+    }
+
+    private Store authorized(HttpSession session, String token) {
+        Store store = stores.requireCurrentStore(session);
+        if (!preview.available(store)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (!token.equals(session.getAttribute(sessionKey(store)))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return store;
+    }
+
+    private static String sessionKey(Store store) {
+        return "livePreviewToken:" + store.getStoreId();
+    }
+
+    private static String redirect(Long productId) {
+        return "redirect:/admin/products/" + productId + "/live-preview";
+    }
+}
