@@ -57,3 +57,14 @@ it("starts a fresh upload draft without touching previously stored artwork", asy
     expect(sessionStorage.getItem("ncf-upload-1-123-11")).toBe(saved);
     expect(fetch.mock.calls.every(([url])=>!String(url).includes(previous))).toBe(true);
 });
+
+it("lists only configured allowed formats in the help text and includes .heif for HEIC",()=>{
+    const subsetPt=buyerUploadControl(3,123,{...field,options:["JPEG","HEIC","WEBP"],locale:"pt-BR"});
+    expect(subsetPt.wrapper.querySelector<HTMLInputElement>("input[type=file]")!.accept).toBe(".jpg,.jpeg,.heic,.heif,.webp");
+    expect(subsetPt.wrapper.querySelector(".ncf-upload-help")!.textContent).toContain("JPG, HEIC ou WEBP · até 20 MB");
+    expect(subsetPt.wrapper.querySelector(".ncf-upload-help")!.textContent).not.toContain("PDF");
+
+    const subsetEs=buyerUploadControl(4,123,{...field,options:["PNG","SVG"],locale:"es-AR"});
+    expect(subsetEs.wrapper.querySelector(".ncf-upload-help")!.textContent).toContain("PNG o SVG · hasta 20 MB");
+    expect(subsetEs.wrapper.querySelector(".ncf-upload-help")!.textContent).not.toContain("WEBP");
+});

@@ -189,12 +189,18 @@ it('prefills upload formats without overwriting a merchant restriction',()=>{
     boot();
     input('optionsText').value='';
     select('[name="fieldType"]','FILE_UPLOAD');
-    expect(input('optionsText').value).toBe('JPEG\nPNG\nPDF');
+    expect(input('optionsText').value).toBe('JPEG\nPNG\nPDF\nHEIC\nSVG\nWEBP');
     input('optionsText').value='PNG';
     select('[name="fieldType"]','TEXT');
     select('[name="fieldType"]','FILE_UPLOAD');
     expect(input('optionsText').value).toBe('PNG');
-    expect(dom.window.document.querySelector<HTMLInputElement>('.field-preview-upload input')!.accept).toBe('.png');
+    const preview = dom.window.document.querySelector('.field-live-preview')!;
+    expect(preview.querySelector<HTMLInputElement>('input[type=file]')!.accept).toBe('.png');
+    input('optionsText').value = 'heic, WebP\nJPG';
+    input('optionsText').dispatchEvent(new dom.window.Event('input', {bubbles:true}));
+    expect(preview.querySelector<HTMLInputElement>('input[type=file]')!.accept).toBe('.heic,.heif,.webp,.jpg,.jpeg');
+    expect(preview.querySelector('.field-preview-upload-help')!.textContent).toContain('HEIC, WEBP, JPG');
+    expect(preview.querySelector('.field-preview-upload-help')!.textContent).not.toContain('PDF');
 });
 
 it('previews named colors in configured order without submitting preview choices',()=>{
