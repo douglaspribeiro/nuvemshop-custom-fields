@@ -127,6 +127,7 @@ function patternError(
 export function toCartProperties(
 	fields: PersonalizationField[],
 	values: ValueMap,
+    variant?: number | null,
 ): Record<string, string> {
 	const properties: Record<string, string> = {};
 	for (const field of fields) {
@@ -151,6 +152,11 @@ export function toCartProperties(
             properties[field.label.replace(/\[/g,"(").replace(/\]/g,")").trim()] = uploadDisplay(value).slice(0,500);
         } else if (value) {
 			properties[key] = value;
+            if (field.fieldType === "IMAGE_SELECT" && field.id != null) {
+                const option = field.imageOptions?.find(image => image.label === value);
+                const reference = option?.productionVariantRefs?.[String(variant)] ?? option?.productionRef;
+                if (reference) properties[`_ncf_image_${field.id}`] = reference;
+            }
 		}
 	}
 	return properties;

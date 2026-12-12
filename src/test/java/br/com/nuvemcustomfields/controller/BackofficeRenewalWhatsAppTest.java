@@ -45,9 +45,9 @@ class BackofficeRenewalWhatsAppTest {
         var renewals = mock(RenewalFailureEmailService.class);
         when(renewals.preview(storeId)).thenReturn(new RenewalFailureEmailService.Notice(
                 true, null, "owner@example.test", "Renovação", "Aviso", "current", "Planos", "/plans"));
-        var controller = new BackofficeController(null, stores, mock(PlanEventRepository.class), null,
+        var controller = new BackofficeController(stores, mock(PlanEventRepository.class), null,
                 mock(IntegrationLogRepository.class), null, null, null, null, subscriptions,
-                null, null, "test", null, null, renewals, api);
+                null, null, null, null, renewals, api);
         var storage = mock(BuyerFileStorage.class);
         when(storage.forStore(storeId)).thenReturn(storage);
         ReflectionTestUtils.setField(controller, "buyerFileStorageRouter", storage);

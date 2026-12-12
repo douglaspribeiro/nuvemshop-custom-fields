@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
+import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.complements.ComplementInstallations;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.service.NuvemshopAuthService;
@@ -50,7 +51,7 @@ public class AuthController {
         SECURE_RANDOM.nextBytes(stateBytes);
         String state = Base64.getUrlEncoder().withoutPadding().encodeToString(stateBytes);
         session.setAttribute(OAUTH_STATE_SESSION_KEY, state);
-        LOGGER.info("auth.install.start session_id={} state_created=true", session.getId());
+        LOGGER.info("auth.install.start state_created=true");
         return new RedirectView(authService.buildAuthorizationUrl(state));
     }
 
@@ -59,8 +60,7 @@ public class AuthController {
         Object expectedState = session.getAttribute(OAUTH_STATE_SESSION_KEY);
         Long reconnectStoreId = (Long) session.getAttribute(OAUTH_RECONNECT_STORE);
         LOGGER.info(
-                "auth.callback.received session_id={} state_present={} expected_state_present={} code_present={}",
-                session.getId(),
+                "auth.callback.received state_present={} expected_state_present={} code_present={}",
                 state != null && !state.isBlank(),
                 expectedState != null,
                 code != null && !code.isBlank()
@@ -73,14 +73,14 @@ public class AuthController {
         // (/apps/{app_id}/authorize) não carrega o nosso state, e um oauthState antigo na
         // sessão nao pode derrubar esse fluxo — era o que levava o revisor à tela de erro.
         if (expectedState != null && stateReturned && !expectedState.equals(state)) {
-            LOGGER.warn("auth.callback.invalid_state session_id={}", session.getId());
+            LOGGER.warn("auth.callback.invalid_state");
             throw new IllegalArgumentException("Estado OAuth invalido.");
         }
         if (expectedState == null) {
-            LOGGER.warn("auth.callback.stateless session_id={}", session.getId());
+            LOGGER.warn("auth.callback.stateless");
         } else {
             if (!stateReturned) {
-                LOGGER.warn("auth.callback.state_not_returned session_id={}", session.getId());
+                LOGGER.warn("auth.callback.state_not_returned");
             }
             session.removeAttribute(OAUTH_STATE_SESSION_KEY);
         }
@@ -88,8 +88,9 @@ public class AuthController {
         Store store = reconnectStoreId == null ? authService.exchangeCodeAndUpsertStore(code)
                 : authService.exchangeCodeAndReconnectStore(code, reconnectStoreId);
         session.removeAttribute(ComplementInstallations.SESSION_KEY);
+        BackofficeSessionInterceptor.clearStoreMode(session, false);
         session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, store.getStoreId());
-        LOGGER.info("auth.callback.done session_id={} store_id={}", session.getId(), store.getStoreId());
+        LOGGER.info("auth.callback.done store_id={}", store.getStoreId());
         return new RedirectView(OrderFilesLinkController.afterAuthentication(session,store.getStoreId()));
     }
 }

@@ -55,9 +55,8 @@ public class PlanPerformanceReportService {
     }
     private static String syncIssue(Store store, StoreSalesSync state) {
         if (store.getAccessToken() == null || store.getAccessToken().isBlank()) return "Reconectar loja: token ausente";
-        boolean permission = java.util.Arrays.stream(java.util.Objects.toString(store.getScope(), "").split(","))
-                .anyMatch(scope -> scope.strip().equals("read_orders"));
-        if (!permission) return "Permissão de leitura de pedidos ausente";
+        if (!BackofficeSalesService.hasReadOrdersScope(store.getScope()))
+            return "Permissão de leitura de pedidos ausente";
         return state == null ? null : state.issueLabel();
     }
 

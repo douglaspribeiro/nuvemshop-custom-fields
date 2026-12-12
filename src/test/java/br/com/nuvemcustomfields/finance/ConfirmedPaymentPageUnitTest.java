@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.hamcrest.Matchers.containsString;
+import static br.com.nuvemcustomfields.BackofficeTestSession.backofficeAdmin;
+import static br.com.nuvemcustomfields.BackofficeTestSession.testOperatorAccounts;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -39,7 +41,7 @@ class ConfirmedPaymentPageUnitTest {
         resolver.setTemplateEngine(engine);
         var controller = new FinancialController(ledger, new FinancialAgenda(ledger), mock(FinancialImport.class),
                 mock(FinancialSynchronizer.class), comparison);
-        mvc = MockMvcBuilders.standaloneSetup(controller).addInterceptors(new BackofficeSessionInterceptor())
+        mvc = MockMvcBuilders.standaloneSetup(controller).addInterceptors(new BackofficeSessionInterceptor(testOperatorAccounts()))
                 .setViewResolvers(resolver).build();
     }
 
@@ -99,7 +101,7 @@ class ConfirmedPaymentPageUnitTest {
 
     private static MockHttpSession operator() {
         var session = new MockHttpSession();
-        session.setAttribute(BackofficeSessionInterceptor.SESSION_KEY, true);
+        backofficeAdmin(session);
         return session;
     }
 }

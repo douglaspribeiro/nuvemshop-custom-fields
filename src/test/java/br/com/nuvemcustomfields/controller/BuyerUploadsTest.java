@@ -171,7 +171,8 @@ class BuyerUploadsTest {
     @Test void invalidBuyerUploadFormatsShowFormatHelpInsteadOfImageOptionsError() throws Exception {
         mvc.perform(post("/admin/products/123/fields").session(session).param("label","Arquivo")
                 .param("fieldType","FILE_UPLOAD").param("optionsText","EXE").param("maxLength","100").param("sortOrder","1"))
-                .andExpect(status().isOk()).andExpect(model().attribute("error","Informe JPEG, PNG ou PDF, um por linha."));
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("error", "Informe um formato por linha: JPEG, PNG, PDF, HEIC, WebP ou SVG."));
         assertThat(fields.findWithRuleByStoreId(store)).hasSize(1);
     }
     @Test void allowedBuyerUploadFieldIsSavedWithoutImageOptions() throws Exception {
@@ -198,6 +199,7 @@ class BuyerUploadsTest {
         var name=new FieldForm();name.setLabel("Nome na camisa");name.setFieldType(FieldType.TEXT);admin.addField(store,123L,name);
         properties.put("Nome na camisa","Pedro");
         when(api.listRecentOrders(any())).thenReturn(json.createArrayNode().add(order));
+        when(api.listOrdersForSales(any(),eq(1),anyInt(),any(),any(),isNull(),isNull())).thenReturn(json.createArrayNode().add(order));
         var rendered=mvc.perform(get("/admin/dashboard").session(session)).andExpect(status().isOk()).andReturn();
         var summary=(br.com.nuvemcustomfields.dto.DashboardSummary)rendered.getModelAndView().getModel().get("summary");
         var groups=summary.personalizedOrders().getFirst().items().getFirst().fieldGroups();

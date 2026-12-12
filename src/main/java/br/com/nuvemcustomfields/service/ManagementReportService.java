@@ -48,29 +48,14 @@ public class ManagementReportService {
         var rows = new ArrayList<SubscriptionReportRow>();
         for (Store store : all) {
             PaymentSubscription current = store.getStoreId() == null ? null : byStore.get(store.getStoreId());
-            String exclusion = exclusionReason(store, current);
-            rows.add(SubscriptionReportRow.from(store, current, exclusion, clock.getZone()));
+            BigDecimal monthlyAmount = recurringAmount(store, current);
+            String exclusion = exclusionReason(store, current, monthlyAmount);
+            var row = SubscriptionReportRow.from(store, current, exclusion, monthlyAmount, clock.getZone());
+            rows.add(row);
             if (exclusion != null) continue;
-            PaymentSubscription subscription = store.getStoreId() == null ? null : byStore.get(store.getStoreId());
-            BigDecimal monthlyAmount;
-            BigDecimal nextAmount;
-            String currency;
-            LocalDate next;
-            if (subscription != null) {
-                monthlyAmount = subscription.getWinbackRegularAmount() != null && subscription.isWinbackRestorePending()
-                        ? subscription.getWinbackRegularAmount() : subscription.getAmountValue();
-                nextAmount = subscription.getAmountValue();
-                currency = subscription.getCurrency();
-                next = subscription.getNextPaymentAt() == null ? null : subscription.getNextPaymentAt().atZone(clock.getZone()).toLocalDate();
-            } else {
-                // A locally assigned paid plan is not proof of a recurring contract.
-                monthlyAmount = store.getBillingAmountValue();
-                currency = store.getBillingAmountCurrency();
-                // Missing contract prices must not be replaced by today's catalog price.
-                nextAmount = monthlyAmount;
-                next = store.getBillingNextExecution();
-            }
-            currency = currency.strip().toUpperCase(Locale.ROOT);
+            BigDecimal nextAmount = current == null ? monthlyAmount : current.getAmountValue();
+            String currency = row.currency().strip().toUpperCase(Locale.ROOT);
+            LocalDate next = row.nextPaymentDate();
             mrr.merge(currency, monthlyAmount, BigDecimal::add);
             if (next != null && !next.isBefore(today) && YearMonth.from(next).equals(month) && nextAmount != null) {
                 projected.merge(currency, nextAmount, BigDecimal::add);
@@ -88,24 +73,26 @@ public class ManagementReportService {
                 rows.stream().sorted(Comparator.comparing(SubscriptionReportRow::name).thenComparing(r -> String.valueOf(r.id()))).toList(),
                 clock.instant());
     }
-    private static String exclusionReason(Store store, PaymentSubscription subscription) {
+    private static BigDecimal recurringAmount(Store store, PaymentSubscription subscription) {
+        if (subscription == null) return store.getBillingAmountValue();
+        return subscription.isWinbackRestorePending() && subscription.getWinbackRegularAmount() != null
+                ? subscription.getWinbackRegularAmount() : subscription.getAmountValue();
+    }
+
+    private static String exclusionReason(Store store, PaymentSubscription subscription, BigDecimal amount) {
         if (!store.isActive()) return "Loja inativa";
         if (store.isCourtesyPremium()) return "Cortesia";
         if (store.isBillingSuspended()) return "Cobrança suspensa";
         if (!store.getPlan().isBillable()) return "Plano gratuito";
-        BigDecimal amount;
         String currency;
         if (subscription != null) {
             if (subscription.getProviderEnvironment() != PaymentEnvironment.PRODUCTION) return "Ambiente de teste ou não informado";
             if (subscription.isCancellationPending()) return "Cancelamento solicitado";
             if (subscription.getStatus() != PaymentSubscriptionStatus.ACTIVE) return "Assinatura não ativa";
             if (!subscription.isAccessActive()) return "Acesso da assinatura inativo";
-            amount = subscription.isWinbackRestorePending() && subscription.getWinbackRegularAmount() != null
-                    ? subscription.getWinbackRegularAmount() : subscription.getAmountValue();
             currency = subscription.getCurrency();
         } else {
             if (store.getSubscriptionId() == null || store.getSubscriptionId().isBlank()) return "Sem contrato registrado";
-            amount = store.getBillingAmountValue();
             currency = store.getBillingAmountCurrency();
         }
         if (amount == null) return "Valor contratual não informado";

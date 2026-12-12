@@ -3,6 +3,7 @@ package br.com.nuvemcustomfields.controller;
 import br.com.nuvemcustomfields.dto.WebhookPayload;
 import br.com.nuvemcustomfields.restock.RestockAccess;
 import br.com.nuvemcustomfields.service.LgpdWebhookService;
+import br.com.nuvemcustomfields.service.ProductionItemService;
 import br.com.nuvemcustomfields.service.WebhookLifecycleService;
 import br.com.nuvemcustomfields.service.WebhookSecurityService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -24,6 +25,7 @@ public class WebhookController {
     private final WebhookSecurityService securityService;
     private final WebhookLifecycleService lifecycleService;
     private final LgpdWebhookService lgpdWebhookService;
+    private final ProductionItemService productionItems;
 
     private final RestockAccess restock;
 
@@ -31,13 +33,16 @@ public class WebhookController {
             ObjectMapper objectMapper,
             WebhookSecurityService securityService,
             WebhookLifecycleService lifecycleService,
-            LgpdWebhookService lgpdWebhookService, RestockAccess restock
+            LgpdWebhookService lgpdWebhookService,
+            ProductionItemService productionItems,
+            RestockAccess restock
     ) {
         this.restock = restock;
         this.objectMapper = objectMapper;
         this.securityService = securityService;
         this.lifecycleService = lifecycleService;
         this.lgpdWebhookService = lgpdWebhookService;
+        this.productionItems = productionItems;
     }
 
     @PostMapping("/webhooks/nuvemshop")
@@ -52,7 +57,8 @@ public class WebhookController {
         }
         WebhookPayload payload = objectMapper.readValue(body, WebhookPayload.class);
         LOGGER.info("webhook.receive.valid event={} store_id={}", payload.event(), payload.storeId());
-        lifecycleService.handle(payload);
+        var order = lifecycleService.handle(payload);
+        if (order != null) productionItems.synchronize(payload.storeId(), order);
         restock.ncEvent(payload);
         LOGGER.info("webhook.receive.done event={} store_id={}", payload.event(), payload.storeId());
         return ResponseEntity.noContent().build();

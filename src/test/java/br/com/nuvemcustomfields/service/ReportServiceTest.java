@@ -9,6 +9,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class ReportServiceTest {
+    @Test
+    void acceptsWriteOrdersButDoesNotQueryOrdersWithoutPermission() {
+        var rules = mock(PersonalizationRuleRepository.class);
+        var fields = mock(PersonalizationFieldRepository.class);
+        var api = mock(NuvemshopApiClient.class);
+        var store = new Store();
+        store.setStoreId(1L);
+        store.setScope("read_products, write_orders_other");
+        var service = new ReportService(rules, fields, api);
+        assertThat(service.dashboard(store).ordersAvailable()).isFalse();
+        verifyNoInteractions(api);
+
+        store.setScope("read_products, write_orders ");
+        when(api.listRecentOrders(store)).thenReturn(new ObjectMapper().createArrayNode());
+        var summary = service.dashboard(store);
+        assertThat(summary.ordersAvailable()).isTrue();
+        assertThat(summary.personalizedOrders()).isEmpty();
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(ints = {401, 403, 404, 500})
     void apiErrorsAreUnavailableInsteadOfZeroOrders(int status) {
@@ -156,7 +175,9 @@ class ReportServiceTest {
         try {
             org.springframework.context.i18n.LocaleContextHolder.setLocale(locale);
             new br.com.nuvemcustomfields.controller.PersonalizedOrdersExportController(stores, reports,
-                    new br.com.nuvemcustomfields.i18n.Messages(source)).export(session, response, null);
+                    new br.com.nuvemcustomfields.i18n.Messages(source),
+                    mock(OrderProductionService.class), mock(OrderProductionExportService.class))
+                    .exportCsv(null, null, null, null, session, response);
         } finally { org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext(); }
         String csv = response.getContentAsString();
         assertThat(csv).contains(language.equals("es") ? "Respuesta" : "Resposta", labels[0], labels[1], labels[2],

@@ -104,13 +104,18 @@ it.each([
         <body><form id="product_form" data-product-id="456"><button type="submit">Comprar</button></form></body></html>`,
         {url:"https://store.test/productos/example",runScripts:"outside-only"});
     Object.assign(dom.window,{fetch:vi.fn().mockResolvedValue({ok:true,json:async()=>({enabled:true,fields:[
-        {label:"Capa",propertyName:"Capa",fieldType:"IMAGE_SELECT",required:true,options:["Floral"],showImageZoom,mobileImageColumns,
-            imageOptions:[{label:"Floral",thumbnailUrl:"/public/thumb",imageUrl:"/public/large"}]}],style:{}})})});
+        {id:41,label:"Capa",propertyName:"Capa",fieldType:"IMAGE_SELECT",required:true,options:["Floral"],showImageZoom,mobileImageColumns,
+            imageOptions:[{label:"Floral",thumbnailUrl:"/public/thumb",imageUrl:"/public/large",productionRef:"signed-image"}]}],style:{}})})});
     Object.defineProperty(dom.window.document,"readyState",{value:"complete",configurable:true});dom.window.eval(source);
     await vi.waitFor(()=>expect(dom.window.document.querySelector("button[data-value='Floral']")).not.toBeNull());
     const option=dom.window.document.querySelector<HTMLButtonElement>("button[data-value='Floral']")!;option.click();
     const select=dom.window.document.querySelector<HTMLSelectElement>("select[name='properties[Capa]']")!;
     expect(select.value).toBe("Floral");expect(option.getAttribute("aria-pressed")).toBe("true");
+    const form = dom.window.document.querySelector("form")!;
+    expect(new dom.window.FormData(form).get("properties[_ncf_image_41]")).toBe("signed-image");
+    select.value = "";
+    select.dispatchEvent(new dom.window.Event("change"));
+    expect(new dom.window.FormData(form).has("properties[_ncf_image_41]")).toBe(false);
     expect(dom.window.document.querySelector<HTMLElement>(".ncf-image-options")?.dataset.mobileColumns)
         .toBe(mobileImageColumns ? String(mobileImageColumns) : undefined);
     if (mobileImageColumns) expect(dom.window.document.getElementById("ncf-mobile-image-styles")?.textContent).toBe(MOBILE_IMAGE_OPTIONS_CSS);

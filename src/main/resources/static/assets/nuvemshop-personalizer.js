@@ -967,6 +967,7 @@
                 if (field.id != null && ["DATE", "TIME", "DATE_TIME"].includes(field.fieldType)) {
                     includeProperty("_ncf_temporal_" + field.id);
                 }
+                if (field.id != null && field.fieldType === "IMAGE_SELECT") includeProperty("_ncf_image_" + field.id);
             }
             const sig = props => JSON.stringify(Object.entries(props).sort(([a], [b]) => a.localeCompare(b)));
             const normalizeItemProps = raw => {
@@ -995,6 +996,7 @@
                 const input = Array.from(targetForm.elements).find(element => element.dataset.ncfTemporalProperty === name || element.name === name);
                 if (!input) continue;
                 input.ncfSyncTemporal?.();
+                input.ncfSyncImage?.();
                 if(field.fieldType === "FILE_UPLOAD" && ((field.required && !input.value) || (input.value && !/NCF-FILE:[a-f0-9-]{36}$/.test(input.value)))) {
                     event.preventDefault();event.stopImmediatePropagation();
                     const picker=input.closest(".ncf-field").querySelector("input[type=file]");
@@ -1561,6 +1563,20 @@
         if (field.fieldType === "IMAGE_SELECT") {
             input.setAttribute("aria-label",field.label);
             wrapper.appendChild(renderImageChoices(field,input));
+            if (field.id != null) {
+                const reference = document.createElement("input");
+                reference.type = "hidden";
+                const syncReference = () => {
+                    const option = (field.imageOptions || []).find(image => image.label === input.value);
+                    const variant = input.form ? formVariantId(input.form) : null;
+                    reference.value = option?.productionVariantRefs?.[String(variant)] || option?.productionRef || "";
+                    if (reference.value) reference.name = "properties[_ncf_image_" + field.id + "]";
+                    else reference.removeAttribute("name");
+                };
+                input.ncfSyncImage = syncReference;
+                input.addEventListener("change", syncReference);
+                wrapper.appendChild(reference);
+            }
         }
         if (field.fieldType === "CHECKBOX") {
             wrapper.style.cssText = "display:flex;align-items:center;gap:8px;cursor:pointer";

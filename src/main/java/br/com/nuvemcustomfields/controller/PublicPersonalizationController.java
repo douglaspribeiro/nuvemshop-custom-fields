@@ -39,6 +39,9 @@ public class PublicPersonalizationController {
     private final java.util.concurrent.atomic.LongAdder sampledEvents = new java.util.concurrent.atomic.LongAdder();
     private final java.util.concurrent.atomic.LongAdder suppressedEvents = new java.util.concurrent.atomic.LongAdder();
     private final StorefrontCache cache;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private br.com.nuvemcustomfields.service.ProductionMediaService productionMedia;
     private final FeatureAccessProperties features;
     private final LivePreviewAccess livePreviewAccess;
     private final StoreRepository storeRepository;
@@ -131,6 +134,11 @@ public class PublicPersonalizationController {
         }
 
         int imageOptionLimit = planLimitService.imageOptionLimit(store.getEffectivePlan());
+        java.util.function.Function<br.com.nuvemcustomfields.entity.PersonalizationField, FieldResponse> toField =
+                field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan(),
+                        (image, option) -> productionMedia != null
+                                && br.com.nuvemcustomfields.service.OrderProductionService.allowed(store)
+                                ? productionMedia.describe(field, image, option) : option);
         var variantFields = new java.util.LinkedHashMap<Long, List<FieldResponse>>();
         var activeFields = rule.activeFields();
         List<FieldResponse> fields = List.of();
@@ -138,12 +146,12 @@ public class PublicPersonalizationController {
             var groups = activeFields.stream().collect(java.util.stream.Collectors.groupingBy(field -> field.getVariantId()));
             groups.forEach((variantId, group) -> {
                 var visible = planLimitService.storefrontFields(store, group).stream()
-                        .map(field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan())).toList();
+                        .map(toField).toList();
                 if (!visible.isEmpty()) variantFields.put(variantId, visible);
             });
         } else {
             fields = planLimitService.storefrontFields(store, activeFields).stream()
-                    .map(field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan())).toList();
+                    .map(toField).toList();
         }
         LOGGER.debug(
                 "public.personalization.enabled store_id={} product_id={} rule_id={} fields_count={} country={} locale={}",

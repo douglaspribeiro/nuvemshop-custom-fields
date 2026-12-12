@@ -1,0 +1,25 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{production/fragments :: head(#{production.access.title})}"></head>
+<body class="merchant-page">
+<main class="shell">
+    <h1 th:text="#{production.access.title}"></h1>
+    <section class="panel">
+        <h2 th:text="#{production.access.signIn}"></h2>
+        <form class="production-filters" method="post" th:action="@{/production/login}">
+            <input type="hidden" name="csrf" th:value="${csrf}">
+            <label><span th:text="#{production.access.credential}"></span><input type="password" name="credential" maxlength="43" required autocomplete="current-password"></label>
+            <button class="button primary" type="submit" th:text="#{production.access.signIn}"></button>
+        </form>
+    </section>
+    <section class="panel">
+        <h2 th:text="#{production.access.activate}"></h2>
+        <form class="production-filters" method="post" th:action="@{/production/activate}">
+            <input type="hidden" name="csrf" th:value="${csrf}">
+            <label><span th:text="#{production.access.invitation}"></span><input type="password" name="invitation" maxlength="43" required autocomplete="off"></label>
+            <button class="button primary" type="submit" th:text="#{production.access.activate}"></button>
+        </form>
+    </section>
+</main>
+</body>
+</html>
