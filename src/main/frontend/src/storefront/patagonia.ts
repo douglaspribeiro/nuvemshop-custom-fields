@@ -134,12 +134,14 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 	function purchaseRoot() {
 		return document.querySelector(SLOT)?.parentElement ?? document.querySelector(ADD_TO_CART)?.closest("section");
 	}
-	function variantFromControls(state: NubeSDKState, root = purchaseRoot()): number | null {
+	function variantFromControls(state: NubeSDKState, root = purchaseRoot()): number | null | undefined {
 		const page = state.location?.page;
 		if (page?.type !== "product") return null;
 		// A seleção inicial pode ter sido emitida antes do carregamento do app.
 		// Lê a seleção explícita do tema; não escolhe a primeira variante do catálogo.
-        const buttons = [...(root?.querySelectorAll<HTMLButtonElement>('button.btn-variant[aria-pressed="true"]') ?? [])];
+		const controls = root?.querySelectorAll<HTMLButtonElement>("button.btn-variant[aria-pressed]");
+		if (!controls?.length) return undefined;
+		const buttons = [...controls].filter(button => button.getAttribute("aria-pressed") === "true");
 		if (!buttons.length) return null;
 		const selectedValues = buttons.map((button) => {
 			const attribute = button.closest("dl")?.querySelector("dt")?.textContent?.trim();
@@ -154,7 +156,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 	}
 	function render() {
 		if (!config || (!config.paused && (!config.enabled || !config.fields.length))) return;
-        if (variantId == null) variantId = variantFromControls(runtime.getState());
+        if (variantId == null) variantId = variantFromControls(runtime.getState()) ?? null;
         if (!personalizationAllowed(config, variantId)) return;
         const activeFields = fieldsForVariant(config, variantId);
 		const slot = document.querySelector(SLOT);
@@ -330,8 +332,10 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		if (page?.type !== "product" || page.data?.product?.id !== productId) return;
 		const root = purchaseRoot();
         if (!root?.contains(button)) return;
-        const chosen = variantFromControls(state, root) ?? variantId;
-        if (hasCartFieldConditions(config, chosen)) {
+        const fromControls = variantFromControls(state, root);
+        const chosen = fromControls ?? variantId;
+        const confirmed = fromControls !== null && page.data.product.variants?.some(variant => variant.id === chosen);
+        if (hasCartFieldConditions(config, confirmed ? chosen : null)) {
             event.preventDefault();
             event.stopImmediatePropagation();
             status(conditionalPurchaseUnavailable(config.locale));
@@ -384,7 +388,9 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
             finally{verifyingUploads=false;}
             if(productId!==checkedProduct || disposed || variantId!==checkedVariant || draftGeneration!==checkedDraft) return;
         }
-        if ((variantFromControls(state) ?? variantId) !== checkedVariant) return;
+        const currentSelection = variantFromControls(state);
+        if ((currentSelection ?? variantId) !== checkedVariant
+                || (currentSelection === null && hasCartFieldConditions(config, null))) return;
 		if (!variantId || !page.data.product.variants?.some((variant) => variant.id === variantId)) {
 			status(strings().variant); return;
 		}

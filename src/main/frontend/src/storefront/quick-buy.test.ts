@@ -252,6 +252,7 @@ it("sends and confirms the variant-specific historical image reference in quick-
 it.each([
     {variant: 789, proceed: false, reason: "personalization_requires_product_page"},
     {variant: 790, proceed: true, reason: "quick_buy_variant_without_fields"},
+    {variant: 791, proceed: false, reason: "personalization_requires_product_page"},
     {variant: null, proceed: false, reason: "personalization_requires_product_page"},
 ])("scopes native quick buy for a conditional product to variant $variant", async ({variant, proceed, reason}) => {
     state.location = {...state.location, page: {type: "home", data: {sections: [{products: [{

@@ -94,7 +94,10 @@ describe("Patagonia transition", () => {
     });
 
     it("permits the native purchase of a plain variant beside a conditional variant", async () => {
-        state = productState(341531127, "patagonia", [{id: 101}, {id: 102}]);
+        state = productState(341531127, "patagonia", [
+            {id: 101, values: [{es: "Rojo"}, {es: "Grande"}]},
+            {id: 102, values: [{es: "Rojo"}, {es: "Chico"}]},
+        ]);
         dispose = startPatagonia(runtime, vi.fn().mockResolvedValue({
             ...configuration, variantRestricted: true, independentVariants: true, variantIds: [101], fields: [
                 {id: 40, variantId: 101, label: "Personalizar", fieldType: "SELECT", options: ["Sí", "No"]},
@@ -110,6 +113,14 @@ describe("Patagonia transition", () => {
         await ready();
         expect(click()).toBe(false);
         selectVariant(102);
+        expect(click()).toBe(true);
+
+        document.querySelector("section")!.insertAdjacentHTML("afterbegin", `
+            <dl><dt>Color</dt><dd><button class="btn-variant" aria-pressed="true" title="Color Rojo">Rojo</button></dd></dl>
+            <dl><dt>Talle</dt><dd><button class="btn-variant" aria-pressed="false" title="Talle Chico">Chico</button></dd></dl>
+        `);
+        expect(click()).toBe(false);
+        document.querySelector('[title="Talle Chico"]')!.setAttribute("aria-pressed", "true");
         expect(click()).toBe(true);
         expect(runtime.send).not.toHaveBeenCalled();
     });
