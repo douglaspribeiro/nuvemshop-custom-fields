@@ -54,4 +54,4 @@ A primeira versão com contas nominais deixa as credenciais compartilhadas sem e
 
 ## Flyway
 
-V109 é aditiva. Antes da integração, confira o histórico e os checksums das versões aplicadas e a numeração dos PRs concorrentes. A V98 de produção concorre com a de instalações de Complementos. A V100 de prévia concorre com a de Avise-me. As referências locais também contêm V96 com preferência de interface e campos temporais, V97 com anexos e personalização por variante e V99 com app do chamado e deduplicação de e-mail. Confirme se essas versões ainda concorrem nos candidatos que entrarem na integração. Preserve nomes e checksums dos scripts já aplicados.
+A V109 acrescenta as tabelas de operadores, limitação de login e auditoria. Antes de atualizar um ambiente, confira o histórico e os checksums das versões já aplicadas. A numeração integrada e os pontos de homologação da RC estão na [revisão da RC 2.2.1](analises/revisao-rc-2.2.1.md).
