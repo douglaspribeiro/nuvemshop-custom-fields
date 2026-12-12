@@ -338,6 +338,32 @@ class LivePreviewTest {
     }
 
     @Test
+    void acceptsAnOptionOnlyAreaForUltraAndRejectsOtherFieldKinds() {
+        when(rules.findWithFieldsByStoreIdAndProductId(7L, 45L)).thenReturn(Optional.of(ownerRule));
+        var field = ownerRule.getFields().getFirst();
+        field.setFieldType(FieldType.IMAGE_SELECT);
+        field.setImageOptionsJson("""
+                [{"id":"12345678-1234-1234-1234-123456789abc","label":"Floral"}]
+                """);
+        var catalog = variantCatalog(saved.imageUrl());
+        var permissions = new LivePreviewComposition.PhotoPermissions(true, false, true, false, true);
+        var area = new LivePreviewComposition.Area(91L, 10, 20, 70, 40, null, null, null, null, null, null, permissions);
+        var draft = new LivePreviewComposition(List.of(
+                new LivePreviewComposition.Face("Frente", 123L, null, List.of(area))));
+
+        assertThatThrownBy(() -> service.saveComposition(owner, 45L, draft, catalog)).isInstanceOf(IllegalArgumentException.class);
+        owner.setPlan(br.com.nuvemcustomfields.entity.PlanType.PREMIUM_ULTRA);
+        service.saveComposition(owner, 45L, draft, catalog);
+        var reopened = LivePreviewComposition.fromJson(service.editorComposition(ownerRule));
+        assertThat(reopened.faces().getFirst().areas()).containsExactly(area);
+        assertThat(ownerRule.getLivePreview()).isNull();
+        assertThat(LivePreviewPurchases.visibleFaces(ownerRule, Set.of(), Set.of(), Set.of(91L))).hasSize(1);
+        assertThat(LivePreviewPurchases.visibleFaces(ownerRule, Set.of(), Set.of(91L))).isEmpty();
+        field.setFieldType(FieldType.TEXT);
+        assertThatThrownBy(() -> service.saveComposition(owner, 45L, draft, catalog)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void rejectsOverflowInUtf8BytesAndPreservesThePreviousModel() {
         when(rules.findWithFieldsByStoreIdAndProductId(7L, 45L)).thenReturn(Optional.of(ownerRule));
         var catalog = variantCatalog("https://cdn.example.test/" + "é".repeat(320) + ".jpg");

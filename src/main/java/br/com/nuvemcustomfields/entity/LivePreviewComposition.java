@@ -52,7 +52,12 @@ public record LivePreviewComposition(List<Face> faces) {
         }
     }
 
-    public record PhotoPermissions(boolean position, boolean scale, boolean crop, boolean rotate) {}
+    public record PhotoPermissions(boolean position, boolean scale, boolean crop, boolean rotate,
+                                   @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean optionImage) {
+        public PhotoPermissions(boolean position, boolean scale, boolean crop, boolean rotate) {
+            this(position, scale, crop, rotate, false);
+        }
+    }
 
     public record PhotoPose(int x, int y, int zoom, boolean crop, int rotation) {
         public static final PhotoPose DEFAULT = new PhotoPose(0, 0, 100, false, 0);
@@ -76,9 +81,9 @@ public record LivePreviewComposition(List<Face> faces) {
             this(fieldId, left, top, width, height, font, color, size, alignment, rotation, curve, null);
         }
 
-        boolean valid(Set<Long> textFields, Set<Long> photoFields) {
+        boolean valid(Set<Long> textFields, Set<Long> photoFields, Set<Long> optionFields) {
             if (fieldId == null || fieldId <= 0 || !LivePreview.areaFits(left, top, width, height)) return false;
-            if (photo != null) return photoFields.contains(fieldId);
+            if (photo != null) return (photo.optionImage() ? optionFields : photoFields).contains(fieldId);
             return textFields.contains(fieldId) && font != null && color != null && color.matches("#[a-fA-F0-9]{6}") && within(size, 2, 15)
                     && alignment != null && within(rotation, -90, 90) && within(curve, -60, 60);
         }
@@ -127,6 +132,11 @@ public record LivePreviewComposition(List<Face> faces) {
 
     public LivePreviewComposition validated(Set<Long> textFields, Set<Long> photoFields,
                                              Function<Long, String> catalogUrl, Set<Long> variantIds) {
+        return validated(textFields, photoFields, Set.of(), catalogUrl, variantIds);
+    }
+
+    public LivePreviewComposition validated(Set<Long> textFields, Set<Long> photoFields, Set<Long> optionFields,
+                                             Function<Long, String> catalogUrl, Set<Long> variantIds) {
         if (faces == null || faces.isEmpty() || faces.size() > MAX_FACES) throw invalid();
         Set<String> names = new HashSet<>();
         return new LivePreviewComposition(faces.stream().map(face -> {
@@ -137,7 +147,7 @@ public record LivePreviewComposition(List<Face> faces) {
                     || !names.add(name.toLowerCase(Locale.ROOT))) throw invalid();
             String url = catalogUrl.apply(face.imageId);
             if (!LivePreview.validImageUrl(url) || face.areas.stream().anyMatch(
-                    area -> area == null || !area.valid(textFields, photoFields))) throw invalid();
+                    area -> area == null || !area.valid(textFields, photoFields, optionFields))) throw invalid();
             return new Face(name, face.imageId, url, List.copyOf(face.areas),
                     validatedVariantImages(face.variantImages, catalogUrl, variantIds));
         }).toList());
@@ -160,12 +170,16 @@ public record LivePreviewComposition(List<Face> faces) {
     }
 
     public List<Face> visible(Set<Long> textFields, Set<Long> photoFields, Set<Long> allowedVariants) {
+        return visible(textFields, photoFields, Set.of(), allowedVariants);
+    }
+
+    public List<Face> visible(Set<Long> textFields, Set<Long> photoFields, Set<Long> optionFields, Set<Long> allowedVariants) {
         if (faces == null || faces.size() > MAX_FACES) return List.of();
         return faces.stream()
                 .filter(face -> face != null && face.name != null && !face.name.isBlank()
                         && LivePreview.validImageUrl(face.imageUrl) && face.areas != null && face.areas.size() <= MAX_AREAS)
                 .map(face -> new Face(face.name, face.imageId, face.imageUrl, face.areas.stream()
-                        .filter(area -> area != null && area.valid(textFields, photoFields)).toList(),
+                        .filter(area -> area != null && area.valid(textFields, photoFields, optionFields)).toList(),
                         face.variantImages.stream().filter(image -> image != null && image.variantId() != null
                                 && image.variantId() > 0 && image.imageId() != null && image.imageId() > 0
                                 && LivePreview.validImageUrl(image.imageUrl())

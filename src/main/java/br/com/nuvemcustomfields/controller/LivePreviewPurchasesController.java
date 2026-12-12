@@ -2,9 +2,9 @@ package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.service.LivePreviewArtwork;
 import br.com.nuvemcustomfields.service.LivePreviewImages;
+import br.com.nuvemcustomfields.service.LivePreviewPurchases;
 import java.io.IOException;
 import java.util.List;
-import br.com.nuvemcustomfields.service.LivePreviewPurchases;
 import java.util.Map;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -39,6 +39,18 @@ public class LivePreviewPurchasesController {
             if (image == null) return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.IMAGE_PNG)
                     .header("X-Content-Type-Options", "nosniff").body(image);
+        } catch (IOException unavailable) {
+            return ResponseEntity.status(503).cacheControl(CacheControl.noStore()).build();
+        }
+    }
+
+    public record OptionPreviewRequest(long productId, long variantId, long fieldId, String imageId) {}
+
+    @PostMapping(value = "/public/stores/{storeId}/buyer-uploads/preview-option", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> option(@PathVariable long storeId, @RequestBody OptionPreviewRequest request) {
+        try {
+            images.checkOption(storeId, request.productId(), request.variantId(), request.fieldId(), request.imageId());
+            return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
         } catch (IOException unavailable) {
             return ResponseEntity.status(503).cacheControl(CacheControl.noStore()).build();
         }

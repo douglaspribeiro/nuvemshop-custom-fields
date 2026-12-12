@@ -13,8 +13,8 @@ import { normalizedColor, normalizeProperties } from "../shared/properties";
 import { messages } from "../shared/i18n";
 import { createCartImageRenderer } from "./cart-images";
 import { PersonalizationFields, SDK_MARKER_ID } from "./PersonalizationFields";
-import { LIVE_PREVIEW_SLOT, livePreview, previewPhotoUploads, previewUsesField } from "./LivePreview";
-import { createBuyerPhotoPreview, verifyUnseenPhotos } from "./BuyerPhotoPreview";
+import { LIVE_PREVIEW_SLOT, livePreview, previewImages, previewUsesField } from "./LivePreview";
+import { createBuyerPhotoPreview, verifyUnseenImages } from "./BuyerPhotoPreview";
 import { buyerUploadField, resetBuyerUploadFields } from "./BuyerUploadField";
 import { createBuyerUploads } from "./buyer-uploads";
 import { type FieldError, type ValueMap, hasAnyValue, toCartProperties, validate } from "./values";
@@ -255,8 +255,8 @@ function renderLivePreview(nube: NubeSDK) {
         if (generation !== draftGeneration || previewFace === next) return;
         previewFace = next;
         renderLivePreview(nube);
-    }, selected, photoContext ? (face, index, area, label, value) =>
-        photoPreview.render(photoContext, face, index, area, label, value) : undefined);
+    }, selected, photoContext ? (face, index, area, label, value, optionUrl) =>
+        photoPreview.render(photoContext, face, index, area, label, value, optionUrl) : undefined);
     if (!component) {
         clearLivePreview(nube);
         return;
@@ -292,7 +292,13 @@ function render(nube: NubeSDK) {
             }, () => render(nube), !config.variantRestricted)}
 			onValueChange={(key, value, refresh = true) => {
                 if (productId !== renderProduct || draftGeneration !== renderGeneration) return;
-				values[key] = value;
+                const optionField = config.fields.find(field => field.fieldType === "IMAGE_SELECT"
+                    && (field.propertyName || field.label) === key);
+                if (optionField) {
+                    if (!optionField.imageOptions?.some(option => option.label === value)) value = "";
+                    if (optionField.id != null && values[key] !== value) photoPreview.clear(optionField.id);
+                }
+                values[key] = value;
                 errors = errors.filter(error => error.propertyName !== key);
                 if (refresh) render(nube);
                 else if (previewUsesField(config, previewFace, key)) renderLivePreview(nube);
@@ -426,7 +432,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
     const photoContext = revision && store && productId ? {
         store, product: productId, variant: payload.item?.variant_id ?? selectedVariantId(nube),
     } : undefined;
-    const photoUploads = photoContext ? previewPhotoUploads(config, values) : [];
+    const photoUploads = photoContext ? previewImages(config, values) : [];
     const photoReadiness = () => photoContext ? photoPreview.readiness(photoContext, photoUploads) : undefined;
     const showPhotoError = () => {
         directMessage = messages(config.locale).livePreviewPhoto.wait;
@@ -477,7 +483,7 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
                     const readiness = photoReadiness();
                     if (readiness?.blocked) { showPhotoError(); return; }
                     if (readiness?.unchecked.length) {
-                        const verified = token && await verifyUnseenPhotos(checkedStore, readiness.unchecked, token).catch(() => false);
+                        const verified = await verifyUnseenImages(checkedStore, readiness.unchecked, token).catch(() => false);
                         if (!current()) return;
                         if (!verified || photoReadiness()?.blocked) { showPhotoError(); return; }
                     }

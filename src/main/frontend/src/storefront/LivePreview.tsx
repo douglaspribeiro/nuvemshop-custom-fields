@@ -1,6 +1,6 @@
 import { Column, Image, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeComponent, NubeComponentStyle } from "@tiendanube/nube-sdk-types";
-import type { LivePreviewFace, PersonalizationConfig, StyledPreviewArea } from "../shared/config";
+import type { LivePreviewFace, PersonalizationConfig, PersonalizationField, StyledPreviewArea } from "../shared/config";
 import { messages } from "../shared/i18n";
 import { keyOf, type ValueMap } from "./values";
 import type { createBuyerPhotoPreview } from "./BuyerPhotoPreview";
@@ -24,7 +24,8 @@ function fieldsFor(config: PersonalizationConfig, index: number) {
     const faces = config.enabled ? facesOf(config) : [];
     const face = faces[index] ?? faces[0];
     const areas = (face?.areas ?? []).flatMap((area, key) => {
-        const field = config.fields.find(item => item.id === area.fieldId && item.fieldType === (area.photo ? "FILE_UPLOAD" : "TEXT"));
+        const type = area.photo?.optionImage ? "IMAGE_SELECT" : area.photo ? "FILE_UPLOAD" : "TEXT";
+        const field = config.fields.find(item => item.id === area.fieldId && item.fieldType === type);
         return field ? [{area, field, key}] : [];
     });
     return {faces, face, areas};
@@ -34,12 +35,16 @@ export function previewUsesField(config: PersonalizationConfig, index: number, k
     return fieldsFor(config, index).areas.some(({field}) => keyOf(field) === key);
 }
 
-export function previewPhotoUploads(config: PersonalizationConfig, values: ValueMap) {
+function optionUrl(field: PersonalizationField, value: string) {
+    return field.fieldType === "IMAGE_SELECT" ? field.imageOptions?.find(option => option.label === value)?.imageUrl : undefined;
+}
+
+export function previewImages(config: PersonalizationConfig, values: ValueMap) {
     const linked = new Set(facesOf(config).flatMap(face => face.areas.filter(area => area.photo).map(area => area.fieldId)));
     return config.fields.flatMap(field => {
         const value = values[keyOf(field)];
-        return field.fieldType === "FILE_UPLOAD" && field.id != null && linked.has(field.id) && typeof value === "string"
-            ? [{fieldId: field.id, value}] : [];
+        if (field.id == null || !linked.has(field.id) || typeof value !== "string") return [];
+        return [{fieldId: field.id, value, optionUrl: optionUrl(field, value)}];
     });
 }
 
@@ -80,7 +85,7 @@ function positionedText(text: string, area: StyledPreviewArea, key: number): Nub
     </Column>;
 }
 
-type PhotoRender = (face: number, area: number, config: StyledPreviewArea, label: string, value: string) =>
+type PhotoRender = (face: number, area: number, config: StyledPreviewArea, label: string, value: string, optionUrl?: string) =>
     ReturnType<ReturnType<typeof createBuyerPhotoPreview>["render"]>;
 
 export function livePreview(config: PersonalizationConfig, values: ValueMap, index: number,
@@ -93,7 +98,7 @@ export function livePreview(config: PersonalizationConfig, values: ValueMap, ind
     const content: {overlay?: NubeComponent; controls?: NubeComponent}[] = areas.map(({area, field, key}) => {
         const input = values[keyOf(field)];
         const value = typeof input === "string" ? input : "";
-        if (area.photo) return renderPhoto?.(faceIndex, key, area, field.label, value) ?? {};
+        if (area.photo) return renderPhoto?.(faceIndex, key, area, field.label, value, optionUrl(field, value)) ?? {};
         const text = value.trim();
         return text ? {overlay: positionedText(text, area, key)} : {};
     });
