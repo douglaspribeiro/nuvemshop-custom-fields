@@ -49,6 +49,16 @@ public class PersonalizationField {
     @Column(name = "validation_pattern", length = 255)
     private String validationPattern;
 
+    @Column(name = "condition_source_id")
+    private Long conditionSourceId;
+    @Column(name = "condition_option", columnDefinition = "TEXT")
+    private String conditionOption;
+
+    public Long getConditionSourceId() { return conditionSourceId; }
+    public void setConditionSourceId(Long value) { conditionSourceId = value; }
+    public String getConditionOption() { return conditionOption; }
+    public void setConditionOption(String value) { conditionOption = value; }
+
     @Column(name = "options_text", columnDefinition = "TEXT")
     private String optionsText;
 

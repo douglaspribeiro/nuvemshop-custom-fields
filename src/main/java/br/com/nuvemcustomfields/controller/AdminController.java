@@ -892,7 +892,13 @@ public class AdminController {
             throw duplicateSourceNotFound();
         }
         LOGGER.info("admin.fields.delete store_id={} product_id={} field_id={}", store.getStoreId(), productId, fieldId);
-        personalizationAdminService.deleteField(store.getStoreId(), productId, fieldId);
+        try {
+            personalizationAdminService.deleteField(store.getStoreId(), productId, fieldId);
+        } catch (IllegalArgumentException error) {
+            if (!"field.conditions.invalid".equals(error.getMessage())) throw error;
+            redirectAttributes.addFlashAttribute("error", messages.get(error.getMessage()));
+            return editorRedirect(variantId);
+        }
         redirectAttributes.addFlashAttribute("message", messages.get("flash.field.deleted"));
         return editorRedirect(variantId);
     }
@@ -913,7 +919,8 @@ public class AdminController {
     }
 
     private String imageConfigurationError(IllegalArgumentException error) {
-        if ("editor.duplicate.unavailable".equals(error.getMessage()) || "flash.field.limit".equals(error.getMessage())) {
+        if ("editor.duplicate.unavailable".equals(error.getMessage()) || "flash.field.limit".equals(error.getMessage())
+                || "field.conditions.invalid".equals(error.getMessage()) || "field.conditions.unavailable".equals(error.getMessage())) {
             return messages.get(error.getMessage());
         }
         if ("temporal.configuration.invalid".equals(error.getMessage()) || "color.options.invalid".equals(error.getMessage()) || "checkbox.selections.invalid".equals(error.getMessage())
@@ -953,6 +960,7 @@ public class AdminController {
         );
         model.addAttribute("store", store);
         model.addAttribute("rule", rule);
+        model.addAttribute("fieldConditionsAvailable", personalizationAdminService.fieldConditionsAvailable(store.getStoreId()));
         Long selected = null;
         try {
             var variants = apiClient.listProductVariants(store, productId);

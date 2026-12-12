@@ -1,6 +1,8 @@
 package br.com.nuvemcustomfields.service;
 
 import br.com.nuvemcustomfields.repository.StoreRepository;
+import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
+import br.com.nuvemcustomfields.properties.HomologProperties;
 import br.com.nuvemcustomfields.entity.FieldType;
 import br.com.nuvemcustomfields.dto.FieldForm;
 import br.com.nuvemcustomfields.dto.NicheTemplate;
@@ -12,6 +14,7 @@ import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -26,6 +29,30 @@ public class PersonalizationAdminService {
 
     @org.springframework.beans.factory.annotation.Autowired
     private OrderPersonalizationCatalog personalizationCatalog;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private FeatureAccessProperties features;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private HomologProperties homolog;
+
+    public boolean fieldConditionsAvailable(Long storeId) {
+        return features != null && homolog != null && homolog.allows(storeId)
+                && features.allows(storeId, FeatureAccessProperties.Feature.FIELD_CONDITIONS);
+    }
+
+    private void applyCondition(Long storeId, PersonalizationField field, FieldForm form) {
+        Long source = form.getConditionSourceId();
+        String option = form.getConditionOption();
+        if (!form.isConditionEdited() && source == null && option == null) return;
+        if (!fieldConditionsAvailable(storeId)) throw new IllegalArgumentException("field.conditions.unavailable");
+        field.setConditionSourceId(source);
+        field.setConditionOption(source == null && "".equals(option) ? null : option);
+    }
+
+    private void invalidateFields(Long storeId) {
+        if (storefrontCache != null) storefrontCache.invalidateStoreAfterCommit(storeId);
+    }
 
     private void remember(PersonalizationField field) {
         if (personalizationCatalog != null) personalizationCatalog.remember(field);
@@ -123,12 +150,17 @@ public class PersonalizationAdminService {
         PersonalizationField field = new PersonalizationField();
         validateImagePlan(storeId, productId, form);
         applyForm(field, form);
-        field.setRule(rule);
+        applyCondition(storeId, field, form);
         field.setVariantId(variantId);
+        var finalFields = new ArrayList<>(rule.getFields());
+        finalFields.add(field);
+        FieldVisibilityConditions.validate(finalFields);
+        field.setRule(rule);
         fieldRepository.saveAndFlush(field);
         rule.getFields().add(field);
         remember(field);
         images.bind(field, field.imageOptions(), duplicateFieldId);
+        invalidateFields(storeId);
     }
 
     @Transactional
@@ -142,17 +174,22 @@ public class PersonalizationAdminService {
         validateImagePlan(storeId, productId, form);
         remember(field);
         applyForm(field, form);
+        applyCondition(storeId, field, form);
+        FieldVisibilityConditions.validate(rule.getFields());
         fieldRepository.saveAndFlush(field);
         remember(field);
         images.bind(field, field.imageOptions());
+        invalidateFields(storeId);
     }
 
     @Transactional
     public void deleteField(Long storeId, Long productId, Long fieldId) {
         images.lockStore(storeId);
-        var field = requireRuleWithFields(storeId, productId).getFields().stream()
-                .filter(candidate -> candidate.getId().equals(fieldId)).findFirst()
+        var finalFields = new ArrayList<>(requireRuleWithFields(storeId, productId).getFields());
+        var field = finalFields.stream().filter(candidate -> candidate.getId().equals(fieldId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Campo nao encontrado para esta loja/produto."));
+        finalFields.remove(field);
+        FieldVisibilityConditions.validate(finalFields);
         remember(field);
         images.deleteField(storeId, productId, fieldId);
         int deleted = fieldRepository.deleteByIdAndStoreIdAndProductId(fieldId, storeId, productId);
@@ -177,6 +214,8 @@ public class PersonalizationAdminService {
         store=stores.findActiveByStoreId(store.getStoreId()).orElseThrow(()->new StoreTemplateService.Invalid("template.not.found"));
         if(!hasRule(store.getStoreId(),productId) && !planLimitService.canAddProduct(store))
             throw new StoreTemplateService.Invalid("template.products.limit");
+        ruleRepository.findWithFieldsByStoreIdAndProductId(store.getStoreId(), productId)
+                .ifPresent(existing -> FieldVisibilityConditions.requireTemplateCompatible(existing.getFields()));
         PersonalizationRule rule = ensureRule(store.getStoreId(), productId, productName);
         long limit=planLimitService.fieldLimit(store.getEffectivePlan());
         if(limit!=-1 && fieldRepository.countByRuleId(rule.getId())+template.fields().size()>limit)

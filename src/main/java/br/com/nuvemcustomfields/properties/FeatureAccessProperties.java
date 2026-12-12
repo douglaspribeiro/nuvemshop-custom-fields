@@ -21,7 +21,8 @@ public record FeatureAccessProperties(String allowed, boolean scheduledPixGlobal
         PRODUCT_COMPLEMENTS("product-complements"),
         SCHEDULED_PIX("scheduled-pix"),
         MERCHANT_INTERFACE_PREVIEW("merchant-interface-preview"),
-        LIVE_PREVIEW("live-preview");
+        LIVE_PREVIEW("live-preview"),
+        FIELD_CONDITIONS("field-conditions");
 
         private final String key;
         Feature(String key) { this.key = key; }

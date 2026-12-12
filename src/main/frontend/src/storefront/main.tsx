@@ -17,7 +17,8 @@ import { LIVE_PREVIEW_SLOT, livePreview, previewImages, previewUsesField } from 
 import { createBuyerPhotoPreview, verifyUnseenImages } from "./BuyerPhotoPreview";
 import { buyerUploadField, resetBuyerUploadFields } from "./BuyerUploadField";
 import { createBuyerUploads } from "./buyer-uploads";
-import { type FieldError, type ValueMap, hasAnyValue, toCartProperties, validate } from "./values";
+import { type FieldError, type ValueMap, hasAnyValue, keyOf, toCartProperties, validate } from "./values";
+import { clearHiddenAnswers, conditionalPurchaseUnavailable, hasFieldConditions, visibleFields } from "./field-visibility";
 import { installQuickBuy } from "./quick-buy";
 import { createCartAdder } from "./cart-add";
 import { createComplements, fetchComplements } from "./complements";
@@ -52,6 +53,7 @@ let cartAdder: ReturnType<typeof createCartAdder>;
 let complements: ReturnType<typeof createComplements>;
 let reportedNativeGate = false;
 let draftGeneration = 0;
+let conditionRevision = 0;
 let productGeneration = 0;
 let directPending = false;
 let directQuantity = 1;
@@ -104,7 +106,16 @@ export function App(nube: NubeSDK) {
             setVariant(nube, selected);
         }
 	});
-	nube.on("cart:before_update", (state) => { if (!quickBuy.intercept(state)) gate(nube, state); });
+    nube.on("cart:before_update", (state) => {
+        const payload = state.eventPayload as BeforeUpdatePayload | undefined;
+        const itemProduct = payload?.item?.product_id;
+        const isProductAdd = payload?.action === "ADD" && productId != null
+            && (itemProduct == null || itemProduct === productId);
+        // A P2 request must never reach the product/variant/delta matcher.
+        if ((isProductAdd && hasFieldConditions(config.fields)) || !quickBuy.intercept(state)) {
+            gate(nube, state);
+        }
+    });
 	nube.on("cart:add:success", (state) => {
         void renderCartImages(state);
         if (complements.finished(state, true)) return;
@@ -274,8 +285,12 @@ function render(nube: NubeSDK) {
     const renderGeneration = draftGeneration;
     const allowed = personalizationAllowed(config, selectedVariantId(nube));
     if (!allowed && !isPatagonia(nube) && !extraFields && !directMessage) { nube.clearSlot(SLOT); return; }
+    const scopedFields = fieldsForVariant(config, selectedVariantId(nube));
+    const activeFields = allowed ? visibleFields(scopedFields, values) : [];
+    const revision = conditionRevision;
+    clearHiddenAnswers(scopedFields, activeFields, values);
     const fields = config.enabled && allowed ? <PersonalizationFields
-			fields={fieldsForVariant(config, selectedVariantId(nube))}
+			fields={activeFields}
 			errors={errors}
 			color={textColor}
             values={values}
@@ -292,14 +307,29 @@ function render(nube: NubeSDK) {
             }, () => render(nube), !config.variantRestricted)}
 			onValueChange={(key, value, refresh = true) => {
                 if (productId !== renderProduct || draftGeneration !== renderGeneration) return;
-                const optionField = config.fields.find(field => field.fieldType === "IMAGE_SELECT"
+                const optionField = activeFields.find(field => field.fieldType === "IMAGE_SELECT"
                     && (field.propertyName || field.label) === key);
                 if (optionField) {
                     if (!optionField.imageOptions?.some(option => option.label === value)) value = "";
                     if (optionField.id != null && values[key] !== value) photoPreview.clear(optionField.id);
                 }
-                values[key] = value;
-                errors = errors.filter(error => error.propertyName !== key);
+                if (hasFieldConditions(scopedFields)) {
+                    const field = activeFields.find(candidate => keyOf(candidate) === key);
+                    if (!field || (field.visibilityCondition && revision !== conditionRevision)) return;
+                    values[key] = value;
+                    const next = visibleFields(scopedFields, values);
+                    clearHiddenAnswers(scopedFields, next, values);
+                    const nextKeys = new Set(next.map(keyOf));
+                    errors = errors.filter(error => error.propertyName !== key && nextKeys.has(error.propertyName));
+                    if (next.length !== activeFields.length || next.some((item, index) => item !== activeFields[index])) {
+                        conditionRevision++;
+                        render(nube);
+                        return;
+                    }
+                } else {
+                    values[key] = value;
+                    errors = errors.filter(error => error.propertyName !== key);
+                }
                 if (refresh) render(nube);
                 else if (previewUsesField(config, previewFace, key)) renderLivePreview(nube);
 			}}
@@ -405,8 +435,19 @@ function gate(nube: NubeSDK, state: NubeSDKState | null, direct = false) {
 		return;
 	}
 
+    if (hasFieldConditions(config.fields)) {
+        directMessage = conditionalPurchaseUnavailable(config.locale);
+        respond(nube, requestId, false, "conditional_cart_requires_supported_path");
+        render(nube);
+        return;
+    }
+
     if (complements.pending() || complements.review()) {
         respond(nube, requestId, false, "complements_cart_review");
+        return;
+    }
+    if (inFlightProduct != null) {
+        respond(nube, requestId, false, "personalization_fields_loading");
         return;
     }
     if (!direct && !config.enabled && !complements.hasSelection()) {

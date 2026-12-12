@@ -33,6 +33,33 @@
         const type = get('fieldType');
         const temporalTypes = new Map([['DATE', 'date'], ['TIME', 'time'], ['DATE_TIME', 'datetime-local']]);
         const temporal = form.querySelector('.field-temporal');
+        const condition = form.querySelector('.field-visibility-condition');
+        const sourceChoice = get('conditionSourceId');
+        const optionChoice = get('conditionOption');
+        function syncCondition() {
+            if (!condition) return;
+            const source = sourceChoice.value;
+            const visible = type.value === 'TEXT' || Boolean(source);
+            condition.hidden = !visible;
+            get('conditionEdited').disabled = !visible;
+            sourceChoice.disabled = !visible;
+            optionChoice.disabled = !visible || !source;
+            optionChoice.required = Boolean(source);
+            for (const option of optionChoice.options) {
+                if (!option.dataset.sourceId) continue;
+                option.hidden = option.disabled = option.dataset.sourceId !== source;
+            }
+            if (optionChoice.selectedOptions[0]?.disabled) optionChoice.value = '';
+            const feedback = condition.querySelector('[data-condition-preview]');
+            feedback.textContent = optionChoice.value
+                ? feedback.dataset.match + ' ' + optionChoice.value + '. ' + feedback.dataset.other
+                : '';
+        }
+        sourceChoice?.addEventListener('change', () => {
+            optionChoice.value = '';
+            syncCondition();
+        });
+        optionChoice?.addEventListener('change', syncCondition);
         let previousRequired = get('required').checked;
         let wasSelect = false;
         const position = form.querySelector('.field-position');
@@ -126,6 +153,7 @@
         }
         temporal?.addEventListener('invalid', () => { temporal.open = true; }, true);
         function visibility() {
+            syncCondition();
             if(type.value === 'FILE_UPLOAD' && !get('optionsText').value.trim()) get('optionsText').value='JPEG\nPNG\nPDF\nHEIC\nSVG\nWEBP';
             const text = ['TEXT', 'TEXTAREA', 'NUMBER'].includes(type.value);
             if (temporal) {

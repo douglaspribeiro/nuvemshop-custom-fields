@@ -248,3 +248,18 @@ it("sends and confirms the variant-specific historical image reference in quick-
     quick.finished({...state,eventPayload:{...additions()[0]}}, true);
     expect(additions()).toHaveLength(1);
 });
+
+it("redirects a conditional product before quick buy can add any variant", async () => {
+    fetchPolicy.mockResolvedValue({ok: true, json: async () => ({
+        ...configured, variantRestricted: true, variantIds: [999], fields: [
+            {...configured.fields[0], id: 100},
+            {id: 101, label: "Nombre", propertyName: "Nombre", fieldType: "TEXT", options: [],
+                visibilityCondition: {sourceId: 100, option: "Molido"}},
+        ],
+    })});
+    expect(quick.intercept(add())).toBe(true);
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("/produtos/cafe/"));
+    expect(answer().proceed).toBe(false);
+    expect(tree()).toBeUndefined();
+    expect(additions()).toHaveLength(0);
+});

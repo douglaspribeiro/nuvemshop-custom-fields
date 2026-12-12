@@ -1,4 +1,5 @@
 import { changesFieldScope, conflictsWithCart, fieldsForVariant, personalizationAllowed } from "../shared/variants";
+import { hasFieldConditions } from "./field-visibility";
 import { Button, Column, NumberField, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import { fetchConfigRequired, safeState, storeId, type PersonalizationConfig } from "../shared/config";
@@ -151,7 +152,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         void Promise.all([policy(shop,selected.id),supportsSlot(state)]).then(([config,supported])=>{
             if(generation !== ownGeneration || safeState(nube)?.location.url !== state.location.url)return;
             if(!config.enabled || !config.fields.length)return;
-            if(!supported || !selected.variants?.length){redirect(state,selected.id);return;}
+            if(hasFieldConditions(config.fields) || !supported || !selected.variants?.length){redirect(state,selected.id);return;}
             draft={slot:SLOT,product:selected,config,values:config.variantRestricted ? {} : {...drafts.get(selected.id)},errors:[],
                 variant:selected.variants?.length===1 ? selected.variants[0].id : null,quantity:1,message:"",pending:false,generation:ownGeneration};
             render();
@@ -179,6 +180,11 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         void policy(shop,id).then(config=>{
             if(safeState(nube)?.location.url!==origin || ownGeneration!==generation){answer(false,"quick_buy_context_changed");return;}
             if(!config.enabled || !config.fields.length){answer(true);return;}
+            if (hasFieldConditions(config.fields)) {
+                answer(false, "personalization_requires_product_page");
+                redirect(state, id);
+                return;
+            }
             if (payload.item?.variant_id && !personalizationAllowed(config, payload.item.variant_id)) {
                 if (conflictsWithCart(state, id, payload.item.variant_id, {})) {
                     const es = config.locale.startsWith("es");
@@ -241,7 +247,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
             nube.render("before_product_grid_item_name",visible.map(card=><Column key={card.product.id} gap={4}>
                 <Button key={card.product.id} ariaLabel={es ? "Personalizar este producto con Campos Personalizados" : "Personalizar este produto com Campos Personalizados"} disabled={card.loading} onClick={()=>{
                     if(own !== catalogGeneration)return;
-                    if(!card.config || !card.product.variants?.length){redirect(state!,card.product.id);return;}
+                    if(!card.config || hasFieldConditions(card.config.fields) || !card.product.variants?.length){redirect(state!,card.product.id);return;}
                     close();active=card.product;
                     draft={slot:"modal_content",product:card.product,config:card.config,values:card.config.variantRestricted ? {} : {...drafts.get(card.product.id)},errors:[],
                         variant:card.product.variants.length===1 ? card.product.variants[0].id : null,quantity:1,message:"",pending:false,generation};

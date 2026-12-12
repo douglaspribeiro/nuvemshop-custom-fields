@@ -405,6 +405,58 @@ describe("SDK storefront without a legacy script", () => {
         expect(send.mock.calls.find(c => c[0] === "cart:add")![1]().cart.items[0]).toMatchObject({variant_id: 102, properties: {Nome: "Ana"}});
     });
 
+    it("rejects coincident conditional adds and retains the latest draft after a late confirmation", async () => {
+        const fields = [
+            {id: 10, label: "Personalizar", propertyName: "Personalizar", fieldType: "SELECT", required: true, options: ["Sí", "sí", "No"]},
+            {id: 11, label: "Nome", propertyName: "Nome", fieldType: "TEXT", required: true, options: [],
+                visibilityCondition: {sourceId: 10, option: "Sí"}},
+        ];
+        vi.mocked(fetch).mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true, variantRestricted: true, variantIds: [101], fields,
+        })} as Response);
+        await boot();
+        function named(node: Node, name: string): Node | undefined {
+            if (node.name === name) return node;
+            for (const child of node.children ?? []) {
+                const match = named(child, name);
+                if (match) return match;
+            }
+        }
+        const select = (value: string) => named(currentTree(), "Personalizar")!.onChange!({value});
+        const text = () => named(currentTree(), "Nome");
+        select("sí");
+        expect(text()).toBeUndefined();
+        select("Sí");
+        const oldEditor = text()!;
+        oldEditor.onChange!({value: "Ana"});
+        state.cart.items = [{product_id: 341531127, variant_id: 101, properties: {Personalizar: "Sí", Nome: "Bia"}}] as unknown as typeof state.cart.items;
+
+        // Same product, variant and quantity. An apparent echo is no more trustworthy
+        // than a duplicate native click.
+        action(currentTree())!.onClick!();
+        add("native-A");
+        add("native-B");
+        add("possible-echo");
+        expect(send.mock.calls.filter(([event]) => event === "cart:add")).toHaveLength(0);
+        expect(send.mock.calls.filter(([event]) => event === "cart:before_update:result").map(([, payload]) => payload().eventPayload))
+            .toEqual(["native-A", "native-B", "possible-echo"].map(request_id => ({
+                request_id, proceed: false, reason: "conditional_cart_requires_supported_path",
+            })));
+        expect(state.cart.items[0].properties).toEqual({Personalizar: "Sí", Nome: "Bia"});
+
+        select("No");
+        expect(text()).toBeUndefined();
+        select("Sí");
+        oldEditor.onChange!({value: "Stale"});
+        expect(text()!.value).toBe("");
+        text()!.onChange!({value: "Novo rascunho"});
+        listeners.get("page:loaded")!(state);
+        expect(text()!.value).toBe("Novo rascunho");
+        success({Personalizar: "Sí", Nome: "Ana"});
+        listeners.get("page:loaded")!(state);
+        expect(text()!.value).toBe("Novo rascunho");
+    });
+
     it("sends different personalization without modifying an existing cart line", async () => {
         await boot();
         state.cart.items = [{product_id:341531127,variant_id:101,properties:{Nome:"Ana"}}] as unknown as typeof state.cart.items;

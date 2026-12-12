@@ -6,6 +6,7 @@ export type FieldType = "TEXT" | "NUMBER" | "SELECT" | "TEXTAREA" | "IMAGE_SELEC
 export type PersonalizationField = {
     variantId?: number;
     id?: number;
+    visibilityCondition?: { sourceId: number; option: string };
     maxFiles?: number;
     temporalMin?: string | null;
     temporalMax?: string | null;
