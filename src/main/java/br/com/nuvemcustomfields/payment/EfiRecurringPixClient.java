@@ -104,7 +104,7 @@ public class EfiRecurringPixClient {
         this(settings, mapper, features, null, restClient, clock);
     }
 
-    private EfiRecurringPixClient(Settings settings, ObjectMapper mapper, FeatureAccessProperties features,
+    EfiRecurringPixClient(Settings settings, ObjectMapper mapper, FeatureAccessProperties features,
                                   StoreRepository stores, RestClient restClient, Clock clock) {
         this.settings = settings;
         this.uris = new DefaultUriBuilderFactory(Boolean.TRUE.equals(settings.sandbox())
@@ -118,9 +118,8 @@ public class EfiRecurringPixClient {
 
     public Consent start(Long storeId, UUID requestId, String cpf, String participant, BigDecimal amount,
                          LocalDate firstDebit) {
-        boolean allowed = features.allows(storeId, FeatureAccessProperties.Feature.SCHEDULED_PIX)
-                || (storeId != null && storeId > 0 && features.scheduledPixGlobalBr() && stores != null
-                    && stores.findByStoreId(storeId).map(features::allowsScheduledPix).orElse(false));
+        boolean allowed = storeId != null && storeId > 0 && stores != null
+                && stores.findByStoreId(storeId).map(features::allowsScheduledPix).orElse(false);
         if (!allowed)
             throw new PaymentGatewayException("Pix agendado indisponível para esta loja.");
         if (amount.signum() <= 0 || !cpf.matches("[0-9]{11}"))
