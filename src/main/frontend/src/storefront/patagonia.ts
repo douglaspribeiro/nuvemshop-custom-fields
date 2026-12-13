@@ -4,7 +4,7 @@ import { imageChoices } from "./image-options";
 import { buyerUploadControl } from "./buyer-upload-dom";
 import { createBuyerUploads } from "./buyer-uploads";
 import type { NubeSDKState } from "@tiendanube/nube-sdk-types";
-import { fetchConfigRequired, type PersonalizationConfig } from "../shared/config";
+import { fetchConfigRequired, type PersonalizationConfig, type PersonalizationField } from "../shared/config";
 import { messages } from "../shared/i18n";
 import { langOf } from "../shared/i18n";
 import { normalizedColor } from "../shared/properties";
@@ -13,6 +13,7 @@ import { type ValueMap, keyOf, toCartProperties, validate } from "./values";
 import { conditionalPurchaseUnavailable, hasCartFieldConditions, visibleFields } from "./field-visibility";
 
 type Listener = (state: NubeSDKState) => void;
+type UploadControl = {field: PersonalizationField; control: ReturnType<typeof buyerUploadControl>};
 /** Interface do barramento na página; diferente do NubeSDK recebido pelo Worker. */
 export interface StorefrontRuntime {
 	getState(): NubeSDKState;
@@ -48,6 +49,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigReq
     let checkingPolicy = false;
     const replaying = new WeakSet<HTMLButtonElement>();
 	const controls = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
+    let uploadControls = new Map<string, UploadControl>();
     const conditionalLabels = new Map<string, HTMLElement>();
     const checkboxGroups = new Map<string, HTMLInputElement[]>();
     const quantityGroups = new Map<string, ReturnType<typeof quantityOptionsControl>>();
@@ -114,6 +116,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigReq
 		container = null;
 		scope = null;
 		controls.clear();
+        uploadControls.clear();
         conditionalLabels.clear();
         checkboxGroups.clear();
         quantityGroups.clear();
@@ -122,13 +125,22 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigReq
 	}
     function updateVariant(next: number | null) {
         const changed = config && changesFieldScope(config, variantId, next);
+        const changedUploadVariant = config?.variantRestricted && next !== variantId && uploadControls.size > 0;
         if (next !== variantId) clearCartConflict();
         variantId = next;
         const allowed = config && personalizationAllowed(config, variantId);
-        if (changed) {
+        if (changed || changedUploadVariant) {
             draftGeneration++;
-            for (const element of container?.querySelectorAll(".ncf-field") ?? []) element.dispatchEvent(new Event("ncf-upload-consumed"));
-            container?.remove(); container = null; controls.clear(); conditionalLabels.clear(); checkboxGroups.clear(); quantityGroups.clear();
+            for (const {control} of uploadControls.values()) control.wrapper.dispatchEvent(new Event("ncf-upload-consumed"));
+            uploadControls.clear();
+            container?.remove();
+            container = null;
+            if (changed) {
+                controls.clear();
+                conditionalLabels.clear();
+                checkboxGroups.clear();
+                quantityGroups.clear();
+            }
             if (!allowed) scope?.removeAttribute("data-ncf-patagonia");
         }
         render();
@@ -157,7 +169,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigReq
 					: Object.values(value).includes(selectedValues[index]!))));
 		return matches.length === 1 ? matches[0].id : null;
 	}
-	function render() {
+	function render(previousUploads = uploadControls) {
 		if (!config || (!config.paused && (!config.enabled || !config.fields.length))) return;
         if (variantId == null) variantId = variantFromControls(runtime.getState()) ?? null;
         if (!personalizationAllowed(config, variantId)) return;
@@ -177,6 +189,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigReq
 		// O slot pertence ao React/SDK. Nosso nó fica adjacente, para clearSlot não apagá-lo.
 		const previous = readValues();
 		controls.clear();
+        uploadControls = new Map();
         conditionalLabels.clear();
         checkboxGroups.clear();
         quantityGroups.clear();
@@ -206,8 +219,13 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigReq
 		activeFields.forEach((field, index) => {
             const key = keyOf(field);
             if (field.fieldType === "FILE_UPLOAD") {
-                const upload=buyerUploadControl(runtime.getState().store.id,productId!,field,!config?.variantRestricted);
-                controls.set(key,upload.value); container!.append(upload.wrapper); return;
+                const previous = previousUploads.get(key);
+                const control = previous && JSON.stringify(previous.field) === JSON.stringify(field) ? previous.control
+                    : buyerUploadControl(runtime.getState().store.id, productId!, field, !config?.variantRestricted);
+                uploadControls.set(key, {field, control});
+                controls.set(key, control.value);
+                container!.append(control.wrapper);
+                return;
             }
             if (field.fieldType === "QUANTITY_SELECT") {
                 const control = quantityOptionsControl(field, config?.locale, previous[key]);
@@ -370,7 +388,11 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigReq
         };
         const chosen = requested ?? variantId;
         const confirmed = requested !== null && page.data.product.variants?.some(variant => variant.id === chosen);
+        let previousUploads = uploadControls;
         if (JSON.stringify(config) !== JSON.stringify(policy)) {
+            if (chosen !== variantId || config?.variantRestricted !== policy.variantRestricted
+                    || config?.independentVariants !== policy.independentVariants) previousUploads = new Map();
+            uploadControls = new Map();
             config = policy;
             draftGeneration++;
             container?.remove();
@@ -378,7 +400,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigReq
             container = null;
         }
         if (chosen !== variantId) updateVariant(chosen);
-        else render();
+        else render(previousUploads);
         if (!config?.enabled || !config.fields.length) {
             replayNative();
             return;
@@ -414,7 +436,7 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigReq
                 await Promise.all(activeFields.filter(field=>field.fieldType === "FILE_UPLOAD").map(field=>client.ensure(String(values[keyOf(field)] || ""))));
             } catch(error) {status(error instanceof Error?error.message:"Reenvie o arquivo para continuar.");return;}
             finally{verifyingUploads=false;}
-            if(productId!==checkedProduct || disposed || variantId!==checkedVariant || draftGeneration!==checkedDraft) return;
+            if (!sameContext() || productId !== checkedProduct || variantId !== checkedVariant || draftGeneration !== checkedDraft) return;
         }
         const currentSelection = variantFromControls(state);
         if ((currentSelection ?? variantId) !== checkedVariant

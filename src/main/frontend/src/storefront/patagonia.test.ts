@@ -51,7 +51,7 @@ describe("Patagonia transition", () => {
 		runtime = { getState: () => state, on: (event, fn) => { listeners.set(event, fn); },
 			off: (event) => { listeners.delete(event); }, send: vi.fn() };
 	});
-	afterEach(() => { dispose?.(); dispose = undefined; vi.useRealTimers(); });
+	afterEach(() => { dispose?.(); dispose = undefined; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
     it("validates the native date control and sends civil and display values to the cart", async () => {
         dispose = startPatagonia(runtime, vi.fn().mockResolvedValue({ ...configuration, fields: [{
@@ -153,6 +153,56 @@ describe("Patagonia transition", () => {
             .toContain("La compra con condiciones no está disponible"));
         expect(nativePurchase).toHaveBeenCalledTimes(1);
         expect(runtime.send).not.toHaveBeenCalled();
+    });
+
+    it("keeps a completed PNG in the same variant when conditions are disabled, without sharing it with another variant", async () => {
+        state = productState(341531127, "patagonia", [{id: 101}, {id: 102}]);
+        const upload = {...configuration.fields[0], id: 41, label: "Arte",
+            propertyName: "_ncf_file_41", fieldType: "FILE_UPLOAD" as const, options: ["PNG"]};
+        const target = {...configuration.fields[0], id: 42, required: false};
+        const policy = {...configuration, variantRestricted: true, variantIds: [101, 102],
+            fields: [upload, {...configuration.fields[0], id: 40, label: "Personalizar",
+                propertyName: "Personalizar", fieldType: "SELECT" as const, options: ["Sí"], required: false},
+                {...target, visibilityCondition: {sourceId: 40, option: "Sí"}}]};
+        const load = vi.fn().mockResolvedValue(policy);
+        const id = "00000000-0000-4000-8000-000000000041";
+        const reference = `NCF-FILE:${id}`;
+        vi.stubGlobal("XMLHttpRequest", undefined);
+        const fetchUpload = vi.fn(async (url: string) => ({
+            ok: true, json: async () => url.endsWith("/session") ? {token: "upload-session"}
+                : url.endsWith("/buyer-uploads") ? {id, reference, name: "arte.png", size: 3} : {},
+        }));
+        vi.stubGlobal("fetch", fetchUpload);
+        dispose = startPatagonia(runtime, load);
+        const selectVariant = (variant_id: number) => listeners.get("product:variant_selected")!({
+            ...state, eventPayload: {product_id: 341531127, variant_id},
+        });
+        const uploadValue = () => document.querySelector<HTMLInputElement>('[name="properties[_ncf_file_41]"]')!;
+        selectVariant(101);
+        await vi.waitFor(() => expect(uploadValue()).not.toBeNull());
+        const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+        Object.defineProperty(picker, "files", {value: [new File(["png"], "arte.png", {type: "image/png"})]});
+        picker.dispatchEvent(new Event("change"));
+        await vi.waitFor(() => expect(uploadValue().value).toBe(reference));
+
+        document.querySelector<HTMLSelectElement>('[name="properties[Personalizar]"]')!.value = "Sí";
+        load.mockResolvedValue({...policy, fields: [...policy.fields.slice(0, 2), target]});
+        await click();
+        expect(uploadValue().value).toBe(reference);
+        await vi.waitFor(() => expect(runtime.send).toHaveBeenCalledOnce());
+        expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart: {items: [{
+            variant_id: 101, properties: {_ncf_file_41: reference},
+        }]}});
+        expect(fetchUpload.mock.calls.filter(([url]) => url.endsWith("/buyer-uploads"))).toHaveLength(1);
+
+        listeners.get("cart:add:fail")!({...state, eventPayload: {product_id: 341531127, variant_id: 101}});
+        expect(uploadValue().value).toBe(reference);
+        selectVariant(102);
+        expect(uploadValue().value).toBe("");
+        await click();
+        expect(runtime.send).toHaveBeenCalledOnce();
+        selectVariant(101);
+        expect(uploadValue().value).toBe("");
     });
 
     it("uses configured IDs across variant switches and never submits the previous draft", async () => {
