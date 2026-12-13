@@ -56,7 +56,7 @@ it("blocks empty required input and submits completed properties through the nat
  const theme=vi.fn(e=>e.preventDefault());form.addEventListener("click",theme);
  submit.click();expect(theme).not.toHaveBeenCalled();
  const input=form.querySelector<HTMLInputElement>(".ncf-field input")!;input.value="En grano";
- submit.click();expect(theme).toHaveBeenCalledTimes(1);
+ submit.click();await vi.waitFor(() => expect(theme).toHaveBeenCalledTimes(1));
  expect(new dom.window.FormData(form).get("properties[Molienda]")).toBe("En grano");
  document.querySelector<HTMLElement>(".js-item-buy-open")!.click();
  expect(form.querySelectorAll(".ncf-field")).toHaveLength(1);expect(input.value).toBe("En grano");
@@ -97,13 +97,36 @@ it("does not fetch the entire catalog on startup",async()=>{
  const {fetch}=await boot();expect(fetch.mock.calls.filter(([url])=>url.includes("/personalization?"))).toHaveLength(0);
 });
 
-it("warms only interested cards and keeps the PDP purchase untouched",async()=>{
+it("warms only interested cards and replays the eligible PDP purchase",async()=>{
  const {document,fetch}=await boot({pdp:true});const form=document.querySelector<HTMLFormElement>("#product_form")!;
- const theme=vi.fn(e=>e.preventDefault());form.addEventListener("submit",theme);form.requestSubmit();expect(theme).toHaveBeenCalledTimes(1);
+ const theme=vi.fn(e=>e.preventDefault());form.addEventListener("submit",theme);form.requestSubmit();await vi.waitFor(() => expect(theme).toHaveBeenCalledTimes(1));
  const opener=document.querySelector<HTMLElement>(".js-item-buy-open")!;
  opener.dispatchEvent(new dom.window.Event("pointerover",{bubbles:true}));opener.dispatchEvent(new dom.window.Event("focusin",{bubbles:true}));
  await vi.waitFor(()=>expect(fetch.mock.calls.filter(([url])=>url.includes("productId=44960054"))).toHaveLength(1));
  expect(fetch.mock.calls.some(([url])=>url.includes("productId=128433426"))).toBe(false);
+});
+
+it.each(["", "Resposta anterior"])("omits a newly hidden legacy PDP field even with draft %j", async answer => {
+    const selector = {id: 40, label: "Personalizar", fieldType: "SELECT", options: ["Sim", "Não"]};
+    const target = {id: 41, label: "Nome", fieldType: "TEXT", required: true,
+        visibilityCondition: {sourceId: 40, option: "Sim"}};
+    let fields = [selector, target];
+    const {document} = await boot({pdp: true, policy: async id => ({enabled: id === 333, fields})});
+    const form = document.querySelector<HTMLFormElement>("#product_form")!;
+    const input = form.querySelector<HTMLInputElement>('[name="properties[Nome]"]')!;
+    const select = form.querySelector<HTMLSelectElement>('[name="properties[Personalizar]"]')!;
+    select.value = "Sim";
+    select.dispatchEvent(new dom.window.Event("change", {bubbles: true}));
+    input.value = answer;
+    const received = vi.fn(event => {
+        event.preventDefault();
+        return Object.fromEntries(new dom.window.FormData(form));
+    });
+    form.addEventListener("submit", received);
+    fields = [selector];
+    form.querySelector("button")!.click();
+    await vi.waitFor(() => expect(received).toHaveReturnedWith({"properties[Personalizar]": "Sim"}));
+    expect(form.contains(input)).toBe(false);
 });
 it("supports component-marked cards and modal opening buttons",async()=>{
  const {document,navigate}=await boot();const product=document.querySelector<HTMLElement>(".js-item-product")!;
@@ -117,7 +140,7 @@ it("validates select choices and keeps answers isolated between products",async(
  await vi.waitFor(()=>expect(document.querySelectorAll(".ncf-field select")).toHaveLength(2));
  const forms=document.querySelectorAll("form");const selected=forms[0].querySelector("select")!;selected.value="Grano";
  const theme=vi.fn(e=>e.preventDefault());forms[0].addEventListener("click",theme);forms[0].querySelector<HTMLElement>("input[type=submit]")!.click();
- expect(theme).toHaveBeenCalledTimes(1);expect(forms[1].querySelector("select")!.value).toBe("");
+ await vi.waitFor(() => expect(theme).toHaveBeenCalledTimes(1));expect(forms[1].querySelector("select")!.value).toBe("");
  const forged=document.createElement("option");forged.value="Invalid";selected.append(forged);selected.value="Invalid";
  forms[0].querySelector<HTMLElement>("input[type=submit]")!.click();expect(theme).toHaveBeenCalledTimes(1);
 });
@@ -193,13 +216,12 @@ it("validates a temporal draft in quick buy and submits both order properties", 
     };
     setTime("2028-11-05T01:30");
     submit.click();
-    expect(input.validationMessage).toContain("una sola vez");
+    await vi.waitFor(() => expect(input.validationMessage).toContain("una sola vez"));
     expect(theme).not.toHaveBeenCalled();
     setTime("2028-11-05T02:30");
-    opener.click();
     expect(input.value).toBe("2028-11-05T02:30");
     submit.click();
-    expect(theme).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(theme).toHaveBeenCalledTimes(1));
     const data = new dom.window.FormData(form);
     expect(data.get("properties[Retiro]")).toBe("05/11/2028 02:30 (America/New_York)");
     expect(data.get("properties[_ncf_temporal_41]")).toBe("2028-11-05T07:30:00.000Z");

@@ -235,13 +235,14 @@ public class AdminController {
         String number = orderNumber.strip().replaceFirst("^#(?=[0-9])", "");
         boolean hasUltraProduction = br.com.nuvemcustomfields.service.OrderProductionService.allowed(store)
                 && orderProductionService != null;
-        boolean ultraProduction = hasUltraProduction && orderId == null && number.isEmpty()
-                && releaseFlags.enabled(GlobalReleaseFlags.Flag.ULTRA_PRODUCTION);
+        boolean ultraProduction = hasUltraProduction && orderId == null && number.isEmpty();
         model.addAttribute("orderNumber", number);
         model.addAttribute("orderId", orderId);
         model.addAttribute("hasUltraProduction", hasUltraProduction);
         model.addAttribute("productionHistoryAvailable", hasUltraProduction);
         model.addAttribute("isUltraProduction", ultraProduction);
+        model.addAttribute("productionUpdatesEnabled",
+                ultraProduction && releaseFlags.enabled(GlobalReleaseFlags.Flag.ULTRA_PRODUCTION));
         if (!ultraProduction) {
             model.addAttribute("summary", orderId == null
                     ? (number.isEmpty() ? reportService.dashboard(store) : reportService.dashboard(store, number))

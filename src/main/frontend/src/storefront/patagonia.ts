@@ -4,7 +4,7 @@ import { imageChoices } from "./image-options";
 import { buyerUploadControl } from "./buyer-upload-dom";
 import { createBuyerUploads } from "./buyer-uploads";
 import type { NubeSDKState } from "@tiendanube/nube-sdk-types";
-import { fetchConfig, type PersonalizationConfig } from "../shared/config";
+import { fetchConfigRequired, type PersonalizationConfig } from "../shared/config";
 import { messages } from "../shared/i18n";
 import { langOf } from "../shared/i18n";
 import { normalizedColor } from "../shared/properties";
@@ -29,10 +29,11 @@ const ADD_TO_CART = '[data-component="product.add-to-cart"]';
 const BUY = `${ADD_TO_CART}, [data-component="wallet.buy-now"]`;
 
 /** Transição DOM para o Patagonia, que ainda não emite cart:before_update. */
-export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
+export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigRequired,
 	report: (reason: string, product: number | null) => void = () => {}) {
 	let identity = "";
 	let generation = 0;
+    let refreshedGeneration = -1;
 	let config: PersonalizationConfig | null = null;
 	let productId: number | null = null;
 	let variantId: number | null = null;
@@ -44,6 +45,8 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let disposed = false;
     let verifyingUploads=false;
+    let checkingPolicy = false;
+    const replaying = new WeakSet<HTMLButtonElement>();
 	const controls = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
     const conditionalLabels = new Map<string, HTMLElement>();
     const checkboxGroups = new Map<string, HTMLInputElement[]>();
@@ -318,54 +321,79 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 		variantId = variants.length === 1 ? variants[0].id
 			: variants.find((variant) => variant.id === queryVariant)?.id ?? null;
 		selected(state);
-		const loaded = await load(state.store.id, product.id);
-		if (disposed || request !== generation) return;
+		const loaded = await load(state.store.id, product.id).catch(() => null);
+		if (disposed || request !== generation || refreshedGeneration === request) return;
 		config = loaded;
-		if (!config.enabled || !config.fields.length) report("patagonia_transition_disabled", productId);
+		if (!config?.enabled || !config.fields.length) report("patagonia_transition_disabled", productId);
 		render();
 	}
 	async function click(event: MouseEvent) {
 		const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>(BUY) : null;
-		if (!button || button.disabled || !config?.enabled || !config.fields.length) return;
+		if (!button || button.disabled || replaying.has(button)) return;
 		const state = runtime.getState();
 		const page = state.location?.page;
-		if (page?.type !== "product" || page.data?.product?.id !== productId) return;
+        if (page?.type !== "product" || state.store.theme?.trim().toLowerCase() !== "patagonia") return;
 		const root = purchaseRoot();
         if (!root?.contains(button)) return;
-        const fromControls = variantFromControls(state, root);
-        const chosen = fromControls ?? variantId;
-        const confirmed = fromControls !== null && page.data.product.variants?.some(variant => variant.id === chosen);
-        if (hasCartFieldConditions(config, confirmed ? chosen : null)) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            status(conditionalPurchaseUnavailable(config.locale));
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (`${state.store.id}:${page.data?.product?.id}` !== identity) {
+            void sync();
             return;
         }
-		if (chosen !== variantId) updateVariant(chosen);
+        if (checkingPolicy || pending || verifyingUploads) return;
+        const request = generation, selected = variantId, shop = state.store.id;
+        const requested = variantFromControls(state, root);
+        const sameContext = () => {
+            const latest = runtime.getState(), latestPage = latest.location?.page;
+            return !disposed && generation === request && latest.store.id === shop && latestPage?.type === "product"
+                && latestPage.data.product.id === page.data.product.id && (requested ?? variantId) === (requested ?? selected)
+                && latest.store.theme?.trim().toLowerCase() === "patagonia"
+                && button.isConnected && purchaseRoot() === root && variantFromControls(latest, root) === requested;
+        };
+        checkingPolicy = true;
+        let policy: PersonalizationConfig;
+        try {
+            policy = await load(shop, page.data.product.id, 3500);
+        } catch {
+            if (sameContext()) showPurchaseNotice(root, button, strings().failure);
+            return;
+        } finally {
+            checkingPolicy = false;
+        }
+        if (!sameContext()) return;
+        refreshedGeneration = request;
+        const replayNative = () => {
+            clearCartConflict();
+            replaying.add(button);
+            try { button.click(); } finally { replaying.delete(button); }
+        };
+        const chosen = requested ?? variantId;
+        const confirmed = requested !== null && page.data.product.variants?.some(variant => variant.id === chosen);
+        if (JSON.stringify(config) !== JSON.stringify(policy)) {
+            config = policy;
+            draftGeneration++;
+            container?.remove();
+            scope?.removeAttribute("data-ncf-patagonia");
+            container = null;
+        }
+        if (chosen !== variantId) updateVariant(chosen);
+        else render();
+        if (!config?.enabled || !config.fields.length) {
+            replayNative();
+            return;
+        }
+        if (hasCartFieldConditions(config, confirmed ? chosen : null)) {
+            showPurchaseNotice(root, button, conditionalPurchaseUnavailable(config.locale));
+            return;
+        }
 		if (!personalizationAllowed(config, chosen)) {
-			if (!conflictsWithCart(state, productId, chosen, {})) {
-				clearCartConflict();
-				return;
-			}
-			event.preventDefault();
-			event.stopImmediatePropagation();
-			if (!root.contains(cartConflict)) {
-				clearCartConflict();
-				cartConflict = document.createElement("p");
-				cartConflict.className = "ncf-cart-conflict";
-				cartConflict.setAttribute("role", "alert");
-				cartConflict.textContent = strings().conflict;
-				let anchor: Element = button;
-				while (anchor.parentElement && anchor.parentElement !== root) anchor = anchor.parentElement;
-				root.insertBefore(cartConflict, anchor);
-			}
+			if (!conflictsWithCart(runtime.getState(), productId, chosen, {})) replayNative();
+			else showPurchaseNotice(root, button, strings().conflict);
 			return;
 		}
         if (scope !== root || !container?.isConnected) return;
-		// Capture no document precede o onClick React. Nunca dispara o add nativo junto do personalizado.
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		if (pending || verifyingUploads) return;
+        clearCartConflict();
         const checkedVariant = variantId, checkedDraft = draftGeneration;
         const activeFields = fieldsForVariant(config, checkedVariant);
         const values = readValues();
@@ -413,6 +441,20 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfig,
 			release(); status(strings().failure);
 		}
 	}
+    function showPurchaseNotice(root: Element, button: HTMLButtonElement, message: string) {
+        if (container?.querySelector('[role="status"]')) {
+            status(message);
+            return;
+        }
+        clearCartConflict();
+        cartConflict = document.createElement("p");
+        cartConflict.className = "ncf-cart-conflict";
+        cartConflict.setAttribute("role", "alert");
+        cartConflict.textContent = message;
+        let anchor: Element = button;
+        while (anchor.parentElement && anchor.parentElement !== root) anchor = anchor.parentElement;
+        root.insertBefore(cartConflict, anchor);
+    }
 	function finished(state: NubeSDKState, success: boolean) {
 		const item = state.eventPayload as { product_id?: number; variant_id?: number } | undefined;
 		if (!pending || item?.product_id !== pending.product || item.variant_id !== pending.variant) return;

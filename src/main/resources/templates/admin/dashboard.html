@@ -170,7 +170,7 @@
                         <span th:text="#{production.status.updatedAt}">Atualizado em</span>
                         <span th:attr="data-local-time=${entry.updatedAt}" th:text="${entry.updatedAt}"></span>
                     </small>
-                    <form class="production-status-form" method="post"
+                    <form class="production-status-form" method="post" th:if="${productionUpdatesEnabled}"
                           th:action="@{/admin/dashboard/orders/{id}/status(id=${order.id})}">
                         <input type="hidden" name="from" th:value="${productionFrom}">
                         <input type="hidden" name="to" th:value="${productionTo}">

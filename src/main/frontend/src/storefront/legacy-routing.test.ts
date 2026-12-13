@@ -145,6 +145,15 @@ it("renders the configured prompt as an empty value and uses translated defaults
     expect((await bootSelect(null, "pt-BR")).options[0].textContent).toBe("Selecione uma opção");
 });
 
+async function nativeSubmitBlocked(form: HTMLFormElement) {
+    const submitted = vi.fn((event: Event) => event.preventDefault());
+    form.addEventListener("submit", submitted);
+    form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    form.removeEventListener("submit", submitted);
+    return submitted.mock.calls.length === 0;
+}
+
 it("blocks AJAX purchase clicks and form submissions until a list item is selected", async () => {
     const select = await bootSelect("Elegí la molienda");
     const button = dom.window.document.querySelector<HTMLButtonElement>(".js-addtocart")!;
@@ -160,7 +169,7 @@ it("blocks AJAX purchase clicks and form submissions until a list item is select
     select.value = "Molido";
     expect(select.checkValidity()).toBe(true);
     click();
-    expect(nativeAdd).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(nativeAdd).toHaveBeenCalledTimes(1));
     expect(select.value).toBe("Molido");
 });
 
@@ -174,12 +183,11 @@ it.each([true, false])('sends only checked checkbox properties and enforces requ
     await vi.waitFor(()=>expect(dom.window.document.querySelector('.ncf-field input')).not.toBeNull());
     const form = dom.window.document.querySelector('form')!;
     const checkbox = form.querySelector<HTMLInputElement>('.ncf-field input')!;
-    const submit = () => { const event = new dom.window.Event('submit',{cancelable:true});form.dispatchEvent(event);return event; };
     const properties = () => new dom.window.FormData(form).get('properties[Embrulhar]');
     expect(checkbox.type).toBe('checkbox');expect(checkbox.checked).toBe(false);
-    expect(properties()).toBeNull();expect(submit().defaultPrevented).toBe(required);
-    checkbox.click();expect(properties()).toBe('Sim');expect(submit().defaultPrevented).toBe(false);
-    checkbox.click();expect(properties()).toBeNull();expect(submit().defaultPrevented).toBe(required);
+    expect(properties()).toBeNull();expect(await nativeSubmitBlocked(form)).toBe(required);
+    checkbox.click();expect(properties()).toBe('Sim');expect(await nativeSubmitBlocked(form)).toBe(false);
+    checkbox.click();expect(properties()).toBeNull();expect(await nativeSubmitBlocked(form)).toBe(required);
 });
 
 it.each([true,false])('serializes all selected legacy options and requires at least one when required=%s',async(required)=>{
@@ -192,14 +200,13 @@ it.each([true,false])('serializes all selected legacy options and requires at le
     await vi.waitFor(()=>expect(dom.window.document.querySelectorAll('.ncf-field input[type=checkbox]')).toHaveLength(3));
     const form=dom.window.document.querySelector('form')!;
     const boxes=[...form.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
-    const submit=()=>{const e=new dom.window.Event('submit',{cancelable:true});form.dispatchEvent(e);return e;};
     const properties=()=>new dom.window.FormData(form).getAll('properties[Adicionais]');
-    expect(properties()).toEqual([]);expect(submit().defaultPrevented).toBe(required);
+    expect(properties()).toEqual([]);expect(await nativeSubmitBlocked(form)).toBe(required);
     boxes[0].click();boxes[1].click();
     expect(boxes.map(box=>box.checked)).toEqual([true,true,false]);
-    expect(properties()).toEqual(['Laço, Cartão, impresso']);expect(submit().defaultPrevented).toBe(false);
-    boxes[0].click();expect(properties()).toEqual(['Cartão, impresso']);expect(submit().defaultPrevented).toBe(false);
-    boxes[1].click();expect(properties()).toEqual([]);expect(submit().defaultPrevented).toBe(required);
+    expect(properties()).toEqual(['Laço, Cartão, impresso']);expect(await nativeSubmitBlocked(form)).toBe(false);
+    boxes[0].click();expect(properties()).toEqual(['Cartão, impresso']);expect(await nativeSubmitBlocked(form)).toBe(false);
+    boxes[1].click();expect(properties()).toEqual([]);expect(await nativeSubmitBlocked(form)).toBe(required);
 });
 
 it.each(["pt-BR","es-MX"])("shows paused contact notice once in legacy (%s) without blocking purchase", async (locale) => {
@@ -240,11 +247,10 @@ it('requires exactly seven legacy choices, limits additional choices and restore
     const boxes=()=>[...dom.window.document.querySelectorAll<HTMLInputElement>('.ncf-field input[type=checkbox]')];
     await vi.waitFor(()=>expect(boxes()).toHaveLength(40));
     const form=dom.window.document.querySelector('form')!;
-    const submit=()=>{const e=new dom.window.Event('submit',{cancelable:true});form.dispatchEvent(e);return e;};
-    for(let i=0;i<6;i++)boxes()[i].click();expect(submit().defaultPrevented).toBe(true);
-    boxes()[6].click();expect(boxes()[7].disabled).toBe(true);expect(submit().defaultPrevented).toBe(false);
+    for(let i=0;i<6;i++)boxes()[i].click();expect(await nativeSubmitBlocked(form)).toBe(true);
+    boxes()[6].click();expect(boxes()[7].disabled).toBe(true);expect(await nativeSubmitBlocked(form)).toBe(false);
     expect(new dom.window.FormData(form).get('properties[Flores]')).toBe('1, 2, 3, 4, 5, 6, 7');
-    boxes()[0].click();expect(boxes()[7].disabled).toBe(false);expect(submit().defaultPrevented).toBe(true);
+    boxes()[0].click();expect(boxes()[7].disabled).toBe(false);expect(await nativeSubmitBlocked(form)).toBe(true);
 });
 
 it('validates and submits legacy quantities with one human-readable property',async()=>{
@@ -258,10 +264,9 @@ it('validates and submits legacy quantities with one human-readable property',as
     await vi.waitFor(()=>expect(inputs()).toHaveLength(2));
     const form=dom.window.document.querySelector('form')!;
     const set=(i:number,value:string)=>{inputs()[i].value=value;inputs()[i].dispatchEvent(new dom.window.Event('input',{bubbles:true}));};
-    const submit=()=>{const event=new dom.window.Event('submit',{cancelable:true});form.dispatchEvent(event);return event.defaultPrevented;};
-    set(0,'3');set(1,'3');expect(submit()).toBe(true);set(1,'4');expect(submit()).toBe(false);
+    set(0,'3');set(1,'3');expect(await nativeSubmitBlocked(form)).toBe(true);set(1,'4');expect(await nativeSubmitBlocked(form)).toBe(false);
     expect(new dom.window.FormData(form).getAll('properties[Flores]')).toEqual(['Rosa × 3; Margarida × 4']);
-    set(1,'5');expect(submit()).toBe(true);set(1,'-1');expect(submit()).toBe(true);set(1,'4.5');expect(submit()).toBe(true);
+    set(1,'5');expect(await nativeSubmitBlocked(form)).toBe(true);set(1,'-1');expect(await nativeSubmitBlocked(form)).toBe(true);set(1,'4.5');expect(await nativeSubmitBlocked(form)).toBe(true);
 });
 
 it.each([true, false])("uses the native cart for the parent and chosen legacy complements (success: %s)", async fullSuccess => {
@@ -430,7 +435,7 @@ it("blocks legacy submit with visible alert when cart already has same variant w
     const ev = new dom.window.Event("submit", { cancelable: true });
     form.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
-    expect(form.querySelector(".ncf-cart-conflict")?.textContent).toContain("já está no carrinho com outros dados");
+    await vi.waitFor(() => expect(form.querySelector(".ncf-cart-conflict")?.textContent).toContain("já está no carrinho com outros dados"));
 });
 
 it("renders distinct fields and clears answers between two configured combinations", async () => {
@@ -482,23 +487,18 @@ it("excludes hidden conditional text from native legacy form data and validation
         select.value = value;
         select.dispatchEvent(new dom.window.Event("change", {bubbles: true}));
     }
-    function blocked() {
-        const event = new dom.window.Event("submit", {cancelable: true});
-        form.dispatchEvent(event);
-        return event.defaultPrevented;
-    }
     expect(input.disabled).toBe(true);
     choose("Sí");
-    expect(blocked()).toBe(true);
+    expect(await nativeSubmitBlocked(form)).toBe(true);
     input.value = "Ana";
-    expect(blocked()).toBe(false);
+    expect(await nativeSubmitBlocked(form)).toBe(false);
     const visible = new dom.window.FormData(form);
     expect(visible.get("properties[Personalizar]")).toBe("Sí");
     expect(visible.get("properties[Nome]")).toBe("Ana");
     choose("No");
     expect(new dom.window.FormData(form).has("properties[Nome]")).toBe(false);
-    expect(blocked()).toBe(false);
+    expect(await nativeSubmitBlocked(form)).toBe(false);
     choose("Sí");
     expect(input.value).toBe("");
-    expect(blocked()).toBe(true);
+    expect(await nativeSubmitBlocked(form)).toBe(true);
 });

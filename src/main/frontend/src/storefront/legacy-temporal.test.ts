@@ -156,17 +156,20 @@ it("compares both temporal properties when adding a restricted variant already i
         id: 41, label: "Data", fieldType: "DATE", required: true,
     }, "pt-BR", { cartProperties });
     const form = doc.querySelector("form")!;
-    const submit = () => {
-        const event = new dom.window.Event("submit", { cancelable: true });
-        form.dispatchEvent(event);
-        return event.defaultPrevented;
+    const submit = async () => {
+        const reached = vi.fn((event: Event) => event.preventDefault());
+        form.addEventListener("submit", reached);
+        form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        form.removeEventListener("submit", reached);
+        return reached.mock.calls.length === 0;
     };
 
     input.value = "2028-02-29";
-    expect(submit()).toBe(false);
+    expect(await submit()).toBe(false);
     expect(new dom.window.FormData(form).get("properties[_ncf_temporal_41]")).toBe("2028-02-29");
 
     cartProperties._ncf_temporal_41 = "2028-02-28";
-    expect(submit()).toBe(true);
+    expect(await submit()).toBe(true);
     expect(form.querySelector(".ncf-cart-conflict")?.textContent).toContain("já está no carrinho com outros dados");
 });

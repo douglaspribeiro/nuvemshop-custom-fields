@@ -12,7 +12,7 @@ describe("SDK storefront without a legacy script", () => {
     };
 
 	let state: NubeSDKState;
-	let listeners: Map<string, (state: NubeSDKState) => void>;
+	let listeners: Map<string, (state: NubeSDKState) => void | Promise<void>>;
 	let render: ReturnType<typeof vi.fn>;
 	let send: ReturnType<typeof vi.fn>;
 	let nube: NubeSDK;
@@ -63,11 +63,37 @@ describe("SDK storefront without a legacy script", () => {
 		}
 	}
 	function add(requestId = "native", variant: number | null = 101) {
-		listeners.get("cart:before_update")!({ ...state, eventPayload: { request_id: requestId,
+		return listeners.get("cart:before_update")!({ ...state, eventPayload: { request_id: requestId,
 			action: "ADD", item: { product_id: 341531127, variant_id: variant,
 				previous_quantity: 0, new_quantity: 2 } },
 		} as unknown as NubeSDKState);
 	}
+
+    it("checks the current conditional policy on an open PDP and keeps the simple variant purchasable", async () => {
+        state.store.theme = "idea";
+        const page = state.location.page;
+        if (page?.type !== "product") throw new Error("Missing test product");
+        page.data.product.variants = [{id: 101}, {id: 102}] as typeof page.data.product.variants;
+        const fetch = vi.mocked(globalThis.fetch);
+        fetch.mockResolvedValue({ok: true, json: async () => ({...DISABLED, paused: true})} as Response);
+        await boot();
+        const answer = () => send.mock.calls.filter(([event]) => event === "cart:before_update:result").slice(-1)[0]?.[1]().eventPayload;
+        await add("initial");
+        expect(answer()).toMatchObject({request_id: "initial", proceed: true});
+        fetch.mockResolvedValue({ok: true, json: async () => ({
+            ...DISABLED, enabled: true, variantRestricted: true, variantIds: [101],
+            fields: [
+                {id: 40, label: "Personalizar", fieldType: "SELECT", options: ["Sim", "Não"]},
+                {id: 41, label: "Nome", fieldType: "TEXT", options: [], required: true,
+                    visibilityCondition: {sourceId: 40, option: "Sim"}},
+            ],
+        })} as Response);
+        await add("conditional");
+        expect(answer()).toMatchObject({request_id: "conditional", proceed: false, reason: "conditional_cart_requires_supported_path"});
+        await add("simple", 102);
+        expect(answer()).toMatchObject({request_id: "simple", proceed: true});
+        expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(false);
+    });
 
     it.each([true, false])("adds multiple complements after the main product is confirmed (full success: %s)", async fullSuccess => {
         const items = [
@@ -101,8 +127,7 @@ describe("SDK storefront without a legacy script", () => {
         expect(JSON.stringify(currentTree())).toMatch(/Total do complemento: R\$\s36,00/);
         control("ncf-complement-301")!.onChange!({value: "true"});
         control("ncf-complement-401")!.onChange!({value: "true"});
-        add();
-        add("double-click");
+        await Promise.all([add(), add("double-click")]);
 
         const sent = () => send.mock.calls.filter(([event]) => event === "cart:add")
             .map(([, build]) => build().cart.items[0]);
@@ -167,13 +192,13 @@ describe("SDK storefront without a legacy script", () => {
         await boot();
         const sent = () => send.mock.calls.filter(([event]) => event === "cart:add").map(([, build]) => build().cart.items[0]);
         field(currentTree())!.onChange!({value: "Ana"});
-        add("first");
+        await add("first");
         expect(sent()).toHaveLength(0);
         await vi.waitFor(() => expect(sent()).toHaveLength(1));
         state.cart.items = [sent()[0]];
         success(undefined);
         field(currentTree())!.onChange!({value: "Bia"});
-        add("second");
+        await add("second");
         await vi.waitFor(() => expect(sent()).toHaveLength(2));
 
         expect(confirmations).toEqual(["Ana", "Bia"].map(Nome => ({
@@ -203,7 +228,7 @@ describe("SDK storefront without a legacy script", () => {
         expect(render.mock.calls.map(([slot]) => slot)).toEqual(["after_product_detail_price"]);
         expect(preview()).toContain("Ana");
         expect(preview()).toContain("20%");
-        action(form)!.onClick!();
+        await action(form)!.onClick!();
         expect(send.mock.calls.find(([event]) => event === "cart:add")![1]().cart.items[0].properties).toEqual({Nome: "Ana"});
         listeners.get("location:updated")!({...state, location: {page: {type: "home"}}} as unknown as NubeSDKState);
         expect(nube.clearSlot).toHaveBeenCalledWith("after_product_detail_price");
@@ -251,7 +276,7 @@ describe("SDK storefront without a legacy script", () => {
         expect(curved).not.toContain("Preencha");
         field(previewTree())!.onChange!({value: "0"});
         expect(JSON.stringify(previewTree())).toContain(value);
-        action(form)!.onClick!();
+        await action(form)!.onClick!();
         expect(send.mock.calls.find(([event]) => event === "cart:add")![1]().cart.items[0].properties).toEqual({Nome: value});
     });
 
@@ -347,7 +372,7 @@ describe("SDK storefront without a legacy script", () => {
             fields:[{label:"Nome",propertyName:"Nome",fieldType,required:true,options:[]}],
         })}));
         await boot();
-        action(render.mock.calls.slice(-1)[0]![1])!.onClick!();
+        await action(render.mock.calls.slice(-1)[0]![1])!.onClick!();
         const tree = render.mock.calls.slice(-1)[0]![1] as Node;
         function input(node: Node): Node | undefined {
             if (node.name === "Nome") return node;
@@ -357,30 +382,30 @@ describe("SDK storefront without a legacy script", () => {
         for (const value of ["1", "12", "123"]) input(tree)!.onChange!({value});
         quantity(tree)!.onChange!({value:"12"});
         expect(render).not.toHaveBeenCalled();
-        action(tree)!.onClick!();
+        await action(tree)!.onClick!();
         expect(send.mock.calls.filter(([event])=>event==="cart:add").slice(-1)[0]![1]().cart.items[0])
             .toMatchObject({quantity:12,properties:{Nome:"123"}});
     });
     it("validates and sends through its own Patagonia button without a native gate event",async()=>{
         await boot();
         let tree=render.mock.calls[render.mock.calls.length-1][1] as Node;
-        action(tree)!.onClick!();
+        await action(tree)!.onClick!();
         expect(send.mock.calls.some(c=>c[0]==="cart:add")).toBe(false);
         tree=render.mock.calls[render.mock.calls.length-1][1];
         field(tree)!.onChange!({value:"Ana"});
         quantity(tree)!.onChange!({value:"3"});
-        action(tree)!.onClick!();
+        await action(tree)!.onClick!();
         const calls=send.mock.calls.filter(c=>c[0]==="cart:add");
         expect(calls).toHaveLength(1);
         expect(calls[0][1]().cart.items).toEqual([{product_id:341531127,variant_id:101,quantity:3,properties:{Nome:"Ana"}}]);
         expect(send.mock.calls.some(c=>c[0]==="cart:before_update:result")).toBe(false);
-        action(tree)!.onClick!();
+        await action(tree)!.onClick!();
         expect(send.mock.calls.filter(c=>c[0]==="cart:add")).toHaveLength(1);
     });
     it("rejects an unresolved variant or invalid quantity on its direct button",async()=>{
         await boot();
         let tree=render.mock.calls[render.mock.calls.length-1][1] as Node;
-        field(tree)!.onChange!({value:"Ana"});quantity(tree)!.onChange!({value:"1.5"});action(tree)!.onClick!();
+        field(tree)!.onChange!({value:"Ana"});quantity(tree)!.onChange!({value:"1.5"});await action(tree)!.onClick!();
         expect(send.mock.calls.some(c=>c[0]==="cart:add")).toBe(false);
         expect(JSON.stringify(render.mock.calls[render.mock.calls.length-1][1])).toContain("quantidade inteira");
     });
@@ -401,7 +426,7 @@ describe("SDK storefront without a legacy script", () => {
         expect(JSON.stringify(tree)).toContain("ncf-variant-0");
         variantSelect(tree)!.onChange!({value: "Dos"});
         tree = currentTree();
-        action(tree)!.onClick!();
+        await action(tree)!.onClick!();
         expect(send.mock.calls.find(c => c[0] === "cart:add")![1]().cart.items[0]).toMatchObject({variant_id: 102, properties: {Nome: "Ana"}});
     });
 
@@ -421,10 +446,10 @@ describe("SDK storefront without a legacy script", () => {
         })} as Response);
         await boot();
 
-        add("plain", 102);
-        add("conditional", 101);
-        add("unknown", 999);
-        add("unspecified", null);
+        await add("plain", 102);
+        await add("conditional", 101);
+        await add("unknown", 999);
+        await add("unspecified", null);
 
         expect(send.mock.calls.filter(([event]) => event === "cart:before_update:result")
             .map(([, payload]) => payload().eventPayload)).toEqual([
@@ -464,10 +489,8 @@ describe("SDK storefront without a legacy script", () => {
 
         // Same product, variant and quantity. An apparent echo is no more trustworthy
         // than a duplicate native click.
-        action(currentTree())!.onClick!();
-        add("native-A");
-        add("native-B");
-        add("possible-echo");
+        await action(currentTree())!.onClick!();
+        await Promise.all([add("native-A"), add("native-B"), add("possible-echo")]);
         expect(send.mock.calls.filter(([event]) => event === "cart:add")).toHaveLength(0);
         expect(send.mock.calls.filter(([event]) => event === "cart:before_update:result").map(([, payload]) => payload().eventPayload))
             .toEqual(["native-A", "native-B", "possible-echo"].map(request_id => ({
@@ -492,7 +515,7 @@ describe("SDK storefront without a legacy script", () => {
         await boot();
         state.cart.items = [{product_id:341531127,variant_id:101,properties:{Nome:"Ana"}}] as unknown as typeof state.cart.items;
         field(currentTree())!.onChange!({value:"Bia"});
-        action(currentTree())!.onClick!();
+        await action(currentTree())!.onClick!();
         expect(send.mock.calls.find(c => c[0] === "cart:add")![1]().cart.items[0]).toMatchObject({variant_id:101,properties:{Nome:"Bia"}});
         expect(state.cart.items[0].properties).toEqual({Nome:"Ana"});
     });
@@ -506,30 +529,30 @@ describe("SDK storefront without a legacy script", () => {
         await boot();
         field(currentTree())!.onChange!({value: "Ana"});
         success([]);
-        action(currentTree())!.onClick!();
+        await action(currentTree())!.onClick!();
         expect(send.mock.calls.find(c => c[0] === "cart:add")![1]().cart.items[0].properties).toEqual({Nome: "Ana"});
     });
     it("preserves the draft when the SDK acknowledgement omits properties", async () => {
         await boot();
         field(currentTree())!.onChange!({value: "Ana"});
-        action(currentTree())!.onClick!();
+        await action(currentTree())!.onClick!();
         success([]);
         send.mockClear();
-        action(currentTree())!.onClick!();
+        await action(currentTree())!.onClick!();
         expect(send.mock.calls.find(c => c[0] === "cart:add")![1]().cart.items[0].properties).toEqual({Nome: "Ana"});
     });
     it("preserves edits made during submission and clears only the confirmed draft", async () => {
         await boot();
         field(currentTree())!.onChange!({value: "Ana"});
-        action(currentTree())!.onClick!();
+        await action(currentTree())!.onClick!();
         field(currentTree())!.onChange!({value: "Bia"});
         success({Nome: "Ana"});
         send.mockClear();
-        action(currentTree())!.onClick!();
+        await action(currentTree())!.onClick!();
         expect(send.mock.calls.find(c => c[0] === "cart:add")![1]().cart.items[0].properties).toEqual({Nome: "Bia"});
         success([{name: "Nome", value: "Bia"}]);
         send.mockClear();
-        action(currentTree())!.onClick!();
+        await action(currentTree())!.onClick!();
         expect(send.mock.calls.some(c => c[0] === "cart:add")).toBe(false);
     });
 
@@ -546,18 +569,18 @@ describe("SDK storefront without a legacy script", () => {
         original.onChange!({value:"Ana"});
         listeners.get("product:variant_selected")!({...state,eventPayload:{variant_id:999}} as unknown as NubeSDKState);
         expect(nube.clearSlot).toHaveBeenCalledWith("after_product_detail_price");
-        send.mockClear();add("plain",999);
+        send.mockClear();await add("plain",999);
         expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(true);
         expect(send.mock.calls.some(c=>c[0]==="cart:add")).toBe(false);
         listeners.get("product:variant_selected")!({...state,eventPayload:{variant_id:101}} as unknown as NubeSDKState);
         original.onChange!({value:"Stale callback"});
-        send.mockClear();add();
+        send.mockClear();await add();
         expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
         field(render.mock.calls[render.mock.calls.length - 1][1])!.onChange!({value:"Bia"});
-        send.mockClear();add();
+        send.mockClear();await add();
         expect(send.mock.calls.find(c=>c[0]==="cart:add")![1]().cart.items[0]).toMatchObject({variant_id:101,quantity:2,properties:{Nome:"Bia"}});
         if (page?.type === "product") page.data.product.variants = page.data.product.variants.filter(variant => variant.id !== 101);
-        send.mockClear();add("removed",101);
+        send.mockClear();await add("removed",101);
         expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(true);
         expect(send.mock.calls.some(c=>c[0]==="cart:add")).toBe(false);
     });
@@ -569,7 +592,7 @@ describe("SDK storefront without a legacy script", () => {
         vi.mocked(fetch).mockResolvedValue({ok:true,json:async()=>({...DISABLED,enabled:true,variantRestricted:true,variantIds:[102],
             fields:[{label:"Nome",propertyName:"Nome",fieldType:"TEXT",required:true,maxLength:30,options:[]}]})} as Response);
         await boot();expect(field(render.mock.calls[render.mock.calls.length-1][1])?.name).toBe("Nome");
-        field(render.mock.calls[render.mock.calls.length-1][1])!.onChange!({value:"Ana"});add("url",102);
+        field(render.mock.calls[render.mock.calls.length-1][1])!.onChange!({value:"Ana"});await add("url",102);
         expect(send.mock.calls.find(c=>c[0]==="cart:add")![1]().cart.items[0].variant_id).toBe(102);
     });
 
@@ -579,7 +602,7 @@ describe("SDK storefront without a legacy script", () => {
         await boot();
         state.cart.items = [{product_id:341531127,variant_id:101,properties:{Nome:"Ana"}}] as unknown as typeof state.cart.items;
         field(render.mock.calls[render.mock.calls.length - 1][1])!.onChange!({value:"Bia"});
-        add();
+        await add();
         expect(send.mock.calls[0][1]().eventPayload).toMatchObject({proceed:false,reason:"personalization_cart_conflict"});
         expect(send.mock.calls.some(c=>c[0]==="cart:add")).toBe(false);
     });
@@ -647,7 +670,7 @@ describe("SDK storefront without a legacy script", () => {
         if (status.startsWith("unseen")) selectFace("1");
         await uploadFrame.onMessage!({value: {type: "ncf-upload-value", value: `arte.${status === "pdf" ? "pdf" : "png"} — ${upload}`, token}});
         if (status.startsWith("unseen")) {
-            add("unseen");
+            await add("unseen");
             await vi.advanceTimersByTimeAsync(1);
             const unseenRequest = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/preview-image"))?.[1];
             expect(unseenRequest?.headers).toMatchObject({"X-Upload-Session": token});
@@ -662,7 +685,7 @@ describe("SDK storefront without a legacy script", () => {
         let imageFrame = find(preview(), node => Boolean(node.src?.endsWith("/buyer-photo-preview.html")))!;
         expect(imageFrame.src).not.toContain(token);
         expect(JSON.stringify(preview())).toContain('"overflow":"hidden"');
-        add();
+        await add();
         expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(false);
         await imageFrame.onMessage!({value: {type: "ncf-photo-ready"}});
         expect(post).toHaveBeenCalledWith(imageFrame, expect.objectContaining({type: "ncf-photo-source", token,
@@ -670,7 +693,7 @@ describe("SDK storefront without a legacy script", () => {
         if (status === "error") {
             await imageFrame.onMessage!({value: {type: "ncf-photo-status", status: "error"}});
             selectFace("1");
-            add("hidden-error");
+            await add("hidden-error");
             await vi.advanceTimersByTimeAsync(1);
             expect(hasConfirmed()).toBe(false);
             expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(false);
@@ -691,7 +714,7 @@ describe("SDK storefront without a legacy script", () => {
             expect(find(preview(), node => node.name === "ncf-photo-0-0-zoom")).toBeUndefined();
             expect(JSON.stringify(preview())).toContain("O PDF será enviado");
         }
-        add("photo");
+        await add("photo");
         await vi.waitFor(() => expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(true));
         const request = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/composition"))![1]!;
         const body = JSON.parse(String(request.body));
@@ -752,7 +775,7 @@ describe("SDK storefront without a legacy script", () => {
             find(preview(), node => node.name === "ncf-preview-face")!.onChange!({value: "1"});
             choose("Verde");
             expect(frame()).toBeUndefined();
-            add("option-on-unopened-face");
+            await add("option-on-unopened-face");
             await vi.advanceTimersByTimeAsync(1);
             const attemptedPurchase = scenario === "unopened-available";
             expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/composition"))).toBe(attemptedPurchase);
@@ -782,7 +805,7 @@ describe("SDK storefront without a legacy script", () => {
         await previous.onMessage!({value: {type: "ncf-photo-status", status: "error"}});
         await selected.onMessage!({value: {type: "ncf-photo-status", status: "image"}});
         expect(storage.getItem).not.toHaveBeenCalled();
-        add("chosen-option");
+        await add("chosen-option");
         await vi.waitFor(() => expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(true));
         const request = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/composition"))?.[1];
         const body = JSON.parse(String(request?.body));
@@ -804,7 +827,7 @@ describe("SDK storefront without a legacy script", () => {
             : {ok:valid,json:async()=>valid?{ready:true}:{error:"Arquivo expirado.",code:"upload.expired"}} as Response);
         await boot();
         await vi.waitFor(()=>expect(render.mock.calls.length).toBeGreaterThan(1));
-        valid=ready;send.mockClear();add();
+        valid=ready;send.mockClear();await add();
         expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
         if(ready){
             await vi.waitFor(()=>expect(send.mock.calls.some(call=>call[0]==="cart:add")).toBe(true));
@@ -824,12 +847,12 @@ describe("SDK storefront without a legacy script", () => {
         const select = field(render.mock.calls[0][1])!;
         expect(select.options?.[0]).toEqual({label: "Escolha a moagem", value: ""});
         expect(select.value).toBe("");
-        add();
+        await add();
         expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
         select.onChange!({value: "Molido"});
         expect(field(render.mock.calls[render.mock.calls.length - 1][1])!.value).toBe("Molido");
         send.mockClear();
-        add();
+        await add();
         expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Moagem: "Molido"});
     });
 
@@ -840,17 +863,17 @@ describe("SDK storefront without a legacy script", () => {
         const checkbox = () => field(render.mock.calls[render.mock.calls.length - 1][1])!;
         expect(checkbox().type).toBe('check');
         expect((checkbox() as unknown as {checked:boolean}).checked).toBe(false);
-        add(); expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
+        await add(); expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
         (checkbox().onChange as unknown as (e:{value:boolean})=>void)({value:true});
         expect((checkbox() as unknown as {checked:boolean}).checked).toBe(true);
-        send.mockClear(); add();
+        send.mockClear(); await add();
         expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Confirmo:locale==='pt-BR'?'Sim':'Sí'});
         listeners.get('cart:add:fail')!(state);
         (checkbox().onChange as unknown as (e:{value:boolean})=>void)({value:false});
-        send.mockClear(); add();
+        send.mockClear(); await add();
         expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
         (checkbox().onChange as unknown as (e:{value:boolean})=>void)({value:true});
-        send.mockClear(); add();
+        send.mockClear(); await add();
         success({Confirmo: locale === 'pt-BR' ? 'Sim' : 'Sí'});
         expect((checkbox() as unknown as {checked:boolean}).checked).toBe(false);
     });
@@ -865,13 +888,13 @@ describe("SDK storefront without a legacy script", () => {
             return collect(render.mock.calls[render.mock.calls.length-1][1]);
         };
         expect(checks().map(box=>box.checked)).toEqual([false,false,false]);
-        add();expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(!required);
+        await add();expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(!required);
         checks()[0].onChange!({value:true}); checks()[2].onChange!({value:true});
         expect(checks().map(box=>box.checked)).toEqual([true,false,true]);
-        send.mockClear();add();
+        send.mockClear();await add();
         expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Adicionais:'Laço, Embalagem'});
         listeners.get('cart:add:fail')!(state);checks()[0].onChange!({value:false});
-        send.mockClear();add();
+        send.mockClear();await add();
         expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Adicionais:'Embalagem'});
         success({Adicionais: 'Embalagem'});
         expect(checks().map(box=>box.checked)).toEqual([false,false,false]);
@@ -889,8 +912,8 @@ describe("SDK storefront without a legacy script", () => {
         // The live NubeSDK renderer rejects universal selectors and aborts the complete product slot.
         expect(styles(render.mock.calls[render.mock.calls.length-1][1]).join('')).not.toContain('*');
         quantities()[0].onChange!({value:'3'});quantities()[1].onChange!({value:'3'});
-        add();expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
-        quantities()[1].onChange!({value:'4'});send.mockClear();add();
+        await add();expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
+        quantities()[1].onChange!({value:'4'});send.mockClear();await add();
         expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Flores:'Rosa × 3; Margarida × 4'});
         success({Flores:'Rosa × 3; Margarida × 4'});
         expect(quantities().map(input=>input.value)).toEqual([0,0]);
@@ -905,16 +928,16 @@ describe("SDK storefront without a legacy script", () => {
         const collect=(node:Check):Check[]=>node.type==='check'?[node]:(Array.isArray(node.children)?node.children:[]).flatMap(collect);
         const checks=()=>collect(render.mock.calls[render.mock.calls.length-1][1]);
         for(let i=0;i<6;i++)checks()[i].onChange!({value:true});
-        add();expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
+        await add();expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
         checks()[6].onChange!({value:true});checks()[7].onChange!({value:true});
         expect(checks().filter(box=>box.checked)).toHaveLength(7);
-        send.mockClear();add();
+        send.mockClear();await add();
         expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Flores:'1, 2, 3, 4, 5, 6, 7'});
     });
 
 	it("blocks a native add with an empty required field", async () => {
 		await boot();
-		add();
+		await add();
 		expect(send.mock.calls).toHaveLength(1);
 		expect(send.mock.calls[0][0]).toBe("cart:before_update:result");
 		expect(send.mock.calls[0][1]()).toEqual({ eventPayload: {
@@ -924,12 +947,12 @@ describe("SDK storefront without a legacy script", () => {
 	it("reissues native quantity and variant with properties once and allows its own add", async () => {
 		await boot();
 		field(render.mock.calls[0][1])!.onChange!({ value: "  Pauli  " });
-		add("native", 102);
+		await add("native", 102);
 		expect(send.mock.calls[1][0]).toBe("cart:add");
 		expect(send.mock.calls[1][1]()).toEqual({ cart: { items: [{
 			product_id: 341531127, variant_id: 102, quantity: 2, properties: { Nome: "Pauli" },
 		}] } });
-		add("self", 102);
+		await add("self", 102);
 		expect(send.mock.calls.filter(([event]) => event === "cart:add")).toHaveLength(1);
 		expect(send.mock.calls[2][1]()).toEqual({ eventPayload: { request_id: "self", proceed: true } });
 	});
@@ -942,7 +965,7 @@ describe("SDK storefront without a legacy script", () => {
             fields:[{id:41,label:"Capa",propertyName:"Capa",fieldType:"IMAGE_SELECT",required:true,maxLength:100,showImageZoom,mobileImageColumns,
                 placeholder:null,validationPattern:null,options:["Floral"],imageOptions:[{label:"Floral",thumbnailUrl:"/public/thumb",imageUrl:"/public/large",productionRef:"signed-image"}]}],
         })} as Response);
-        await boot();add();expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
+        await boot();await add();expect(send.mock.calls[0][1]().eventPayload.proceed).toBe(false);
         expect(JSON.stringify(render.mock.calls[render.mock.calls.length-1][1]).includes("Ampliar imagem"))
             .toBe(showImageZoom !== false);
         const tree=JSON.stringify(render.mock.calls[render.mock.calls.length-1][1]);
@@ -952,7 +975,7 @@ describe("SDK storefront without a legacy script", () => {
             if(node.type==="button" && node.ariaLabel?.includes("Floral"))return node;
             for(const child of node.children ?? []) {const result=button(child);if(result)return result;}
         }
-        button(render.mock.calls[render.mock.calls.length-1][1])!.onClick!();send.mockClear();add();
+        button(render.mock.calls[render.mock.calls.length-1][1])!.onClick!();send.mockClear();await add();
         expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({Capa:"Floral",_ncf_image_41:"signed-image"});
     });
 
@@ -982,7 +1005,7 @@ describe("SDK storefront without a legacy script", () => {
         const swatch = colorSwatch("Azul marinho")!;
         expect(JSON.stringify(swatch.children)).toContain("Azul marinho");
         swatch.onClick!();
-        add();
+        await add();
         expect(send.mock.calls[1][1]().cart.items[0].properties).toEqual({ Cor: "Azul marinho" });
     });
 
@@ -997,7 +1020,7 @@ describe("SDK storefront without a legacy script", () => {
         expect(JSON.stringify(colorSwatch("Azul marinho")!.children)).toContain("#123ABC");
         expect(JSON.stringify(colorSwatch("Azul imperial")!.children)).toContain("#123ABC");
         expect(JSON.stringify(colorSwatch("Azul marinho")!.children)).not.toContain("Azul marinho");
-        add("empty-required");
+        await add("empty-required");
         expect(send.mock.calls[0][1]().eventPayload).toMatchObject({ proceed: false, reason: "validation_failed" });
         colorSwatch("Azul marinho")!.onClick!();
         expect(select().value).toBe("Azul marinho");
@@ -1009,7 +1032,7 @@ describe("SDK storefront without a legacy script", () => {
         select().onChange!({ value: "" });
         expect(select().value).toBe("Azul imperial");
         send.mockClear();
-        add("named-option");
+        await add("named-option");
         expect(send.mock.calls.find(([event]) => event === "cart:add")![1]().cart.items[0].properties)
             .toEqual({ Cor: "Azul imperial" });
     });
@@ -1027,7 +1050,7 @@ describe("SDK storefront without a legacy script", () => {
         select().onChange!({ value: "" });
         expect(select().value).toBe("");
         expect(colorSwatch("Azul marinho")!.ariaLabel).toBe("Cor: Azul marinho");
-        add("empty-optional");
+        await add("empty-optional");
         expect(send.mock.calls[0][1]().eventPayload).toMatchObject({ proceed: true });
         expect(send.mock.calls.some(([event]) => event === "cart:add")).toBe(false);
     });
@@ -1058,7 +1081,7 @@ describe("SDK storefront without a legacy script", () => {
         listeners.get('quickbuy:open')!({...state,eventPayload:product} as unknown as NubeSDKState);
         await vi.waitFor(()=>expect(quickTree()).toBeDefined());
         const first={id:11,product_id:341531127,variant_id:101,quantity:1,name:'Café',properties:{Nome:'En Grano'}};
-        field(quickTree())!.onChange!({value:'En Grano'});action(quickTree())!.onClick!();
+        field(quickTree())!.onChange!({value:'En Grano'});await action(quickTree())!.onClick!();
         const sentAdds = () => send.mock.calls.filter(([event]) => event === "cart:add");
         await vi.waitFor(() => expect(sentAdds()).toHaveLength(1));
         // The SDK can omit the variant on the echo outside the product page.
@@ -1066,7 +1089,7 @@ describe("SDK storefront without a legacy script", () => {
         state={...state,cart:{items:[first]}} as unknown as NubeSDKState;
         listeners.get('cart:add:success')!({...state,eventPayload:first} as unknown as NubeSDKState);
         const second={...first,id:22,properties:{Nome:'Molido'}};
-        field(quickTree())!.onChange!({value:'Molido'});action(quickTree())!.onClick!();
+        field(quickTree())!.onChange!({value:'Molido'});await action(quickTree())!.onClick!();
         await vi.waitFor(() => expect(sentAdds()).toHaveLength(2));
         listeners.get('cart:before_update')!({...state,eventPayload:{request_id:'echo-molido',action:'ADD',item:{product_id:341531127,variant_id:null,previous_quantity:1,new_quantity:2}}} as unknown as NubeSDKState);
         state={...state,cart:{items:[first,second]}} as unknown as NubeSDKState;
@@ -1076,7 +1099,7 @@ describe("SDK storefront without a legacy script", () => {
         listeners.get('location:updated')!(state);
         await vi.waitFor(()=>expect(render.mock.calls.filter(([slot])=>slot==='before_product_detail_add_to_cart').length).toBeGreaterThan(count));
         const pdpTree=()=>render.mock.calls.filter(([slot])=>slot==='before_product_detail_add_to_cart').slice(-1)[0][1];
-        field(pdpTree())!.onChange!({value:'Molido'});quantity(pdpTree())!.onChange!({value:'5'});action(pdpTree())!.onClick!();
+        field(pdpTree())!.onChange!({value:'Molido'});quantity(pdpTree())!.onChange!({value:'5'});await action(pdpTree())!.onClick!();
         const items=sentAdds().map(([,fn])=>fn().cart.items[0]);
         expect(items).toEqual([
             {product_id:341531127,variant_id:101,quantity:1,properties:{Nome:'En Grano'}},
@@ -1108,7 +1131,7 @@ describe("SDK storefront without a legacy script", () => {
         (nube.clearSlot as ReturnType<typeof vi.fn>).mockClear();
         send.mockClear();
 
-        listeners.get("cart:before_update")!({
+        await listeners.get("cart:before_update")!({
             ...state,
             eventPayload: { request_id: "req-conflict-simple", action: "ADD", item: { product_id: 341531127, variant_id: 101, previous_quantity: 1, new_quantity: 2 } },
         } as unknown as NubeSDKState);

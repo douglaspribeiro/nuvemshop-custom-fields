@@ -22,6 +22,7 @@
     let lastRetryReason = "not_started";
     let cartColorObserverStarted = false;
     let styleConfig = {};
+    const replayingPurchases = new WeakSet();
 
     const script = document.currentScript || Array.from(document.scripts).find((candidate) => {
         return candidate.src
@@ -84,12 +85,12 @@
 
     function installQuickBuyFields() {
         const policies = new Map();
-        const replaying = new WeakSet();
         const prepared = new WeakSet();
+        const pending = new WeakSet();
         const cardSelector = ".js-item-product[data-product-id], [data-component='product-list-item'][data-product-id]";
 
-        function policy(productId) {
-            if (!policies.has(productId)) {
+        function policy(productId, warm = false) {
+            if (!warm || !policies.has(productId)) {
                 const controller = new AbortController();
                 const timer = window.setTimeout(() => controller.abort(), 5000);
                 const pending = fetch(apiOrigin + "/public/stores/" + encodeURIComponent(storeId)
@@ -105,10 +106,13 @@
                     return normalizeVariantFields(config);
                 }).catch(() => {
                     // Sem política, a página do produto é o caminho para conferir os campos.
-                    policies.delete(productId);
                     return null;
-                }).finally(() => window.clearTimeout(timer));
-                policies.set(productId, pending);
+                }).finally(() => {
+                    window.clearTimeout(timer);
+                    if (policies.get(productId) === pending) policies.delete(productId);
+                });
+                if (warm) policies.set(productId, pending);
+                return pending;
             }
             return policies.get(productId);
         }
@@ -127,54 +131,86 @@
         function intercept(event) {
             const target = event.target instanceof Element ? event.target : null;
             const control = event.type === "submit" ? target
-                : target && target.closest(".js-item-buy-open, .js-quickshop-modal-open, .js-quickshop-open, .js-addtocart, [type='submit'], [data-component='product-list-item.show-add-to-cart'], [data-component='product-list-item.add-to-cart']");
+                : target && target.closest(".js-item-buy-open, .js-quickshop-modal-open, .js-quickshop-open, .js-addtocart, .js-buy-now, [type='submit'], [data-component='product-list-item.show-add-to-cart'], [data-component='product-list-item.add-to-cart']");
             const card = control && control.closest(cardSelector);
-            if (!card || replaying.has(control)) return;
-            const form = control.closest("form") || card.querySelector("form.js-product-form, form[action*='/comprar'], form");
-            if (form && prepared.has(form) && form.querySelector(".ncf-personalization")) return;
-            const url = productUrl(card);
-            if (!/^\d+$/.test(card.dataset.productId || "")) return;
+            if (!control) return;
+            const form = control.closest("form") || card?.querySelector("form.js-product-form, form[action*='/comprar'], form");
+            if (!card && (!form || form !== findProductForm() || suppressedBySdk || isPatagoniaStorefront()
+                    || sdkFieldsRendered(form.ncfVariantConfig?.fields ?? []))) return;
+            const key = form || control;
+            if (replayingPurchases.has(key)) return;
+            const productId = card ? card.dataset.productId : findProductId(form);
+            if (!/^\d+$/.test(productId || "")) return;
+            const url = card && productUrl(card);
             event.preventDefault();
             event.stopImmediatePropagation();
-            if (control.dataset.ncfQuickBuyPending === "true") return;
-            control.dataset.ncfQuickBuyPending = "true";
+            if (pending.has(key)) return;
+            pending.add(key);
             const submitter = event.submitter;
-            void policy(card.dataset.productId).then(config => {
-                if (!card.isConnected) return;
-                delete control.dataset.ncfQuickBuyPending;
-                if (!config || (config.enabled && (config.fields.some(field => field.visibilityCondition)
-                        || config.fields.length > 0 && !form))) {
-                    // Themes without a local quick-buy form retain the safe product-page fallback.
-                    track("quick_buy_redirect", { storeId: storeId, productId: card.dataset.productId });
-                    if (url) window.location.assign(url);
+            const variant = form && formVariantId(form);
+            const href = window.location.href;
+            const activeStore = getStoreId();
+            if (activeStore && activeStore !== storeId) {
+                pending.delete(key);
+                return;
+            }
+            void policy(productId).then(config => {
+                pending.delete(key);
+                if (!control.isConnected || (form && (!form.isConnected || formVariantId(form) !== variant))) return;
+                if (window.location?.href !== href || getStoreId() !== activeStore) return;
+                if (!card && (form !== findProductForm() || findProductId(form) !== productId)) return;
+                const conditional = config?.enabled && config.fields.some(field => field.visibilityCondition
+                    && (!variant || (config.independentVariants ? Number(variant) === field.variantId
+                        : !config.variantRestricted || config.variantIds?.includes(Number(variant)))));
+                if (!config || (card && (conditional || (config.enabled && config.fields.length && !form)))) {
+                    if (url) {
+                        track("quick_buy_redirect", { storeId, productId });
+                        window.location.assign(url);
+                    } else if (form) {
+                        const message = document.documentElement.lang.startsWith("es")
+                            ? "No pudimos verificar la personalización. Intentá nuevamente."
+                            : "Não foi possível conferir a personalização. Tente novamente.";
+                        let notice = form.querySelector(".ncf-policy-notice");
+                        if (!notice) {
+                            notice = document.createElement("p");
+                            notice.className = "ncf-policy-notice";
+                            notice.setAttribute("role", "alert");
+                            insertBeforePurchase(form, notice);
+                        }
+                        notice.textContent = message;
+                    }
                     return;
                 }
-                if (config.enabled && config.fields.length > 0) {
-                    if (!form.querySelector(".ncf-personalization")) {
-                        rememberFieldLabels(config.fields);
-                        renderFields(form, config.fields, config.style || styleConfig, config);
-                        bindProductValidation(form, config.fields);
-                    }
+                form?.querySelector(".ncf-policy-notice")?.remove();
+                const previouslyPrepared = form && prepared.has(form);
+                if (form?.ncfRefreshPurchaseFields) {
+                    form.ncfRefreshPurchaseFields(config);
+                } else if (form && config.enabled && config.fields.length) {
+                    rememberFieldLabels(config.fields);
+                    renderFields(form, config.fields, config.style || styleConfig, config);
+                    bindProductValidation(form, config.fields);
+                }
+                if (card && form && config.enabled && config.fields.length) {
                     prepared.add(form);
                     const allowed = form.ncfSyncVariant ? form.ncfSyncVariant() !== false : true;
-                    if (allowed) {
+                    if (allowed && !previouslyPrepared) {
                         track("quick_buy_fields", { storeId: storeId, productId: card.dataset.productId });
                         // Opening the theme panel is safe; an add/submit must wait for buyer input.
                         const opener = card.querySelector(".js-item-buy-open, .js-quickshop-modal-open, .js-quickshop-open");
                         const opening = event.type === "click" && control === opener;
                         if (!opening) {
-                            if (opener) { replaying.add(opener); try { opener.click(); } finally { replaying.delete(opener); } }
+                            if (opener) { replayingPurchases.add(form); try { opener.click(); } finally { replayingPurchases.delete(form); } }
                             const input = form.querySelector(".ncf-personalization input:not([type=hidden]), .ncf-personalization select, .ncf-personalization textarea");
                             if (input) input.focus();
                             return;
                         }
                     }
                 }
-                replaying.add(control);
+                replayingPurchases.add(key);
                 try {
                     if (event.type === "submit") control.requestSubmit(submitter || undefined);
                     else control.click();
-                } finally { replaying.delete(control); }
+                } finally { replayingPurchases.delete(key); }
             });
         }
 
@@ -183,7 +219,7 @@
         // Antecipar só os cards de interesse evita consultar o catálogo inteiro em cada visita.
         function warm(event) {
             const card = event.target instanceof Element && event.target.closest(cardSelector);
-            if (card && /^\d+$/.test(card.dataset.productId || "")) void policy(card.dataset.productId);
+            if (card && /^\d+$/.test(card.dataset.productId || "")) void policy(card.dataset.productId, true);
         }
         document.addEventListener("pointerover", warm, true);
         document.addEventListener("focusin", warm, true);
@@ -781,12 +817,16 @@
         const locale = config?.locale || style?.locale || document.documentElement.lang || "";
         const controls = new Map();
         let renderedFields = [];
-        function populate(activeFields = fields) {
+        function populate(activeFields, preserve) {
+            const previousWidgets = preserve ? [...controls] : [];
             controls.clear();
             renderedFields = activeFields;
             const nodes = activeFields.map(field => {
-                const widget = renderField(field, locale, !config?.variantRestricted);
-                if (field.fieldType === "SELECT" || field.visibilityCondition) controls.set(field, widget);
+                const existing = previousWidgets.find(([previous]) =>
+                    (previous.propertyName || previous.label) === (field.propertyName || field.label)
+                    && JSON.stringify(previous) === JSON.stringify(field));
+                const widget = existing?.[1] ?? renderField(field, locale, !config?.variantRestricted);
+                controls.set(field, widget);
                 return widget;
             });
             if (activeFields.length > 1) {
@@ -824,35 +864,40 @@
             });
         }
 
-        if (fields.some(field => field.visibilityCondition)) {
-            targetForm.ncfSyncFieldConditions = syncConditions;
-            container.addEventListener("change", syncConditions);
-        }
+        targetForm.ncfSyncFieldConditions = syncConditions;
+        container.addEventListener("change", syncConditions);
 
         insertBeforePurchase(targetForm, container);
         targetForm.ncfVariantConfig = config || null;
-        if (!config?.variantRestricted) {
-            populate();
-            return;
-        }
 
         let previous;
-        const sync = () => {
+        const sync = (refresh = false) => {
             const selected = Number(formVariantId(targetForm));
-            const allowed = config.variantIds?.includes(selected) === true;
-            const conflictNotice = targetForm.querySelector(".ncf-cart-conflict");
-            if (conflictNotice) conflictNotice.remove();
-            const scope = config.independentVariants ? selected : allowed;
-            if (!Object.is(previous, scope)) {
-                container.querySelectorAll(".ncf-field").forEach(widget =>
+            const allowed = !config?.variantRestricted || config.variantIds?.includes(selected) === true;
+            const scope = config?.independentVariants ? selected : allowed;
+            const sameScope = Object.is(previous, scope);
+            if (refresh || !sameScope) {
+                targetForm.querySelector(".ncf-cart-conflict")?.remove();
+                if (!sameScope) container.querySelectorAll(".ncf-field").forEach(widget =>
                     widget.dispatchEvent(new Event("ncf-upload-consumed")));
-                container.replaceChildren();
-                controls.clear();
-                container.hidden = !allowed;
+                const active = !allowed ? [] : config?.independentVariants ? fields.filter(field => field.variantId === selected) : fields;
+                container.hidden = active.length === 0;
                 previous = scope;
-                if (allowed) populate(config.independentVariants ? fields.filter(field => field.variantId === selected) : fields);
+                populate(active, refresh && sameScope);
             }
             return allowed;
+        };
+        targetForm.ncfRefreshPurchaseFields = next => {
+            const nextFields = next.enabled ? next.fields : [];
+            if (JSON.stringify(fields) === JSON.stringify(nextFields)
+                    && JSON.stringify(config?.variantIds) === JSON.stringify(next.variantIds)
+                    && config?.independentVariants === next.independentVariants
+                    && config?.variantRestricted === next.variantRestricted) return;
+            config = next;
+            fields = nextFields;
+            targetForm.ncfVariantConfig = config;
+            rememberFieldLabels(fields);
+            sync(true);
         };
         targetForm.ncfSyncVariant = sync;
         targetForm.addEventListener("change", event => {
@@ -991,7 +1036,7 @@
         let checkingUploads=false,uploadsApproved=false;
         function legacyCartConflict(form, activeFields) {
             const variantCfg = form.ncfVariantConfig;
-            if (!variantCfg?.variantRestricted || fields.some(field => field.visibilityCondition)) return false;
+            if (!variantCfg?.variantRestricted || variantCfg.fields.some(field => field.visibilityCondition)) return false;
             const variant = Number(formVariantId(form));
             const prodId = Number(findProductId(form) || findGlobalProductId());
             if (!Number.isSafeInteger(variant) || variant <= 0 || !Number.isSafeInteger(prodId) || prodId <= 0) return false;
@@ -1087,8 +1132,9 @@
                 })).then(()=>{
                     if (formVariantId(targetForm) !== selectedVariant || targetForm.ncfSyncVariant?.() === false) return;
                     uploadsApproved=true;
+                    replayingPurchases.add(targetForm);
                     try{if(button)button.click();else targetForm.requestSubmit();}
-                    finally{setTimeout(()=>{uploadsApproved=false;},0);}
+                    finally{replayingPurchases.delete(targetForm);setTimeout(()=>{uploadsApproved=false;},0);}
                 }).catch(error=>{
                     const notice=uploads[0]?.closest(".ncf-field")?.querySelector('[role="status"]');
                     if(notice)notice.textContent=error.message || "Reenvie o arquivo para continuar.";

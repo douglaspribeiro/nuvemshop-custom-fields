@@ -220,8 +220,12 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         const currentProduct=state.location?.page?.type==="product" ? state.location.page.data.product.id : null;
         if(currentProduct===id || String(state.location?.page?.type)==="cart")return false;
         const origin=state.location.url, ownGeneration=generation;
+        const sameContext = () => {
+            const latest = safeState(nube);
+            return latest?.location.url === origin && storeId(latest) === shop && generation === ownGeneration;
+        };
         void fetchConfigRequired(shop,id,3500).then(config=>{
-            if(safeState(nube)?.location.url!==origin || ownGeneration!==generation){answer(false,"quick_buy_context_changed");return;}
+            if(!sameContext()){answer(false,"quick_buy_context_changed");return;}
             if(!config.enabled || !config.fields.length){answer(true);return;}
             const variant = payload.item?.variant_id;
             if (hasFieldConditions(config.fields) && (hasCartFieldConditions(config, variant)
@@ -247,7 +251,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
             const saved=existing.length===1 ? Object.fromEntries(normalizeProperties(existing[0].properties).map(p=>[p.name,p.value])) : {};
             if(!active && (payload.item?.previous_quantity ?? 0)>0 && Object.keys(saved).length && !validate(fieldsForVariant(config, payload.item?.variant_id ?? existing[0]?.variant_id),saved,config.locale).length){answer(true);return;}
             answer(false,"personalization_requires_product_page");redirect(state,id);
-        },()=>{answer(false,"personalization_policy_unavailable");if(safeState(nube)?.location.url===origin && ownGeneration===generation)redirect(state,id);});
+        },()=>{answer(false,"personalization_policy_unavailable");if(sameContext())redirect(state,id);});
         return true;
     }
     function finished(state:NubeSDKState,success:boolean){

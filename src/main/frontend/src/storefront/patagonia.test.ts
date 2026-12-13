@@ -29,7 +29,11 @@ describe("Patagonia transition", () => {
 	};
 	const field = () => document.querySelector<HTMLInputElement>('[name="properties[Nombre]"]')!;
 	const button = () => document.querySelector<HTMLButtonElement>('[data-component="product.add-to-cart"]')!;
-	const click = () => button().querySelector("span")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+	const click = async () => {
+        const proceeded = button().querySelector("span")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+        return proceeded;
+    };
 	const ready = async () => { await vi.waitFor(() => expect(field()).not.toBeNull()); };
     it("shows a Spanish paused notice and preserves both native purchase buttons", async () => {
         dispose=startPatagonia(runtime,vi.fn().mockResolvedValue({...DISABLED,paused:true,locale:"es-AR"}));
@@ -37,7 +41,7 @@ describe("Patagonia transition", () => {
         expect(document.querySelector("input[name^='properties']")).toBeNull();
         expect(button().disabled).toBe(false);
         expect(document.querySelector("[data-component='wallet.buy-now']")).not.toBeNull();
-        click(); expect(runtime.send).not.toHaveBeenCalled();
+        await click(); expect(runtime.send).not.toHaveBeenCalled();
     });
 
 	beforeEach(() => {
@@ -57,11 +61,11 @@ describe("Patagonia transition", () => {
         expect(field().type).toBe("date");
         expect(field().min).toBe("2028-02-29");
         field().value = "2028-03-01";
-        click();
+        await click();
         expect(runtime.send).not.toHaveBeenCalled();
         field().value = "2028-02-29";
         field().dispatchEvent(new Event("input"));
-        click();
+        await click();
         expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({ cart: { items: [{
             properties: { Nombre: "29/02/2028", _ncf_temporal_41: "2028-02-29" },
         }] } });
@@ -81,13 +85,13 @@ describe("Patagonia transition", () => {
         }
         choose("Sí");
         expect(field().disabled).toBe(false);
-        click();
+        await click();
         expect(runtime.send).not.toHaveBeenCalled();
         field().value = "Ana";
         choose("No");
         expect(field().value).toBe("");
         expect(field().disabled).toBe(true);
-        expect(click()).toBe(false);
+        expect(await click()).toBe(false);
         expect(runtime.send).not.toHaveBeenCalled();
         expect(document.querySelector('[role="status"]')?.textContent)
             .toContain("La compra con condiciones no está disponible");
@@ -111,17 +115,43 @@ describe("Patagonia transition", () => {
         await Promise.resolve();
         selectVariant(101);
         await ready();
-        expect(click()).toBe(false);
+        const nativeAdd = vi.fn();
+        button().addEventListener("click", nativeAdd);
+        expect(await click()).toBe(false);
+        expect(nativeAdd).not.toHaveBeenCalled();
         selectVariant(102);
-        expect(click()).toBe(true);
+        await click();
+        expect(nativeAdd).toHaveBeenCalledTimes(1);
 
         document.querySelector("section")!.insertAdjacentHTML("afterbegin", `
             <dl><dt>Color</dt><dd><button class="btn-variant" aria-pressed="true" title="Color Rojo">Rojo</button></dd></dl>
             <dl><dt>Talle</dt><dd><button class="btn-variant" aria-pressed="false" title="Talle Chico">Chico</button></dd></dl>
         `);
-        expect(click()).toBe(false);
+        expect(await click()).toBe(false);
+        expect(nativeAdd).toHaveBeenCalledTimes(1);
         document.querySelector('[title="Talle Chico"]')!.setAttribute("aria-pressed", "true");
-        expect(click()).toBe(true);
+        await click();
+        expect(nativeAdd).toHaveBeenCalledTimes(2);
+        expect(runtime.send).not.toHaveBeenCalled();
+    });
+
+    it.each(["product.add-to-cart", "wallet.buy-now"])("refreshes the open product before the native %s purchase", async component => {
+        const load = vi.fn().mockResolvedValue(DISABLED);
+        dispose = startPatagonia(runtime, load);
+        const control = document.querySelector<HTMLButtonElement>(`[data-component="${component}"]`)!;
+        const nativePurchase = vi.fn();
+        control.addEventListener("click", nativePurchase);
+        control.click();
+        await vi.waitFor(() => expect(nativePurchase).toHaveBeenCalledTimes(1));
+
+        load.mockResolvedValue({...configuration, fields: [
+            {id: 40, label: "Personalizar", fieldType: "SELECT", options: ["Sí", "No"]},
+            {...configuration.fields[0], visibilityCondition: {sourceId: 40, option: "Sí"}},
+        ]});
+        control.click();
+        await vi.waitFor(() => expect(document.querySelector('[role="status"]')?.textContent)
+            .toContain("La compra con condiciones no está disponible"));
+        expect(nativePurchase).toHaveBeenCalledTimes(1);
         expect(runtime.send).not.toHaveBeenCalled();
     });
 
@@ -136,10 +166,10 @@ describe("Patagonia transition", () => {
         listeners.get("product:variant_selected")!({...state,eventPayload:{product_id:341531127,variant_id:101}});
         expect(field()).toBeNull();
         expect(document.querySelector('[data-ncf-patagonia]')).toBeNull();
-        click();expect(runtime.send).not.toHaveBeenCalled();
+        await click();expect(runtime.send).not.toHaveBeenCalled();
         listeners.get("product:variant_selected")!({...state,eventPayload:{product_id:341531127,variant_id:102}});
-        await ready();expect(field().value).toBe("");click();expect(runtime.send).not.toHaveBeenCalled();
-        field().value="Bia";click();
+        await ready();expect(field().value).toBe("");await click();expect(runtime.send).not.toHaveBeenCalled();
+        field().value="Bia";await click();
         expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart:{items:[{variant_id:102,quantity:2,properties:{Nombre:"Bia"}}]}});
     });
 
@@ -179,7 +209,7 @@ describe("Patagonia transition", () => {
         const nativePurchase = vi.fn(() => nativeButton.dataset.price);
         nativeButton.addEventListener("click", nativePurchase);
 
-        nativeButton.click();
+        nativeButton.click(); await Promise.resolve();
         expect(nativePurchase).not.toHaveBeenCalled();
         expect(runtime.send).not.toHaveBeenCalled();
         const notice = nativeButton.closest("section")!.querySelector<HTMLElement>('[role="alert"]');
@@ -188,7 +218,7 @@ describe("Patagonia transition", () => {
         expect(field()).toBeNull();
 
         state = { ...product, cart: { items: [{ ...item, properties: {} }] } } as unknown as NubeSDKState;
-        nativeButton.click();
+        nativeButton.click(); await Promise.resolve();
         expect(nativePurchase).toHaveBeenCalledTimes(1);
         expect(nativePurchase).toHaveReturnedWith("50.00");
         expect(runtime.send).not.toHaveBeenCalled();
@@ -203,10 +233,10 @@ describe("Patagonia transition", () => {
         const select = field() as unknown as HTMLSelectElement;
         expect(select.options[0].textContent).toBe("Elegí la molienda");
         expect(select.value).toBe("");
-        click();
+        await click();
         expect(runtime.send).not.toHaveBeenCalled();
         select.value = "Molido";
-        click();
+        await click();
         expect(runtime.send).toHaveBeenCalledTimes(1);
         expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({ cart: { items: [{ properties: { Nombre: "Molido" } }] } });
     });
@@ -217,13 +247,13 @@ describe("Patagonia transition", () => {
         await ready();
         expect(field().type).toBe('checkbox');
         expect(field().checked).toBe(false);
-        if (required) { click(); expect(runtime.send).not.toHaveBeenCalled(); }
+        if (required) { await click(); expect(runtime.send).not.toHaveBeenCalled(); }
         field().click();
-        click();
+        await click();
         expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart: {items: [{properties: {Nombre: 'Sí'}}]}});
         listeners.get('cart:add:fail')!({...state, eventPayload: {product_id: 341531127, variant_id: 101}});
         field().click();
-        vi.mocked(runtime.send).mockClear(); click();
+        vi.mocked(runtime.send).mockClear(); await click();
         if (required) expect(runtime.send).not.toHaveBeenCalled();
         else expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart: {items: [{properties: {}}]}});
     });
@@ -233,14 +263,14 @@ describe("Patagonia transition", () => {
             ...configuration.fields[0],fieldType:'CHECKBOX',required,options:['Laço','Cartão','Embalagem']}]}));
         const boxes=()=>[...document.querySelectorAll<HTMLInputElement>('#ncf-patagonia-fields input[type=checkbox]')];
         await vi.waitFor(()=>expect(boxes()).toHaveLength(3));
-        if(required){click();expect(runtime.send).not.toHaveBeenCalled();}
-        boxes()[0].click();boxes()[2].click();click();
+        if(required){await click();expect(runtime.send).not.toHaveBeenCalled();}
+        boxes()[0].click();boxes()[2].click();await click();
         expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart:{items:[{properties:{Nombre:'Laço, Embalagem'}}]}});
         listeners.get('cart:add:fail')!({...state,eventPayload:{product_id:341531127,variant_id:101}});
-        boxes()[0].click();vi.mocked(runtime.send).mockClear();click();
+        boxes()[0].click();vi.mocked(runtime.send).mockClear();await click();
         expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart:{items:[{properties:{Nombre:'Embalagem'}}]}});
         listeners.get('cart:add:fail')!({...state,eventPayload:{product_id:341531127,variant_id:101}});
-        boxes()[2].click();vi.mocked(runtime.send).mockClear();click();
+        boxes()[2].click();vi.mocked(runtime.send).mockClear();await click();
         if(required) expect(runtime.send).not.toHaveBeenCalled();
         else expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart:{items:[{properties:{}}]}});
     });
@@ -251,8 +281,8 @@ describe("Patagonia transition", () => {
         const inputs=()=>[...document.querySelectorAll<HTMLInputElement>('#ncf-patagonia-fields input[data-quantity-option]')];
         await vi.waitFor(()=>expect(inputs()).toHaveLength(2));
         const set=(i:number,value:string)=>{inputs()[i].value=value;inputs()[i].dispatchEvent(new Event('input',{bubbles:true}));};
-        set(0,'3');set(1,'3');click();expect(runtime.send).not.toHaveBeenCalled();
-        set(1,'4');click();expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart:{items:[{properties:{Nombre:'Rosa × 3; Margarida × 4'}}]}});
+        set(0,'3');set(1,'3');await click();expect(runtime.send).not.toHaveBeenCalled();
+        set(1,'4');await click();expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart:{items:[{properties:{Nombre:'Rosa × 3; Margarida × 4'}}]}});
     });
 
     it('requires exactly seven flowers and allows changing choices at the maximum',async()=>{
@@ -262,10 +292,10 @@ describe("Patagonia transition", () => {
         const boxes=()=>[...document.querySelectorAll<HTMLInputElement>('#ncf-patagonia-fields input[type=checkbox]')];
         await vi.waitFor(()=>expect(boxes()).toHaveLength(40));
         for(let i=0;i<6;i++)boxes()[i].click();
-        click();expect(runtime.send).not.toHaveBeenCalled();
+        await click();expect(runtime.send).not.toHaveBeenCalled();
         boxes()[6].click();expect(boxes()[7].disabled).toBe(true);
         boxes()[0].click();expect(boxes()[7].disabled).toBe(false);boxes()[7].click();
-        click();expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart:{items:[{properties:{Nombre:'2, 3, 4, 5, 6, 7, 8'}}]}});
+        await click();expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart:{items:[{properties:{Nombre:'2, 3, 4, 5, 6, 7, 8'}}]}});
     });
 
 	it("renders outside the SDK slot and blocks native add when required values are absent", async () => {
@@ -274,7 +304,7 @@ describe("Patagonia transition", () => {
 		dispose = startPatagonia(runtime, vi.fn().mockResolvedValue(configuration));
 		await ready();
 		expect(document.querySelector('[data-nubesdk-slot]')!.children).toHaveLength(0);
-		click();
+		await click();
 		expect(field().validationMessage).toBe("Campo obligatorio.");
 		expect(nativeAdd).not.toHaveBeenCalled();
 		expect(runtime.send).not.toHaveBeenCalled();
@@ -294,7 +324,7 @@ describe("Patagonia transition", () => {
 		await ready();
 		listeners.get("product:variant_selected")!({ ...state, eventPayload: { id: 102, product_id: 341531127 } });
 		field().value = "  Pauli  ";
-		click(); click();
+		await click(); await click();
 		expect(runtime.send).toHaveBeenCalledTimes(1);
 		const update = vi.mocked(runtime.send).mock.calls[0][2];
 		expect(update()).toEqual({ cart: { items: [{ product_id: 341531127, variant_id: 102, quantity: 2, properties: { Nombre: "Pauli" } }] } });
@@ -305,7 +335,7 @@ describe("Patagonia transition", () => {
 		expect(button().disabled).toBe(false);
 		expect(field().value).toBe("  Pauli  ");
 		expect(document.body.textContent).toContain("No se pudo agregar");
-		click();
+		await click();
 		listeners.get("cart:add:success")!({ ...state, eventPayload: { product_id: 341531127, variant_id: 102 } });
 		expect(document.body.textContent).toContain("Producto agregado al carrito con la personalización");
 	});
@@ -316,11 +346,11 @@ describe("Patagonia transition", () => {
 		const express = document.querySelector<HTMLButtonElement>('[data-component="wallet.buy-now"]')!;
 		const nativeBuyNow = vi.fn();
 		express.addEventListener("click", nativeBuyNow);
-		express.click();
+		express.click(); await Promise.resolve();
 		expect(nativeBuyNow).not.toHaveBeenCalled();
 		expect(runtime.send).not.toHaveBeenCalled();
 		field().value = "Pauli";
-		express.click();
+		express.click(); await Promise.resolve();
 		expect(runtime.send).toHaveBeenCalledTimes(1);
 	});
 
@@ -328,11 +358,11 @@ describe("Patagonia transition", () => {
 		state = productState(341531127, "patagonia", [{ id: 101 }, { id: 102 }]);
 		dispose = startPatagonia(runtime, vi.fn().mockResolvedValue(configuration));
 		await ready(); field().value = "Pauli";
-		click();
+		await click();
 		expect(document.body.textContent).toContain("Seleccioná la variante");
 		listeners.get("product:variant_selected")!({ ...state, eventPayload: { id: 101, product_id: 341531127 } });
 		document.querySelector<HTMLInputElement>('[name="quantity"]')!.value = "0";
-		click();
+		await click();
 		expect(document.body.textContent).toContain("cantidad entera");
 		expect(runtime.send).not.toHaveBeenCalled();
 	});
@@ -343,7 +373,7 @@ describe("Patagonia transition", () => {
 		]);
 		document.querySelector("section")!.insertAdjacentHTML("afterbegin", '<dl><dt>Color</dt><dd><button class="btn-variant" aria-pressed="true" title="Color Azul">Azul</button></dd></dl>');
 		dispose = startPatagonia(runtime, vi.fn().mockResolvedValue(configuration));
-		await ready(); field().value = "Pauli"; click();
+		await ready(); field().value = "Pauli"; await click();
 		expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({ cart: { items: [{ variant_id: 102 }] } });
 	});
 
@@ -369,7 +399,7 @@ describe("Patagonia transition", () => {
 		listeners.get("location:updated")!(state);
 		expect(field()).toBeNull();
 		const nativeAdd = vi.fn(); button().addEventListener("click", nativeAdd);
-		click(); expect(nativeAdd).toHaveBeenCalledOnce();
+		await click(); expect(nativeAdd).toHaveBeenCalledOnce();
 	});
 
 	it("does not interfere with other themes or products without fields", async () => {
@@ -385,7 +415,7 @@ describe("Patagonia transition", () => {
 	it("releases the button after timeout without retrying a possibly successful purchase", async () => {
 		dispose = startPatagonia(runtime, vi.fn().mockResolvedValue(configuration));
 		await ready(); vi.useFakeTimers(); field().value = "Pauli";
-		click(); vi.advanceTimersByTime(15000);
+		await click(); vi.advanceTimersByTime(15000);
 		expect(button().disabled).toBe(false);
 		expect(document.body.textContent).toContain("Revisá el carrito");
 		expect(runtime.send).toHaveBeenCalledTimes(1);
@@ -393,8 +423,8 @@ describe("Patagonia transition", () => {
     it("selects a named color and preserves it in the Patagonia cart",async()=>{
         dispose=startPatagonia(runtime,vi.fn().mockResolvedValue({...configuration,fields:[{
             ...configuration.fields[0],fieldType:'COLOR_SELECT',options:['Azul marinho','Branco'],colorOptions:[{label:'Azul marinho',color:'#123ABC'},{label:'Branco',color:'#FFFFFF'}]}]}));
-        await ready();click();expect(runtime.send).not.toHaveBeenCalled();
-        document.querySelector<HTMLButtonElement>('.ncf-color-options button')!.click();click();
+        await ready();await click();expect(runtime.send).not.toHaveBeenCalled();
+        document.querySelector<HTMLButtonElement>('.ncf-color-options button')!.click();await click();
         expect(vi.mocked(runtime.send).mock.calls[0][2]()).toMatchObject({cart:{items:[{properties:{Nombre:'Azul marinho'}}]}});
     });
     it("carries the correct variant image reference through the Patagonia cart", async () => {
@@ -402,8 +432,8 @@ describe("Patagonia transition", () => {
             maxLength:100,placeholder:null,validationPattern:null,options:["Floral"],
             imageOptions:[{label:"Floral",thumbnailUrl:"https://assets.test/thumb",imageUrl:"https://assets.test/large",productionVariantRefs:{"101":"signed-101","102":"signed-102"}}]}]};
         dispose=startPatagonia(runtime,vi.fn().mockResolvedValue(images));await vi.waitFor(()=>expect(document.querySelector("#ncf-patagonia-fields select")).not.toBeNull());
-        click();expect(runtime.send).not.toHaveBeenCalled();
-        document.querySelector<HTMLButtonElement>("#ncf-patagonia-fields button[data-value='Floral']")!.click();click();
+        await click();expect(runtime.send).not.toHaveBeenCalled();
+        document.querySelector<HTMLButtonElement>("#ncf-patagonia-fields button[data-value='Floral']")!.click();await click();
         const update=vi.mocked(runtime.send).mock.calls[0][2];
         expect(update()).toMatchObject({cart:{items:[{properties:{Capa:"Floral",_ncf_image_41:"signed-101"}}]}});
     });

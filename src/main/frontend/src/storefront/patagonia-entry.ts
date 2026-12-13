@@ -1,5 +1,5 @@
 import { startPatagonia, type StorefrontRuntime } from "./patagonia";
-import { appOrigin, fetchConfig } from "../shared/config";
+import { appOrigin, fetchConfigRequired } from "../shared/config";
 import { reportScriptExecution } from "../shared/script-telemetry";
 
 reportScriptExecution("patagonia");
@@ -13,7 +13,7 @@ const boot = () => {
 	// pela assinatura (source, event, update, options). Esperamos essa substituição.
 	if (page.nubeSDK && page.nubeSDK.send.length >= 3) {
 		page.ncfPatagoniaStarted = true;
-		startPatagonia(page.nubeSDK, fetchConfig, (reason, productId) => {
+		startPatagonia(page.nubeSDK, fetchConfigRequired, (reason, productId) => {
 			const url = new URL(`${appOrigin()}/public/script-events`);
 			url.searchParams.set("event", "storefront_sdk");
 			url.searchParams.set("reason", reason);

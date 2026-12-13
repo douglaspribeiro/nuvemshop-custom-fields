@@ -74,10 +74,7 @@ public class PersonalizedOrdersExportController {
         if (!eligible && hasUltraFilter) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, messages.get("production.upgrade"));
         }
-        if (hasUltraFilter) releaseFlags.requireProduction();
-        boolean ultraProduction = eligible && releaseFlags.enabled(
-                GlobalReleaseFlags.Flag.ULTRA_PRODUCTION);
-        if (!ultraProduction || orderId != null) {
+        if (!eligible || orderId != null) {
             var summary = orderId == null ? reports.dashboard(store) : reports.dashboardForOrders(store, orderId);
             exportLegacyCsv(summary, response);
             return;
@@ -102,7 +99,6 @@ public class PersonalizedOrdersExportController {
     ) throws IOException {
         Store store = stores.requireCurrentStore(session);
         OrderProductionService.requireUltra(store);
-        releaseFlags.requireProduction();
         var window = OrderProductionService.parseWindow(from, to);
         var stateFilter = OrderProductionService.parseStatus(status);
         var orders = production.list(store, window, stateFilter);
@@ -123,7 +119,6 @@ public class PersonalizedOrdersExportController {
     ) throws IOException {
         Store store = stores.requireCurrentStore(session);
         OrderProductionService.requireUltra(store);
-        releaseFlags.requireProduction();
         var window = OrderProductionService.parseWindow(from, to);
         var stateFilter = OrderProductionService.parseStatus(status);
         var orders = production.list(store, window, stateFilter);
@@ -145,7 +140,6 @@ public class PersonalizedOrdersExportController {
     ) throws IOException {
         Store store = stores.requireCurrentStore(session);
         OrderProductionService.requireUltra(store);
-        releaseFlags.requireProduction();
         var window = OrderProductionService.parseWindow(from, to);
         var stateFilter = OrderProductionService.parseStatus(status);
         var orders = production.list(store, window, stateFilter);

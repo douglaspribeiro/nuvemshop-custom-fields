@@ -205,6 +205,16 @@ it("cancels a pending grid add if the customer navigates during lookup",async()=
  await vi.waitFor(()=>expect(answer()).toMatchObject({proceed:false,reason:"quick_buy_context_changed"}));expect(navigate).not.toHaveBeenCalled();
 });
 
+it("does not authorize a grid add using the previous store's response at the same URL", async () => {
+    let resolve!: (response: unknown) => void;
+    fetchPolicy.mockReturnValueOnce(new Promise(done => {resolve = done;}));
+    expect(quick.intercept(add())).toBe(true);
+    state = {...state, store: {...state.store, id: 124}};
+    resolve({ok: true, json: async () => DISABLED});
+    await vi.waitFor(() => expect(answer()).toMatchObject({proceed: false, reason: "quick_buy_context_changed"}));
+    expect(navigate).not.toHaveBeenCalled();
+});
+
 it("releases a failed add with the SDK's null payload and preserves its choices",async()=>{
  await open();control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});await clickSubmit();
  quick.finished({...state,eventPayload:null},false);

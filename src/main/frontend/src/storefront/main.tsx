@@ -6,6 +6,7 @@ import {
 	type PersonalizationConfig,
 	appOrigin,
 	fetchConfig,
+	fetchConfigRequired,
 	safeState,
 	storeId,
 } from "../shared/config";
@@ -55,7 +56,10 @@ let reportedNativeGate = false;
 let draftGeneration = 0;
 let conditionRevision = 0;
 let productGeneration = 0;
+let purchasePolicyRequest = 0;
+let appliedPurchasePolicyRequest = 0;
 let directPending = false;
+let directPolicyPending = false;
 let directQuantity = 1;
 let directMessage = "";
 let submitted: { product: number; variant: number | undefined; generation: number;
@@ -109,12 +113,12 @@ export function App(nube: NubeSDK) {
     nube.on("cart:before_update", (state) => {
         const payload = state.eventPayload as BeforeUpdatePayload | undefined;
         const itemProduct = payload?.item?.product_id;
-        const isProductAdd = payload?.action === "ADD" && productId != null
-            && (itemProduct == null || itemProduct === productId);
-        // A P2 request must never reach the product/variant/delta matcher.
-        if ((isProductAdd && cartRequestHasConditions(state, payload.item?.variant_id)) || !quickBuy.intercept(state)) {
-            gate(nube, state);
+        const page = state.location?.page;
+        if (payload?.action === "ADD" && page?.type === "product"
+            && (itemProduct == null || itemProduct === page.data.product.id)) {
+            return refreshPurchasePolicy(nube, state);
         }
+        if (!quickBuy.intercept(state)) gate(nube, state);
     });
 	nube.on("cart:add:success", (state) => {
         void renderCartImages(state);
@@ -209,7 +213,7 @@ async function syncProduct(nube: NubeSDK, state: NubeSDKState | null) {
 	values = {};
 	errors = [];
     draftGeneration++; productGeneration++; submitted = null;
-    directPending = false; directQuantity = 1; directMessage = "";
+    directPending = false; directPolicyPending = false; directQuantity = 1; directMessage = "";
 
     const loadProductGeneration = productGeneration;
     inFlightProduct = nextProduct;
@@ -373,7 +377,7 @@ function render(nube: NubeSDK) {
             min={1} step={1} value={directQuantity} disabled={directPending}
             onChange={event => { directQuantity = Number(event.value); }} />
         <Button ariaLabel={addLabel} disabled={directPending || complements.pending() || complements.review()} onClick={() => {
-            if (productId !== renderProduct || draftGeneration !== renderGeneration || directPending) return;
+            if (productId !== renderProduct || draftGeneration !== renderGeneration || directPending || directPolicyPending) return;
             const selectedId = selectedVariantId(nube);
             if (!Number.isSafeInteger(directQuantity) || directQuantity < 1 || selectedId == null) {
                 directMessage = es ? "Seleccioná una variante y una cantidad entera mayor que cero." : "Selecione uma variação e uma quantidade inteira maior que zero.";
@@ -382,7 +386,7 @@ function render(nube: NubeSDK) {
             const state = safeState(nube);
             if (!state) return;
             directMessage = "";
-            gate(nube, {...state, eventPayload: {action: "ADD", item: {product_id: productId, variant_id: selectedId,
+            return refreshPurchasePolicy(nube, {...state, eventPayload: {action: "ADD", item: {product_id: productId, variant_id: selectedId,
                 previous_quantity: 0, new_quantity: directQuantity}}} as NubeSDKState, true);
         }}>{directPending ? (es ? "Agregando…" : "Adicionando…") : addLabel}</Button>
         <Text>{directMessage}</Text>
@@ -403,7 +407,7 @@ function clear(nube: NubeSDK) {
 	values = {};
 	errors = [];
     draftGeneration++; productGeneration++; submitted = null;
-    directPending = false; directQuantity = 1; directMessage = "";
+    directPending = false; directPolicyPending = false; directQuantity = 1; directMessage = "";
 	nube.clearSlot(SLOT);
     clearLivePreview(nube);
 }
@@ -414,6 +418,61 @@ function cartRequestHasConditions(state: NubeSDKState | null, variant: number | 
         ? page.data.product.variants ?? [] : [];
     const requested = variant ?? (variants.length === 1 ? variants[0].id : null);
     return hasCartFieldConditions(config, variants.some(item => item.id === requested) ? requested : null);
+}
+
+async function refreshPurchasePolicy(nube: NubeSDK, state: NubeSDKState, direct = false) {
+    const payload = state.eventPayload as BeforeUpdatePayload;
+    if (!direct && !payload.request_id) return;
+    const shop = storeId(state), page = state.location?.page;
+    const product = page?.type === "product" ? page.data.product.id : null;
+    if (!shop || !product || store !== shop || productId !== product || inFlightProduct != null) {
+        respond(nube, payload.request_id, false, "personalization_fields_loading");
+        return;
+    }
+    const generation = productGeneration, selected = selectedVariantId(nube);
+    const request = ++purchasePolicyRequest;
+    const current = () => {
+        const latest = safeState(nube), currentPage = latest?.location?.page;
+        return productGeneration === generation && storeId(latest) === shop
+            && currentPage?.type === "product" && currentPage.data.product.id === product
+            && selectedVariantId(nube) === selected;
+    };
+    if (direct) directPolicyPending = true;
+    let policy: PersonalizationConfig;
+    try {
+        policy = await fetchConfigRequired(shop, product, 3500);
+    } catch {
+        if (current()) {
+            directMessage = config.locale.startsWith("es")
+                ? "No pudimos verificar la personalización. Intentá nuevamente."
+                : "Não foi possível conferir a personalização. Tente novamente.";
+            render(nube);
+        }
+        respond(nube, payload.request_id, false, "personalization_policy_unavailable");
+        return;
+    } finally {
+        if (direct && generation === productGeneration) directPolicyPending = false;
+    }
+    if (!current() || request < appliedPurchasePolicyRequest) {
+        respond(nube, payload.request_id, false, "personalization_context_changed");
+        return;
+    }
+    appliedPurchasePolicyRequest = request;
+    if (JSON.stringify(config) !== JSON.stringify(policy)) {
+        config = policy;
+        textColor = normalizedColor(config.style?.productTextColor);
+        const active = new Set(fieldsForVariant(config, selected).map(keyOf));
+        for (const key of Object.keys(values)) if (!active.has(key)) delete values[key];
+        errors = errors.filter(error => active.has(error.propertyName));
+        draftGeneration++;
+        render(nube);
+    }
+    // The conditional guard stays ahead of the product/variant/delta matcher (#32).
+    if (!direct && !cartRequestHasConditions(state, payload.item?.variant_id) && cartAdder.claim(payload)) {
+        respond(nube, payload.request_id, true);
+        return;
+    }
+    gate(nube, state, direct);
 }
 
 /**
