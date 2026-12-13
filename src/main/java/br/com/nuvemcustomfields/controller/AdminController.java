@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 import java.math.BigDecimal;
 
+import br.com.nuvemcustomfields.service.GlobalReleaseFlags;
 import br.com.nuvemcustomfields.service.ImagePlanLimitException;
 import br.com.nuvemcustomfields.dto.FieldForm;
 import br.com.nuvemcustomfields.dto.ProductPage;
@@ -65,6 +66,8 @@ import java.util.stream.Collectors;
 
 @Controller
 public class AdminController {
+    @org.springframework.beans.factory.annotation.Autowired
+    private GlobalReleaseFlags releaseFlags;
 
     private br.com.nuvemcustomfields.service.CurrencyEstimateService currencyEstimates;
     @org.springframework.beans.factory.annotation.Autowired
@@ -232,10 +235,12 @@ public class AdminController {
         String number = orderNumber.strip().replaceFirst("^#(?=[0-9])", "");
         boolean hasUltraProduction = br.com.nuvemcustomfields.service.OrderProductionService.allowed(store)
                 && orderProductionService != null;
-        boolean ultraProduction = hasUltraProduction && orderId == null && number.isEmpty();
+        boolean ultraProduction = hasUltraProduction && orderId == null && number.isEmpty()
+                && releaseFlags.enabled(GlobalReleaseFlags.Flag.ULTRA_PRODUCTION);
         model.addAttribute("orderNumber", number);
         model.addAttribute("orderId", orderId);
         model.addAttribute("hasUltraProduction", hasUltraProduction);
+        model.addAttribute("productionHistoryAvailable", hasUltraProduction);
         model.addAttribute("isUltraProduction", ultraProduction);
         if (!ultraProduction) {
             model.addAttribute("summary", orderId == null
@@ -926,7 +931,7 @@ public class AdminController {
         if ("temporal.configuration.invalid".equals(error.getMessage()) || "color.options.invalid".equals(error.getMessage()) || "checkbox.selections.invalid".equals(error.getMessage())
                 || "quantity.plan.unavailable".equals(error.getMessage()) || "quantity.limits.invalid".equals(error.getMessage()) || "quantity.columns.invalid".equals(error.getMessage())) return messages.get(error.getMessage());
         if (error instanceof ImagePlanLimitException limit) return messages.get(limit.getMessage(), limit.arguments());
-        if (("upload.unavailable".equals(error.getMessage()) || "upload.formats.invalid".equals(error.getMessage()) || "upload.files.invalid".equals(error.getMessage()) || "upload.multiple.ultra".equals(error.getMessage()))) {
+        if (("upload.unavailable".equals(error.getMessage()) || "upload.formats.invalid".equals(error.getMessage()) || "upload.formats.disabled".equals(error.getMessage()) || "upload.files.invalid".equals(error.getMessage()) || "upload.multiple.ultra".equals(error.getMessage()))) {
             LOGGER.warn("admin.field.rejected code={}", error.getMessage());
             return messages.get(error.getMessage());
         }
@@ -960,6 +965,7 @@ public class AdminController {
         );
         model.addAttribute("store", store);
         model.addAttribute("rule", rule);
+        model.addAttribute("expandedUploadFormats", personalizationAdminService.expandedUploads());
         model.addAttribute("fieldConditionsAvailable", personalizationAdminService.fieldConditionsAvailable(store.getStoreId()));
         Long selected = null;
         try {

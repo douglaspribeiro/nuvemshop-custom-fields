@@ -18,6 +18,9 @@ import java.util.*;
 
 @Service
 public class StoreTemplateService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private GlobalReleaseFlags releaseFlags;
+
     public enum Mode { APPEND, REPLACE }
     public static class Invalid extends IllegalArgumentException {public Invalid(String code){super(code);}}
     public record Model(String key,Long id,String name,String description,String origin,long revision,List<TemplateFieldDefinition> fields) {}
@@ -185,7 +188,18 @@ public class StoreTemplateService {
             var form=definition.toForm(result.size());
             if(!validator.validate(form).isEmpty())throw error("template.fields.invalid");
             var normalized=new PersonalizationField();
-            try{admin.applyForm(normalized,form);}catch(IllegalArgumentException e){throw error("template.fields.invalid");}
+            try {
+                if (form.getFieldType() == FieldType.FILE_UPLOAD) {
+                    var formats = BuyerUploadService.formatsForEditor(form.getOptionsText(),
+                            releaseFlags.enabled(GlobalReleaseFlags.Flag.NEW_UPLOAD_FORMATS));
+                    form.setOptionsText(String.join("\n", formats.stream().sorted().toList()));
+                }
+                admin.applyForm(normalized, form);
+            } catch (BuyerUploadLedger.Rejected invalid) {
+                throw error(invalid.getMessage());
+            } catch (IllegalArgumentException e) {
+                throw error("template.fields.invalid");
+            }
             result.add(TemplateFieldDefinition.from(normalized));
         }
         uniqueLabels(result);return List.copyOf(result);

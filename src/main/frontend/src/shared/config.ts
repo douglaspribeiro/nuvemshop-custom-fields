@@ -125,7 +125,7 @@ export async function fetchConfig(
 /** Checkout must distinguish an unconfigured product from a failed policy lookup. */
 export async function fetchConfigRequired(store: number, productId: number, timeoutMs = 15000): Promise<PersonalizationConfig> {
     const response = await fetch(`${appOrigin()}/public/stores/${store}/personalization?productId=${productId}`,
-        { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+        { headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) throw new Error("personalization_policy_unavailable");
     const body = await response.json() as PersonalizationConfig;
     if (typeof body?.enabled !== "boolean" || (body.enabled && !Array.isArray(body.fields)))

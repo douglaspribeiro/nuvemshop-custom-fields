@@ -62,6 +62,11 @@ public record FieldResponse(
 
     public static FieldResponse from(PersonalizationField field, int imageOptionLimit, br.com.nuvemcustomfields.entity.PlanType plan,
             java.util.function.BiFunction<ImageOption, ImageOptionResponse, ImageOptionResponse> imageResponse) {
+        return from(field, imageOptionLimit, plan, imageResponse, null);
+    }
+
+    public static FieldResponse from(PersonalizationField field, int imageOptionLimit, br.com.nuvemcustomfields.entity.PlanType plan,
+            java.util.function.BiFunction<ImageOption, ImageOptionResponse, ImageOptionResponse> imageResponse, List<String> uploadFormats) {
         var images = field.getFieldType() == FieldType.IMAGE_SELECT ? field.imageOptions().stream().limit(imageOptionLimit).toList() : List.<ImageOption>of();
         return new FieldResponse(
                 field.getLabel(),
@@ -71,7 +76,8 @@ public record FieldResponse(
                 field.getPlaceholder(),
                 field.getValidationPattern(),
                 field.getFieldType() == FieldType.FILE_UPLOAD ? "_ncf_file_" + field.getId() : propertyName(field.getLabel()),
-                field.getFieldType() == FieldType.IMAGE_SELECT ? images.stream().map(ImageOption::label).toList()
+                field.getFieldType() == FieldType.FILE_UPLOAD && uploadFormats != null ? uploadFormats
+                        : field.getFieldType() == FieldType.IMAGE_SELECT ? images.stream().map(ImageOption::label).toList()
                         : (field.getFieldType() == FieldType.CHECKBOX || field.getFieldType() == FieldType.QUANTITY_SELECT) ? field.options().stream().distinct().toList() : field.options(),
                 field.getFieldType() == FieldType.IMAGE_SELECT ? images.stream().map(option -> {
                     String url = "/public/stores/" + field.getRule().getStoreId() + "/images/" + option.id();

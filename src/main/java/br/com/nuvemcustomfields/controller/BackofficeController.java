@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.service.GlobalReleaseFlags;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Operator;
 import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Role;
@@ -312,6 +313,14 @@ public class BackofficeController {
         LOGGER.debug("backoffice.flags.open");
         var flags = featureFlagRepository.findAll();
         model.addAttribute("flags", flags);
+        model.addAttribute("releaseFlags", java.util.Arrays.stream(
+                GlobalReleaseFlags.Flag.values()).map(definition -> {
+            var row = new br.com.nuvemcustomfields.entity.FeatureFlag();
+            row.setKey(definition.key());
+            row.setDescription(definition.description());
+            row.setEnabled(flags.stream().anyMatch(saved -> definition.key().equals(saved.getKey()) && saved.isEnabled()));
+            return row;
+        }).toList());
         LOGGER.debug("backoffice.flags.loaded flags_count={}", flags.size());
         return "backoffice/flags";
     }
@@ -544,7 +553,7 @@ public class BackofficeController {
                            @RequestParam(required = false) String description, HttpServletRequest request) {
         try {
             String savedKey = backofficeService.saveFlag(key, enabled, description);
-            BackofficeSessionInterceptor.usePersistedFlagTarget(request, savedKey);
+            BackofficeSessionInterceptor.usePersistedFlagTarget(request, savedKey, enabled);
         } catch (IllegalArgumentException ex) {
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
                     "Chave da flag inválida.", ex);

@@ -6,13 +6,13 @@ import br.com.nuvemcustomfields.entity.PersonalizationField;
 import java.util.List;
 import java.util.Objects;
 
-final class FieldVisibilityConditions {
+public final class FieldVisibilityConditions {
     static final String INVALID = "field.conditions.invalid";
     static final String TEMPLATE = "field.conditions.template";
 
     private FieldVisibilityConditions() {}
 
-    static boolean configured(PersonalizationField field) {
+    public static boolean configured(PersonalizationField field) {
         return field.getConditionSourceId() != null || field.getConditionOption() != null;
     }
 

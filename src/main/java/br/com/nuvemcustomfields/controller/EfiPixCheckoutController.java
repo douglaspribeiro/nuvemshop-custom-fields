@@ -3,7 +3,7 @@ package br.com.nuvemcustomfields.controller;
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.i18n.Messages;
 import br.com.nuvemcustomfields.payment.*;
-import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
+import br.com.nuvemcustomfields.service.GlobalReleaseFlags;
 import br.com.nuvemcustomfields.repository.*;
 import br.com.nuvemcustomfields.service.*;
 import jakarta.servlet.http.HttpSession;
@@ -39,22 +39,22 @@ public class EfiPixCheckoutController {
     private final PaymentSubscriptionRepository subscriptions;
     private final EfiScheduledPixGateway gateway;
     private final EfiRecurringPixClient client;
-    private final FeatureAccessProperties features;
+    private final GlobalReleaseFlags releaseFlags;
     private final PaymentSubscriptionService billing;
     private final TransactionTemplate tx;
     private final JdbcTemplate db;
     private final Messages messages;
 
     public EfiPixCheckoutController(StoreRepository stores, AdminStoreService admin, PaymentSubscriptionRepository subscriptions,
-            EfiScheduledPixGateway gateway, EfiRecurringPixClient client, FeatureAccessProperties features,
+            EfiScheduledPixGateway gateway, EfiRecurringPixClient client, GlobalReleaseFlags releaseFlags,
             PaymentSubscriptionService billing, TransactionTemplate tx, JdbcTemplate db, Messages messages) {
         this.stores=stores; this.admin=admin; this.subscriptions=subscriptions; this.gateway=gateway;
-        this.client=client; this.features=features; this.billing=billing; this.tx=tx; this.db=db;
+        this.client=client; this.releaseFlags=releaseFlags; this.billing=billing; this.tx=tx; this.db=db;
         this.messages = messages;
     }
 
     private BigDecimal price(Store store, PlanType plan) {
-        if (!features.allowsScheduledPix(store))
+        if (!releaseFlags.allowsScheduledPix(store))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         if (!gateway.configured() || !gateway.supports(store) || !plan.isBillable()
                 || billing.provider(store).orElse(null) != PaymentProviderType.EFI
@@ -240,7 +240,7 @@ public class EfiPixCheckoutController {
     }
 
     private CheckoutForm requireCheckoutForm(Store store, HttpSession session, UUID csrf) {
-        if (!features.allowsScheduledPix(store)
+        if (!releaseFlags.allowsScheduledPix(store)
                 || !(session.getAttribute(CHECKOUT_FORM) instanceof CheckoutForm form)
                 || form.storeId() != store.getStoreId() || !form.csrf().equals(csrf)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);

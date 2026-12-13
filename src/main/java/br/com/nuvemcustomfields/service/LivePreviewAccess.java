@@ -1,22 +1,18 @@
 package br.com.nuvemcustomfields.service;
 
-import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
-import org.springframework.beans.factory.annotation.Value;
+import br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag;
 import org.springframework.stereotype.Component;
 
 @Component
 public class LivePreviewAccess {
 
-    private final FeatureAccessProperties features;
-    private final boolean homologationEnabled;
+    private final GlobalReleaseFlags flags;
 
-    public LivePreviewAccess(FeatureAccessProperties features,
-                             @Value("${features.live-preview-homologation:false}") boolean homologationEnabled) {
-        this.features = features;
-        this.homologationEnabled = homologationEnabled;
+    public LivePreviewAccess(GlobalReleaseFlags flags) {
+        this.flags = flags;
     }
 
     public boolean allows(Long storeId) {
-        return homologationEnabled && features.allows(storeId, FeatureAccessProperties.Feature.LIVE_PREVIEW);
+        return storeId != null && storeId > 0 && flags.enabled(Flag.LIVE_PREVIEW);
     }
 }

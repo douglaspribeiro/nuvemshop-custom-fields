@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.service.GlobalReleaseFlags;
 import br.com.nuvemcustomfields.dto.DashboardSummary;
 import br.com.nuvemcustomfields.entity.OrderProductionStatus.State;
 import br.com.nuvemcustomfields.entity.Store;
@@ -33,6 +34,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 @Controller
 public class PersonalizedOrdersExportController {
+    @org.springframework.beans.factory.annotation.Autowired
+    private GlobalReleaseFlags releaseFlags;
 
     private static final String XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -67,10 +70,13 @@ public class PersonalizedOrdersExportController {
         boolean hasUltraFilter = (from != null && !from.isBlank())
                 || (to != null && !to.isBlank())
                 || (status != null && !status.isBlank());
-        boolean ultraProduction = OrderProductionService.allowed(store);
-        if (!ultraProduction && hasUltraFilter) {
+        boolean eligible = OrderProductionService.allowed(store);
+        if (!eligible && hasUltraFilter) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, messages.get("production.upgrade"));
         }
+        if (hasUltraFilter) releaseFlags.requireProduction();
+        boolean ultraProduction = eligible && releaseFlags.enabled(
+                GlobalReleaseFlags.Flag.ULTRA_PRODUCTION);
         if (!ultraProduction || orderId != null) {
             var summary = orderId == null ? reports.dashboard(store) : reports.dashboardForOrders(store, orderId);
             exportLegacyCsv(summary, response);
@@ -96,6 +102,7 @@ public class PersonalizedOrdersExportController {
     ) throws IOException {
         Store store = stores.requireCurrentStore(session);
         OrderProductionService.requireUltra(store);
+        releaseFlags.requireProduction();
         var window = OrderProductionService.parseWindow(from, to);
         var stateFilter = OrderProductionService.parseStatus(status);
         var orders = production.list(store, window, stateFilter);
@@ -116,6 +123,7 @@ public class PersonalizedOrdersExportController {
     ) throws IOException {
         Store store = stores.requireCurrentStore(session);
         OrderProductionService.requireUltra(store);
+        releaseFlags.requireProduction();
         var window = OrderProductionService.parseWindow(from, to);
         var stateFilter = OrderProductionService.parseStatus(status);
         var orders = production.list(store, window, stateFilter);
@@ -137,6 +145,7 @@ public class PersonalizedOrdersExportController {
     ) throws IOException {
         Store store = stores.requireCurrentStore(session);
         OrderProductionService.requireUltra(store);
+        releaseFlags.requireProduction();
         var window = OrderProductionService.parseWindow(from, to);
         var stateFilter = OrderProductionService.parseStatus(status);
         var orders = production.list(store, window, stateFilter);
@@ -162,6 +171,7 @@ public class PersonalizedOrdersExportController {
     ) {
         Store store = stores.requireCurrentStore(session);
         OrderProductionService.requireUltra(store);
+        releaseFlags.requireProduction();
         State targetState = OrderProductionService.requireStatus(status);
         var updated = production.update(store, orderId, targetState);
 

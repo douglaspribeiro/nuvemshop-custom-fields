@@ -45,7 +45,7 @@
         <h2 th:text="#{production.filter.status}"></h2>
         <p th:text="${#messages.msg('production.item.state.' + item.work().state().name())}"></p>
         <p th:if="${item.review().name() == 'CANCELLED' or item.review().name() == 'REMOVED'}" class="production-item-text" th:text="${item.work().notes()}"></p>
-        <form class="production-filters" th:if="${item.review().name() == 'NONE' or (item.review().name() == 'CHANGED' and item.current() != null)}" method="post"
+        <form class="production-filters" th:if="${productionWritesEnabled == true and (item.review().name() == 'NONE' or (item.review().name() == 'CHANGED' and item.current() != null))}" method="post"
               th:action="@{/production/orders/{order}/items/{item}(order=${item.key().orderId()},item=${item.key().itemId()})}">
             <input type="hidden" name="csrf" th:value="${csrf}">
             <input type="hidden" name="revision" th:value="${item.revision()}">

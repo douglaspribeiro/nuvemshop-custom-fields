@@ -19,6 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class LivePreviewService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private GlobalReleaseFlags releaseFlags;
+
     private final LivePreviewAccess access;
     private final PersonalizationRuleRepository rules;
     private final NuvemshopApiClient api;
@@ -103,11 +106,11 @@ public class LivePreviewService {
                 .map(PersonalizationField::getId).collect(Collectors.toSet());
         var variantIds = eligibleVariants(rule, catalog).stream().map(NuvemshopApiClient.ProductVariant::id)
                 .collect(Collectors.toSet());
-        var photoIds = OrderProductionService.allowed(store)
+        var photoIds = OrderProductionService.allowed(store) && releaseFlags.enabled(GlobalReleaseFlags.Flag.ULTRA_PRODUCTION)
                 ? rule.getFields().stream().filter(LivePreviewService::acceptsPhotoField)
                         .map(PersonalizationField::getId).collect(Collectors.toSet())
                 : java.util.Set.<Long>of();
-        var optionIds = OrderProductionService.allowed(store)
+        var optionIds = OrderProductionService.allowed(store) && releaseFlags.enabled(GlobalReleaseFlags.Flag.ULTRA_PRODUCTION)
                 ? rule.getFields().stream().filter(LivePreviewService::acceptsOptionField)
                         .map(PersonalizationField::getId).collect(Collectors.toSet())
                 : java.util.Set.<Long>of();

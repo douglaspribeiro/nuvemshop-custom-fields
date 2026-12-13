@@ -1,7 +1,7 @@
 package br.com.nuvemcustomfields.payment;
 
 import br.com.nuvemcustomfields.repository.StoreRepository;
-import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
+import br.com.nuvemcustomfields.service.GlobalReleaseFlags;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -73,7 +73,7 @@ public class EfiRecurringPixClient {
 
     private final Settings settings;
     private final ObjectMapper mapper;
-    private final FeatureAccessProperties features;
+    private final GlobalReleaseFlags releaseFlags;
     private final StoreRepository stores;
     private final Clock clock;
     private final DefaultUriBuilderFactory uris;
@@ -90,27 +90,27 @@ public class EfiRecurringPixClient {
     private volatile CachedParticipants cachedParticipants;
 
     @Autowired
-    public EfiRecurringPixClient(Settings settings, ObjectMapper mapper, FeatureAccessProperties features,
+    public EfiRecurringPixClient(Settings settings, ObjectMapper mapper, GlobalReleaseFlags releaseFlags,
                                 StoreRepository stores) {
-        this(settings, mapper, features, stores, null, Clock.systemUTC());
+        this(settings, mapper, releaseFlags, stores, null, Clock.systemUTC());
     }
 
-    public EfiRecurringPixClient(Settings settings, ObjectMapper mapper, FeatureAccessProperties features) {
-        this(settings, mapper, features, null);
+    public EfiRecurringPixClient(Settings settings, ObjectMapper mapper, GlobalReleaseFlags releaseFlags) {
+        this(settings, mapper, releaseFlags, null);
     }
 
-    EfiRecurringPixClient(Settings settings, ObjectMapper mapper, FeatureAccessProperties features,
+    EfiRecurringPixClient(Settings settings, ObjectMapper mapper, GlobalReleaseFlags releaseFlags,
                           RestClient restClient, Clock clock) {
-        this(settings, mapper, features, null, restClient, clock);
+        this(settings, mapper, releaseFlags, null, restClient, clock);
     }
 
-    EfiRecurringPixClient(Settings settings, ObjectMapper mapper, FeatureAccessProperties features,
+    EfiRecurringPixClient(Settings settings, ObjectMapper mapper, GlobalReleaseFlags releaseFlags,
                                   StoreRepository stores, RestClient restClient, Clock clock) {
         this.settings = settings;
         this.uris = new DefaultUriBuilderFactory(Boolean.TRUE.equals(settings.sandbox())
                 ? "https://openfinance-h.api.efipay.com.br" : "https://openfinance.api.efipay.com.br");
         this.mapper = mapper;
-        this.features = features;
+        this.releaseFlags = releaseFlags;
         this.stores = stores;
         this.injectedClient = restClient;
         this.clock = clock == null ? Clock.systemUTC() : clock;
@@ -119,7 +119,7 @@ public class EfiRecurringPixClient {
     public Consent start(Long storeId, UUID requestId, String cpf, String participant, BigDecimal amount,
                          LocalDate firstDebit) {
         boolean allowed = storeId != null && storeId > 0 && stores != null
-                && stores.findByStoreId(storeId).map(features::allowsScheduledPix).orElse(false);
+                && stores.findByStoreId(storeId).map(releaseFlags::allowsScheduledPix).orElse(false);
         if (!allowed)
             throw new PaymentGatewayException("Pix agendado indisponível para esta loja.");
         if (amount.signum() <= 0 || !cpf.matches("[0-9]{11}"))

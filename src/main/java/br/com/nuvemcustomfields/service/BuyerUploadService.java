@@ -50,12 +50,31 @@ public class BuyerUploadService {
             catch(RuntimeException e){return Double.NaN;}
         });
     }
+    private static final Set<String> LEGACY_FORMATS = Set.of("JPEG", "PNG", "PDF");
+    private static final Set<String> ALL_FORMATS = Set.of("JPEG", "PNG", "PDF", "HEIC", "SVG", "WEBP");
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private GlobalReleaseFlags releaseFlags;
+
+    public static Set<String> effectiveFormats(String value, boolean expanded) {
+        var configured = formats(value);
+        return expanded ? configured : configured.stream().filter(LEGACY_FORMATS::contains)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    public static Set<String> formatsForEditor(String value, boolean expanded) {
+        if (!expanded && (value == null || value.isBlank())) return LEGACY_FORMATS;
+        var configured = formats(value);
+        if (!expanded && !LEGACY_FORMATS.containsAll(configured)) throw rejected("upload.formats.disabled");
+        return configured;
+    }
+
     public static Set<String> formats(String value) {
-        if(value==null || value.isBlank()) return Set.of("JPEG","PNG","PDF","HEIC","SVG","WEBP");
+        if(value==null || value.isBlank()) return ALL_FORMATS;
         var result=new TreeSet<String>();
         for(String part:value.toUpperCase(Locale.ROOT).split("[,\\s]+")) {
             String format=part.equals("JPG")?"JPEG":part;
-            if(!Set.of("JPEG","PNG","PDF","HEIC","SVG","WEBP").contains(format)) throw new BuyerUploadLedger.Rejected("upload.formats.invalid");
+            if(!ALL_FORMATS.contains(format)) throw new BuyerUploadLedger.Rejected("upload.formats.invalid");
             result.add(format);
         }
         if(result.isEmpty()) throw new BuyerUploadLedger.Rejected("upload.formats.invalid");
@@ -105,7 +124,7 @@ public class BuyerUploadService {
                 || limits.storefrontFields(store,field.getRule().activeFields().stream()
                         .filter(candidate -> java.util.Objects.equals(candidate.getVariantId(), field.getVariantId())).toList()).stream().noneMatch(f -> f.getId().equals(fieldId)))
             throw rejected("upload.field.invalid");
-        return formats(field.getOptionsText());
+        return effectiveFormats(field.getOptionsText(), releaseFlags.enabled(GlobalReleaseFlags.Flag.NEW_UPLOAD_FORMATS));
         });
         // Commit reservation before reading content or starting any remote object write.
         var entry=ledger.reserve(storeId,productId,fieldId,token,requestId,file.getSize());

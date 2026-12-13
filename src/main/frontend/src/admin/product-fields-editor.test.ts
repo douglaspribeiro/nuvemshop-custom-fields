@@ -186,8 +186,8 @@ it('shows the compact upload preview with the configured count and plan byte lim
     expect(preview.querySelector('.field-preview-upload-help')?.textContent).toContain('20 MB');
     expect(preview.querySelector('.field-preview-upload-help')?.textContent).toContain('3 arquivos');
 });
-it('prefills upload formats without overwriting a merchant restriction',()=>{
-    boot();
+it('prefills expanded upload formats without overwriting a merchant restriction',()=>{
+    boot('', document => { document.body.dataset.expandedUploadFormats = 'true'; });
     input('optionsText').value='';
     select('[name="fieldType"]','FILE_UPLOAD');
     expect(input('optionsText').value).toBe('JPEG\nPNG\nPDF\nHEIC\nSVG\nWEBP');
@@ -202,6 +202,17 @@ it('prefills upload formats without overwriting a merchant restriction',()=>{
     expect(preview.querySelector<HTMLInputElement>('input[type=file]')!.accept).toBe('.heic,.heif,.webp,.jpg,.jpeg');
     expect(preview.querySelector('.field-preview-upload-help')!.textContent).toContain('HEIC, WEBP, JPG');
     expect(preview.querySelector('.field-preview-upload-help')!.textContent).not.toContain('PDF');
+});
+
+it('defaults to legacy formats and preserves a previously expanded configuration while disabled', () => {
+    boot();
+    input('optionsText').value = '';
+    select('[name="fieldType"]', 'FILE_UPLOAD');
+    expect(input('optionsText').value).toBe('JPEG\nPNG\nPDF');
+    input('optionsText').value = 'HEIC\nPNG\nSVG';
+    input('optionsText').dispatchEvent(new dom.window.Event('input', {bubbles: true}));
+    expect(input('optionsText').value).toBe('HEIC\nPNG\nSVG');
+    expect(dom.window.document.querySelector<HTMLInputElement>('.field-live-preview input[type=file]')!.accept).toBe('.png');
 });
 
 it('previews named colors in configured order without submitting preview choices',()=>{

@@ -123,15 +123,19 @@ public class BackofficeService {
 
     @Transactional
     public String saveFlag(String key, boolean enabled, String description) {
-        String canonicalKey = FeatureFlag.canonicalKey(key);
-        if (canonicalKey == null) throw new IllegalArgumentException("Chave da flag inválida.");
+        String submittedKey = FeatureFlag.canonicalKey(key);
+        if (submittedKey == null) throw new IllegalArgumentException("Chave da flag inválida.");
+        var release = java.util.Arrays.stream(GlobalReleaseFlags.Flag.values())
+                .filter(flag -> flag.key().equalsIgnoreCase(submittedKey)).findFirst();
+        String canonicalKey = release.map(GlobalReleaseFlags.Flag::key).orElse(submittedKey);
         FeatureFlag flag = featureFlagRepository.findById(canonicalKey).orElseGet(() -> {
             var created = new FeatureFlag();
             created.setKey(canonicalKey);
             return created;
         });
         flag.setEnabled(enabled);
-        flag.setDescription(description == null || description.isBlank() ? null : description.strip());
+        flag.setDescription(release.map(GlobalReleaseFlags.Flag::description)
+                .orElseGet(() -> description == null || description.isBlank() ? null : description.strip()));
         return featureFlagRepository.save(flag).getKey();
     }
 }

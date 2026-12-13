@@ -94,7 +94,7 @@
                 const timer = window.setTimeout(() => controller.abort(), 5000);
                 const pending = fetch(apiOrigin + "/public/stores/" + encodeURIComponent(storeId)
                     + "/personalization?productId=" + encodeURIComponent(productId), {
-                    credentials: "omit", headers: { Accept: "application/json" }, signal: controller.signal
+                    credentials: "omit", cache: "no-store", headers: { Accept: "application/json" }, signal: controller.signal
                 }).then(response => {
                     if (!response.ok) throw new Error("quick_buy_policy_unavailable");
                     return response.json();
@@ -265,7 +265,7 @@
         try {
             const url = apiOrigin + "/public/stores/" + encodeURIComponent(storeId)
                 + "/products/" + encodeURIComponent(productId) + "/complements";
-            const response = await fetch(url, {credentials: "omit", signal: AbortSignal.timeout(5000)});
+            const response = await fetch(url, {credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(5000)});
             const catalog = response.ok ? await response.json() : null;
             return Array.isArray(catalog?.items) && catalog.items.length ? catalog : null;
         } catch {

@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.time.Instant;
 
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -40,7 +41,7 @@ class BackofficeFlagAuditTest {
         mvc = MockMvcBuilders.standaloneSetup(controller).addInterceptors(new BackofficeSessionInterceptor(accounts)).build();
         session = new MockHttpSession();
         BackofficeSessionInterceptor.establish(session, ADMIN, Instant.now());
-        when(accounts.current(ADMIN.id())).thenReturn(ADMIN);
+        org.mockito.Mockito.lenient().when(accounts.current(ADMIN.id())).thenReturn(ADMIN);
     }
 
     @Test
@@ -54,6 +55,32 @@ class BackofficeFlagAuditTest {
 
         verify(accounts).audit(ADMIN.id(), ACTION, "flag:scheduled_pix", "STARTED");
         verify(accounts).audit(ADMIN.id(), ACTION, "flag:SCHEDULED_PIX", "COMPLETED");
+    }
+
+    @Test
+    void adminChangesAreAuditedWithTheReleaseState() throws Exception {
+        String key = "release.live-preview";
+        when(backofficeService.saveFlag(key, true, null)).thenReturn(key);
+        when(backofficeService.saveFlag(key, false, null)).thenReturn(key);
+        for (boolean value : new boolean[]{true, false}) {
+            mvc.perform(post("/backoffice/flags").session(session).header("Origin", "http://localhost")
+                    .param("key", key).param("enabled", Boolean.toString(value))).andExpect(redirectedUrl("/backoffice/flags"));
+        }
+        verify(accounts).audit(ADMIN.id(), ACTION + " enabled", "flag:" + key, "COMPLETED");
+        verify(accounts).audit(ADMIN.id(), ACTION + " disabled", "flag:" + key, "COMPLETED");
+    }
+
+    @Test
+    void supportCannotChangeAReleaseFlag() throws Exception {
+        var support = new Operator(2, "support.nominal", Role.SUPPORT, true, 1);
+        when(accounts.current(support.id())).thenReturn(support);
+        BackofficeSessionInterceptor.establish(session, support, Instant.now());
+
+        mvc.perform(post("/backoffice/flags").session(session).header("Origin", "http://localhost")
+                .param("key", "release.live-preview").param("enabled", "true")).andExpect(status().isForbidden());
+
+        verifyNoInteractions(backofficeService);
+        verify(accounts).audit(support.id(), "ACCESS", "flag:release.live-preview", "DENIED");
     }
 
     @Test

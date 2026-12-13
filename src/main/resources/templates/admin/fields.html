@@ -8,7 +8,7 @@
     <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
     <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
 </head>
-<body class="merchant-page product-field-page">
+<body class="merchant-page product-field-page" th:attr="data-expanded-upload-formats=${expandedUploadFormats == true}">
 <th:block th:replace="~{fragments/merchant-shell :: navigation('products')}"></th:block>
 <main class="shell" th:attr="data-field-unsaved-message=#{editor.unsaved.confirm}" th:with="planNeedsAttention=${store.effectivePlan.name() == 'FREE' or store.effectivePlan.name() == 'FREE_GRATIS' or !canAddField or (planPausedProductIds != null and planPausedProductIds.contains(rule.productId))}">
     <section class="page-header">
@@ -154,7 +154,7 @@
                         <label>
                             <span th:text="#{admin.fields.options}">Opcoes do select</span>
                     <small class="field-help" th:text="#{editor.options.help}"></small>
-                    <small class="field-help field-upload-help" hidden th:text="#{upload.editor.help}"></small>
+                    <small class="field-help field-upload-help" hidden th:text="${expandedUploadFormats == true} ? #{upload.editor.help} : #{upload.formats.legacy.help}"></small>
                     <small class="field-help field-checkbox-help" hidden th:text="#{editor.checkbox.help}"></small>
                             <textarea name="optionsText" rows="4" th:placeholder="#{admin.fields.options.placeholder}" th:text="${draft.optionsText}"></textarea>
                         </label>
@@ -269,7 +269,7 @@
                 <label>
                     <span th:text="#{admin.fields.options}">Opcoes do select</span>
                     <small class="field-help" th:text="#{editor.options.help}"></small>
-                    <small class="field-help field-upload-help" hidden th:text="#{upload.editor.help}"></small>
+                    <small class="field-help field-upload-help" hidden th:text="${expandedUploadFormats == true} ? #{upload.editor.help} : #{upload.formats.legacy.help}"></small>
                     <small class="field-help field-checkbox-help" hidden th:text="#{editor.checkbox.help}"></small>
                     <textarea th:field="*{optionsText}" rows="4" th:placeholder="#{admin.fields.options.placeholder}"></textarea>
                 </label>

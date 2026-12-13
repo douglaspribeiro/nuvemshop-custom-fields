@@ -1,4 +1,7 @@
 package br.com.nuvemcustomfields.service;
+import br.com.nuvemcustomfields.testsupport.ReleaseFlagFixture;
+import static br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag.*;
+
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -47,7 +50,8 @@ class LivePreviewPurchasesTest {
     private final OptionImageStorage optionStorage = mock(OptionImageStorage.class);
     private final NuvemshopProperties properties = mock(NuvemshopProperties.class);
     private final ProductionMediaService media = new ProductionMediaService(jdbc, optionStorage, properties);
-    private final LivePreviewPurchases purchases = new LivePreviewPurchases(jdbc, json, stores, previews, limits, media);
+    private final ReleaseFlagFixture release = new ReleaseFlagFixture(LIVE_PREVIEW, ULTRA_PRODUCTION, NEW_UPLOAD_FORMATS);
+    private final LivePreviewPurchases purchases = release.inject(new LivePreviewPurchases(jdbc, json, stores, previews, limits, media));
     private final Store store = mock(Store.class);
     private final PersonalizationRule rule = mock(PersonalizationRule.class);
     private final LivePreview preview = new LivePreview(7L, "https://cdn.example.test/front.jpg", 8L, 10, 20, 40, 30);

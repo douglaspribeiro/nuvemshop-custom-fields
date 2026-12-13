@@ -1,4 +1,7 @@
 package br.com.nuvemcustomfields.controller;
+import br.com.nuvemcustomfields.testsupport.ReleaseFlagFixture;
+import static br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag.*;
+
 
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.entity.Store;
@@ -19,17 +22,19 @@ class FeatureAppsMenuModelAdviceTest {
     private final EfiScheduledPixGateway gateway = mock(EfiScheduledPixGateway.class);
 
     @ParameterizedTest
-    @CsvSource({"BR,false,true,true", "BR,false,false,false", "BR,true,false,true", "BR,true,true,true",
+    @CsvSource({"BR,false,true,false", "BR,false,false,false", "BR,true,false,true", "BR,true,true,true",
             "AR,false,true,false", "MX,true,true,false", "CL,true,false,false", "CO,false,false,false",
             ",false,true,false", ",true,true,false"})
-    void requiresBrazilEvenForTestGrants(String country, boolean global, boolean grant, boolean expected) {
+    void requiresBrazilAndGlobalFlagEvenWithLegacyGrants(String country, boolean global, boolean grant, boolean expected) {
         var store = new Store();
         store.setStoreId(42L);
         store.setStoreCountryCode(country);
-        when(stores.findByStoreId(42L)).thenReturn(Optional.of(store));
+        when(stores.findActiveByStoreId(42L)).thenReturn(Optional.of(store));
         when(gateway.configured()).thenReturn(true);
         var features = new FeatureAccessProperties(grant ? "42:scheduled-pix" : "", global);
-        var advice = new FeatureAppsMenuModelAdvice(features, gateway, stores, null);
+        var release = new ReleaseFlagFixture();
+        release.set(SCHEDULED_PIX_ENROLLMENT, global);
+        var advice = new FeatureAppsMenuModelAdvice(features, gateway, stores, null, release.flags());
 
         assertThat(advice.scheduledPixVisible(request(42L))).isEqualTo(expected);
     }
@@ -37,14 +42,14 @@ class FeatureAppsMenuModelAdviceTest {
     @Test
     void hidesMenuWithoutGatewaySessionOrResolvedStore() {
         var advice = new FeatureAppsMenuModelAdvice(new FeatureAccessProperties("42:scheduled-pix", true),
-                gateway, stores, null);
+                gateway, stores, null, new ReleaseFlagFixture(SCHEDULED_PIX_ENROLLMENT).flags());
         assertThat(advice.scheduledPixVisible(request(42L))).isFalse();
         verifyNoInteractions(stores);
         when(gateway.configured()).thenReturn(true);
         assertThat(advice.scheduledPixVisible(new MockHttpServletRequest())).isFalse();
         assertThat(advice.scheduledPixVisible(request(0L))).isFalse();
         assertThat(advice.scheduledPixVisible(request(42L))).isFalse();
-        verify(stores).findByStoreId(42L);
+        verify(stores).findActiveByStoreId(42L);
     }
 
     private static MockHttpServletRequest request(long storeId) {

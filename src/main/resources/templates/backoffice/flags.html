@@ -16,6 +16,26 @@
         </div>
         <a class="button" th:href="@{/backoffice}">Voltar</a>
     </section>
+    <section class="panel">
+        <h2>Recursos deste ambiente</h2>
+        <table class="table">
+            <thead><tr><th scope="col">Recurso</th><th scope="col">Estado</th><th scope="col">Ação</th></tr></thead>
+            <tbody>
+            <tr th:each="flag : ${releaseFlags}">
+                <th scope="row" th:text="${flag.description}"></th>
+                <td th:text="${flag.enabled ? 'Ativo' : 'Inativo'}"></td>
+                <td><form th:action="@{/backoffice/flags}" method="post">
+                    <input type="hidden" name="key" th:value="${flag.key}">
+                    <input type="hidden" name="description" th:value="${flag.description}">
+                    <input type="hidden" name="enabled" th:value="${!flag.enabled}">
+                    <button class="button small" type="submit"
+                            th:text="${flag.enabled ? 'Desativar' : 'Ativar'}"
+                            th:attr="aria-label=${(flag.enabled ? 'Desativar ' : 'Ativar ') + flag.description}"></button>
+                </form></td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
     <section class="grid two">
         <div class="panel">
             <h2>Nova flag</h2>

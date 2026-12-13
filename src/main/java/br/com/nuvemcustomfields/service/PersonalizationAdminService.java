@@ -1,8 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
 import br.com.nuvemcustomfields.repository.StoreRepository;
-import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
-import br.com.nuvemcustomfields.properties.HomologProperties;
 import br.com.nuvemcustomfields.entity.FieldType;
 import br.com.nuvemcustomfields.dto.FieldForm;
 import br.com.nuvemcustomfields.dto.NicheTemplate;
@@ -31,14 +29,10 @@ public class PersonalizationAdminService {
     private OrderPersonalizationCatalog personalizationCatalog;
 
     @org.springframework.beans.factory.annotation.Autowired
-    private FeatureAccessProperties features;
-
-    @org.springframework.beans.factory.annotation.Autowired
-    private HomologProperties homolog;
+    private GlobalReleaseFlags releaseFlags;
 
     public boolean fieldConditionsAvailable(Long storeId) {
-        return features != null && homolog != null && homolog.allows(storeId)
-                && features.allows(storeId, FeatureAccessProperties.Feature.FIELD_CONDITIONS);
+        return storeId != null && storeId > 0 && releaseFlags.enabled(GlobalReleaseFlags.Flag.FIELD_CONDITIONS);
     }
 
     private void applyCondition(Long storeId, PersonalizationField field, FieldForm form) {
@@ -148,7 +142,7 @@ public class PersonalizationAdminService {
             }
         }
         PersonalizationField field = new PersonalizationField();
-        validateImagePlan(storeId, productId, form);
+        validateImagePlan(storeId, productId, form, field);
         applyForm(field, form);
         applyCondition(storeId, field, form);
         field.setVariantId(variantId);
@@ -171,7 +165,7 @@ public class PersonalizationAdminService {
                 .filter(candidate -> candidate.getId().equals(fieldId))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Campo nao encontrado para esta loja/produto."));
-        validateImagePlan(storeId, productId, form);
+        validateImagePlan(storeId, productId, form, field);
         remember(field);
         applyForm(field, form);
         applyCondition(storeId, field, form);
@@ -229,7 +223,7 @@ public class PersonalizationAdminService {
         for (var fieldTemplate : template.fields()) {
             PersonalizationField field = new PersonalizationField();
             var form = fieldTemplate.toForm(sortOrder++);
-            validateImagePlan(store.getStoreId(), productId, form);
+            validateImagePlan(store.getStoreId(), productId, form, field);
             applyForm(field, form);
             field.setRule(rule);
             fieldRepository.saveAndFlush(field);
@@ -240,7 +234,7 @@ public class PersonalizationAdminService {
         return created;
     }
 
-    private void validateImagePlan(Long storeId, Long productId, FieldForm form) {
+    private void validateImagePlan(Long storeId, Long productId, FieldForm form, PersonalizationField field) {
         if (form.getFieldType() == FieldType.QUANTITY_SELECT
                 && !stores.findByStoreId(storeId).orElseThrow().getEffectivePlan().supportsQuantityOptions())
             throw new IllegalArgumentException("quantity.plan.unavailable");
@@ -249,12 +243,19 @@ public class PersonalizationAdminService {
             if (form.getMaxFiles() > 1 && stores.findByStoreId(storeId).orElseThrow().getEffectivePlan() != br.com.nuvemcustomfields.entity.PlanType.PREMIUM_ULTRA)
                 throw new IllegalArgumentException("upload.multiple.ultra");
             if (!buyerUploads.usage(storeId).acceptsUploads()) throw new IllegalArgumentException("upload.unavailable");
-            BuyerUploadService.formats(form.getOptionsText());
+            if (field.getFieldType() != FieldType.FILE_UPLOAD || !BuyerUploadService.formats(field.getOptionsText()).equals(BuyerUploadService.formats(form.getOptionsText()))) {
+                var formats = BuyerUploadService.formatsForEditor(form.getOptionsText(), expandedUploads());
+                form.setOptionsText(String.join("\n", formats.stream().sorted().toList()));
+            }
         }
         if (form.getFieldType() == FieldType.IMAGE_SELECT) {
             var store = stores.findActiveByStoreId(storeId).orElseThrow(() -> new IllegalArgumentException("image.options.invalid"));
             limits.requireImageConfiguration(store, productId, ImageOptions.parse(form.getImageOptionsJson()).size());
         }
+    }
+
+    public boolean expandedUploads() {
+        return releaseFlags.enabled(GlobalReleaseFlags.Flag.NEW_UPLOAD_FORMATS);
     }
 
     void applyForm(PersonalizationField field, FieldForm form) {

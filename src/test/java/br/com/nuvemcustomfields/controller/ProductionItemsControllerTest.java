@@ -1,4 +1,7 @@
 package br.com.nuvemcustomfields.controller;
+import br.com.nuvemcustomfields.testsupport.ReleaseFlagFixture;
+import static br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag.*;
+
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -49,8 +52,9 @@ class ProductionItemsControllerTest {
     private final ProductionItemExportService exports = mock(ProductionItemExportService.class);
     private final LivePreviewArtwork artwork = mock(LivePreviewArtwork.class);
     private final StoreRepository stores = mock(StoreRepository.class);
-    private final ProductionItemsController controller = new ProductionItemsController(access, items, uploads,
-            mock(ProductionMediaService.class), mock(Messages.class), exports, artwork, stores, true);
+    private final ReleaseFlagFixture release = new ReleaseFlagFixture(ULTRA_PRODUCTION);
+    private final ProductionItemsController controller = release.inject(new ProductionItemsController(access, items, uploads,
+            mock(ProductionMediaService.class), mock(Messages.class), exports, artwork, stores, true));
     private final Member operator = new Member("operator-1", 10, "Operador", Role.OPERATOR);
 
     @Test
@@ -67,6 +71,7 @@ class ProductionItemsControllerTest {
 
         var key = fixture().key();
         when(artwork.image(10L, key, 2, true)).thenReturn(new byte[]{1, 2});
+        release.set(ULTRA_PRODUCTION, false);
         var response = controller.artwork(key.orderId(), key.itemId(), 2, "overlay", true, request);
         assertThat(response.getHeaders().getContentType()).isEqualTo(org.springframework.http.MediaType.IMAGE_PNG);
         assertThat(response.getHeaders().getContentDisposition().getFilename()).isEqualTo("face-2-overlay.png");
@@ -113,8 +118,8 @@ class ProductionItemsControllerTest {
 
     @Test
     void merchantSessionOpensUltraProductionWithoutAnOperatorCredential() {
-        var merchantController = new ProductionItemsController(access, items, uploads,
-                mock(ProductionMediaService.class), mock(Messages.class), exports, artwork, stores, false);
+        var merchantController = new ReleaseFlagFixture(ULTRA_PRODUCTION).inject(new ProductionItemsController(access, items, uploads,
+                mock(ProductionMediaService.class), mock(Messages.class), exports, artwork, stores, false));
         var request = new MockHttpServletRequest();
         var session = request.getSession();
         assertThat(merchantController.login(session, new ExtendedModelMap())).isEqualTo("redirect:/admin/embedded");

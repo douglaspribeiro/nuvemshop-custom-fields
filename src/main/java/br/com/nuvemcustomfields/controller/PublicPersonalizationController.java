@@ -14,13 +14,16 @@ import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.IntegrationLogService;
-import br.com.nuvemcustomfields.service.LivePreviewAccess;
+import br.com.nuvemcustomfields.service.GlobalReleaseFlags;
+import br.com.nuvemcustomfields.service.BuyerUploadService;
+import br.com.nuvemcustomfields.service.FieldVisibilityConditions;
 import br.com.nuvemcustomfields.service.PlanLimitService;
 import br.com.nuvemcustomfields.service.LivePreviewPurchases;
 import br.com.nuvemcustomfields.service.OrderProductionService;
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.List;
 import java.util.stream.Collectors;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -45,7 +48,7 @@ public class PublicPersonalizationController {
     @org.springframework.beans.factory.annotation.Autowired
     private br.com.nuvemcustomfields.service.ProductionMediaService productionMedia;
     private final FeatureAccessProperties features;
-    private final LivePreviewAccess livePreviewAccess;
+    private final GlobalReleaseFlags releaseFlags;
     private final StoreRepository storeRepository;
     private final PersonalizationRuleRepository ruleRepository;
     private final PlanLimitService planLimitService;
@@ -58,11 +61,11 @@ public class PublicPersonalizationController {
             IntegrationLogService integrationLogService,
             StorefrontCache cache,
             FeatureAccessProperties features,
-            LivePreviewAccess livePreviewAccess
+            GlobalReleaseFlags releaseFlags
     ) {
         this.cache = cache;
         this.features = features;
-        this.livePreviewAccess = livePreviewAccess;
+        this.releaseFlags = releaseFlags;
         this.storeRepository = storeRepository;
         this.ruleRepository = ruleRepository;
         this.planLimitService = planLimitService;
@@ -78,20 +81,26 @@ public class PublicPersonalizationController {
     }
 
     @GetMapping("/public/stores/{storeId}/personalization")
-    public PersonalizationResponse getFields(
+    public ResponseEntity<PersonalizationResponse> personalization(
             @PathVariable Long storeId,
             @RequestParam(required = false) Long productId,
             @RequestParam(required = false) String path,
             HttpServletRequest request
     ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(getFields(storeId, productId, path, request));
+    }
+
+    public PersonalizationResponse getFields(Long storeId, Long productId, String path, HttpServletRequest request) {
         StoreState state = storeState(storeId);
         if (state.active()) request.setAttribute(StorefrontTrafficMetricsFilter.ACTIVE_STORE_ID_ATTRIBUTE, storeId);
         boolean complements = state.active() && productId != null && productId > 0
                 && features.allows(storeId, FeatureAccessProperties.Feature.PRODUCT_COMPLEMENTS);
         if (!state.hasFields() && !state.hasConfiguredFields())
             return complements ? state.disabled().withComplements() : state.disabled();
-        CachedPersonalization cached = cache.get("personalization", storeId, productId,
-                () -> loadPersonalization(storeId, productId, path));
+        var flags = releaseFlags.storefront();
+        CachedPersonalization cached = cache.get("personalization:" + flags, storeId, productId,
+                () -> loadPersonalization(storeId, productId, path, flags));
         if (cached.active()) request.setAttribute(StorefrontTrafficMetricsFilter.ACTIVE_STORE_ID_ATTRIBUTE, storeId);
         if (cached.response().enabled() && !cached.response().fields().isEmpty())
             request.setAttribute(StorefrontTrafficMetricsFilter.PERSONALIZED_PRODUCT_ID_ATTRIBUTE, productId);
@@ -114,7 +123,7 @@ public class PublicPersonalizationController {
 
     private record CachedPersonalization(boolean active, PersonalizationResponse response) {}
 
-    private CachedPersonalization loadPersonalization(Long storeId, Long productId, String path) {
+    private CachedPersonalization loadPersonalization(Long storeId, Long productId, String path, GlobalReleaseFlags.Storefront flags) {
         LOGGER.debug("public.personalization.open store_id={} product_id={} path={}", storeId, productId, path);
         Store store = storeRepository.findActiveByStoreId(storeId).orElse(null);
         if (productId == null) {
@@ -138,9 +147,15 @@ public class PublicPersonalizationController {
         int imageOptionLimit = planLimitService.imageOptionLimit(store.getEffectivePlan());
         java.util.function.Function<br.com.nuvemcustomfields.entity.PersonalizationField, FieldResponse> toField =
                 field -> FieldResponse.from(field, imageOptionLimit, store.getEffectivePlan(),
-                        (image, option) -> productionMedia != null
-                                && br.com.nuvemcustomfields.service.OrderProductionService.allowed(store)
-                                ? productionMedia.describe(field, image, option) : option);
+                        (image, option) -> flags.production() && productionMedia != null && OrderProductionService.allowed(store)
+                                ? productionMedia.describe(field, image, option) : option,
+                        field.getFieldType() == FieldType.FILE_UPLOAD && !flags.uploadFormats()
+                                ? BuyerUploadService.effectiveFormats(field.getOptionsText(), false).stream().sorted().toList()
+                                : null);
+        java.util.function.Predicate<br.com.nuvemcustomfields.entity.PersonalizationField> exposed = field ->
+                (flags.conditions() || !FieldVisibilityConditions.configured(field))
+                && (field.getFieldType() != FieldType.FILE_UPLOAD
+                    || !BuyerUploadService.effectiveFormats(field.getOptionsText(), flags.uploadFormats()).isEmpty());
         var variantFields = new java.util.LinkedHashMap<Long, List<FieldResponse>>();
         var activeFields = rule.activeFields();
         List<FieldResponse> fields = List.of();
@@ -148,12 +163,12 @@ public class PublicPersonalizationController {
             var groups = activeFields.stream().collect(java.util.stream.Collectors.groupingBy(field -> field.getVariantId()));
             groups.forEach((variantId, group) -> {
                 var visible = planLimitService.storefrontFields(store, group).stream()
-                        .map(toField).toList();
+                        .filter(exposed).map(toField).toList();
                 if (!visible.isEmpty()) variantFields.put(variantId, visible);
             });
         } else {
             fields = planLimitService.storefrontFields(store, activeFields).stream()
-                    .map(toField).toList();
+                    .filter(exposed).map(toField).toList();
         }
         LOGGER.debug(
                 "public.personalization.enabled store_id={} product_id={} rule_id={} fields_count={} country={} locale={}",
@@ -164,7 +179,7 @@ public class PublicPersonalizationController {
                 store.getStoreCountryCode(),
                 StoreLocale.tagFor(store.getStoreCountryCode())
         );
-        if (fields.isEmpty() && variantFields.isEmpty()) return new CachedPersonalization(true, activeFields.isEmpty()
+        if (fields.isEmpty() && variantFields.isEmpty()) return new CachedPersonalization(true, activeFields.stream().noneMatch(exposed)
                 ? PersonalizationResponse.disabled()
                 : PersonalizationResponse.paused(StoreLocale.tagFor(store.getStoreCountryCode()), PersonalizationStyleResponse.from(store)));
         var response = new PersonalizationResponse(
@@ -176,8 +191,8 @@ public class PublicPersonalizationController {
                 rule.usesIndependentVariants() ? List.copyOf(variantFields.keySet()) : rule.getVariantIds(),
                 variantFields, null, List.of(), null
         );
-        if (!rule.usesIndependentVariants() && livePreviewAccess.allows(storeId)) {
-            response = withLivePreview(response, rule, OrderProductionService.allowed(store));
+        if (!rule.usesIndependentVariants() && flags.preview()) {
+            response = withLivePreview(response, rule, flags.production() && OrderProductionService.allowed(store));
         }
         return new CachedPersonalization(true, response);
     }

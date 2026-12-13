@@ -1,4 +1,7 @@
 package br.com.nuvemcustomfields.controller;
+import br.com.nuvemcustomfields.testsupport.ReleaseFlagFixture;
+import static br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag.*;
+
 
 import br.com.nuvemcustomfields.entity.*;
 import br.com.nuvemcustomfields.payment.*;
@@ -338,7 +341,7 @@ class EfiPixCheckoutTest {
         var features = new br.com.nuvemcustomfields.properties.FeatureAccessProperties("91771:scheduled-pix");
         var unconfiguredGw = mock(EfiScheduledPixGateway.class);
         when(unconfiguredGw.configured()).thenReturn(false);
-        var advice = new FeatureAppsMenuModelAdvice(features, unconfiguredGw, stores, null);
+        var advice = new FeatureAppsMenuModelAdvice(features, unconfiguredGw, stores, null, new ReleaseFlagFixture(SCHEDULED_PIX_ENROLLMENT).flags());
         var req = new org.springframework.mock.web.MockHttpServletRequest();
         req.setSession(merchant(91771));
         assertThat(advice.scheduledPixVisible(req)).isFalse();

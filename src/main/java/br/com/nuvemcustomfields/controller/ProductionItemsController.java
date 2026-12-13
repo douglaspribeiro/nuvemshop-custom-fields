@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.service.GlobalReleaseFlags;
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.BackofficeSessionInterceptor;
 import br.com.nuvemcustomfields.entity.LivePreviewComposition;
@@ -57,6 +58,9 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 public class ProductionItemsController {
+    @org.springframework.beans.factory.annotation.Autowired
+    private GlobalReleaseFlags releaseFlags;
+
     public static final String SESSION_MEMBER = "productionMember";
     private static final String SESSION_EXPIRY = "productionSessionExpiry";
     private static final String CSRF = "productionCsrf";
@@ -113,6 +117,7 @@ public class ProductionItemsController {
     @PostMapping("/production/activate")
     String activate(@RequestParam String invitation, @RequestParam String csrf, HttpServletRequest request, Model model) {
         requireOperatorAccess();
+        releaseFlags.requireProduction();
         verify(request.getSession(false), csrf);
         var activation = access.activate(invitation);
         var authorization = access.require(activation.member().id());
@@ -152,6 +157,7 @@ public class ProductionItemsController {
                    @RequestParam(defaultValue = "") String variant, @RequestParam(required = false) State state,
                    @RequestParam String csrf, HttpServletRequest request, RedirectAttributes redirect) {
         var authorization = change(request, csrf);
+        releaseFlags.requireProduction();
         var window = OrderProductionService.parseWindow(from, to);
         items.refresh(authorization.store(), window);
         redirect.addAttribute("from", from);
@@ -207,6 +213,7 @@ public class ProductionItemsController {
                   @RequestParam String notes, @RequestParam(defaultValue = "false") boolean acknowledge,
                   @RequestParam String csrf, HttpServletRequest request, RedirectAttributes redirect) {
         var authorization = change(request, csrf);
+        releaseFlags.requireProduction();
         items.update(authorization.store(), Map.of(new Key(orderId, itemId), revision), state, priority,
                 dueDate, notes, true, acknowledge, authorization.actor());
         redirect.addFlashAttribute("saved", true);
@@ -220,6 +227,7 @@ public class ProductionItemsController {
                 @RequestParam(defaultValue = "") String variant, @RequestParam(required = false) State filterState,
                 @RequestParam String csrf, HttpServletRequest request, RedirectAttributes redirect) {
         var authorization = change(request, csrf);
+        releaseFlags.requireProduction();
         items.update(authorization.store(), selected(selection), state, null, null, null,
                 false, false, authorization.actor());
         redirect.addAttribute("from", from);
@@ -348,6 +356,7 @@ public class ProductionItemsController {
     @PostMapping("/production/team/invite")
     String invite(@RequestParam String name, @RequestParam String csrf, HttpServletRequest request, Model model) {
         var manager = change(request, csrf);
+        releaseFlags.requireProduction();
         model.addAttribute("secret", access.inviteOperator(manager.operatorId(), name));
         return "production/code";
     }
@@ -377,6 +386,8 @@ public class ProductionItemsController {
     private Authorization view(HttpServletRequest request, Model model) {
         var authorization = require(request);
         model.addAttribute("member", authorization.member());
+        model.addAttribute("productionWritesEnabled", releaseFlags.enabled(
+                GlobalReleaseFlags.Flag.ULTRA_PRODUCTION));
         model.addAttribute("csrf", token(request.getSession(false)));
         model.addAttribute("states", State.values());
         model.addAttribute("priorities", Priority.values());

@@ -39,6 +39,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ProductionItemService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private GlobalReleaseFlags releaseFlags;
+
     public enum State { PENDING, IN_PRODUCTION, READY, COMPLETED }
     public enum Priority { NORMAL, HIGH, URGENT }
     public enum Review { NONE, CHANGED, REMOVED, CANCELLED }
@@ -174,6 +177,7 @@ public class ProductionItemService {
 
     private void synchronize(Store store, JsonNode order, boolean reprocessing) {
         if (order == null || !OrderProductionService.allowed(store)) return;
+        boolean createItems = releaseFlags.enabled(GlobalReleaseFlags.Flag.ULTRA_PRODUCTION);
         long orderId = order.path("id").asLong();
         Instant createdAt = timestamp(order.path("created_at"));
         if (orderId <= 0 || createdAt == null || !order.path("products").isArray()) return;
@@ -188,7 +192,8 @@ public class ProductionItemService {
 
             if (reprocessing) attachments.reprocess(store.getStoreId(), order);
             compositions.reconcile(store.getStoreId(), orderId, order, createdAt);
-            Map<Long, Source> lines = sources(store, order, orderId, createdAt);
+            Map<Long, Source> lines = sources(store, order, orderId, createdAt, createItems,
+                    existing.stream().map(record -> record.item().key().itemId()).collect(java.util.stream.Collectors.toSet()));
             boolean complete = lines.size() == order.path("products").size();
             for (Stored record : existing) {
                 Item item = record.item();
@@ -196,13 +201,17 @@ public class ProductionItemService {
                 if (source == null && !complete && !cancelled) continue;
                 synchronizeExisting(store.getStoreId(), record, source, cancelled, updatedAt);
             }
+            // A previously confirmed composition may be attached after the flag is turned off.
             for (Source source : lines.values()) {
-                if (source.snapshot() != null) insert(store.getStoreId(), source, createdAt, updatedAt, cancelled);
+                if (source.snapshot() != null && (createItems || source.snapshot().composition() != null)) {
+                    insert(store.getStoreId(), source, createdAt, updatedAt, cancelled);
+                }
             }
         });
     }
 
-    private Map<Long, Source> sources(Store store, JsonNode order, long orderId, Instant createdAt) {
+    private Map<Long, Source> sources(Store store, JsonNode order, long orderId, Instant createdAt,
+                                      boolean createItems, Set<Long> existing) {
         var recognized = new HashMap<Integer, br.com.nuvemcustomfields.dto.PersonalizedOrderSummary.Item>();
         var orders = reports.personalizedOrders(store, json.createArrayNode().add(order), false);
         orders.forEach(summary -> summary.items().forEach(item -> recognized.put(item.position(), item)));
@@ -212,18 +221,21 @@ public class ProductionItemService {
             JsonNode line = products.get(index);
             long itemId = line.path("id").asLong();
             if (itemId <= 0) continue;
-            var parsed = recognized.get(index + 1);
-            var images = media.choices(store.getStoreId(), line, createdAt);
-            var files = parsed == null ? List.<String>of() : parsed.uploadIds();
             var key = new Key(orderId, itemId);
             var composition = media.composition(store.getStoreId(), key, line);
-            Snapshot snapshot = parsed == null && images.isEmpty() && composition == null ? null : new Snapshot(
-                    order.path("number").asText(Long.toString(orderId)), line.path("product_id").asLong(),
-                    line.path("variant_id").asLong(), line.path("name").asText(""), values(line.path("variant_values")),
-                    line.path("quantity").asInt(), parsed == null ? null : parsed.imageUrl(),
-                    parsed == null ? List.of() : parsed.fieldGroups().stream()
-                            .map(field -> new Property(field.label(), field.value(), List.of())).toList(),
-                    files, images, composition);
+            Snapshot snapshot = null;
+            if (createItems || existing.contains(itemId) || composition != null) {
+                var parsed = recognized.get(index + 1);
+                var images = media.choices(store.getStoreId(), line, createdAt);
+                if (parsed != null || !images.isEmpty() || composition != null) {
+                    snapshot = new Snapshot(order.path("number").asText(Long.toString(orderId)), line.path("product_id").asLong(),
+                            line.path("variant_id").asLong(), line.path("name").asText(""), values(line.path("variant_values")),
+                            line.path("quantity").asInt(), parsed == null ? null : parsed.imageUrl(),
+                            parsed == null ? List.of() : parsed.fieldGroups().stream()
+                                    .map(field -> new Property(field.label(), field.value(), List.of())).toList(),
+                            parsed == null ? List.of() : parsed.uploadIds(), images, composition);
+                }
+            }
             var source = new Source(key, snapshot, signature(line));
             if (lines.putIfAbsent(itemId, source) != null) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "production.item.source.invalid");

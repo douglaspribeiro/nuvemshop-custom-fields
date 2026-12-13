@@ -19,6 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class LivePreviewImages {
+    @org.springframework.beans.factory.annotation.Autowired
+    private GlobalReleaseFlags releaseFlags;
+
     private final JdbcTemplate jdbc;
     private final BuyerFileStorage storage;
     private final StoreRepository stores;
@@ -95,6 +98,7 @@ public class LivePreviewImages {
     private Access access(long storeId, long productId, long variantId) {
         var store = stores.findActiveByStoreId(storeId).filter(OrderProductionService::allowed)
                 .orElseThrow(LivePreviewImages::missing);
+        if (!releaseFlags.enabled(GlobalReleaseFlags.Flag.ULTRA_PRODUCTION)) throw missing();
         var rule = previews.requireRule(store, productId);
         if (!rule.isEnabled() || (rule.isVariantRestricted() && !rule.getVariantIds().contains(variantId))) throw missing();
         return new Access(store, rule);

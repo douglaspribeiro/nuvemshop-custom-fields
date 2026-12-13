@@ -1,4 +1,7 @@
 package br.com.nuvemcustomfields.service;
+import br.com.nuvemcustomfields.testsupport.ReleaseFlagFixture;
+import static br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag.*;
+
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -13,7 +16,6 @@ import br.com.nuvemcustomfields.entity.PersonalizationField;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
-import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import java.awt.image.BufferedImage;
@@ -135,9 +137,11 @@ class LivePreviewImagesTest {
     }
 
     private LivePreviewImages images(boolean enabled) {
-        var access = new LivePreviewAccess(new FeatureAccessProperties("7:live-preview,8:live-preview"), enabled);
-        var previews = new LivePreviewService(access, rules, mock(NuvemshopApiClient.class));
-        return new LivePreviewImages(jdbc, storage, stores, previews, limits, media);
+        var release = new ReleaseFlagFixture(ULTRA_PRODUCTION, NEW_UPLOAD_FORMATS);
+        release.set(LIVE_PREVIEW, enabled);
+        var access = new LivePreviewAccess(release.flags());
+        var previews = release.inject(new LivePreviewService(access, rules, mock(NuvemshopApiClient.class)));
+        return release.inject(new LivePreviewImages(jdbc, storage, stores, previews, limits, media));
     }
 
     private void source(String type) throws Exception {

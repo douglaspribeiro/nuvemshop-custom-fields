@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.config;
 
+import br.com.nuvemcustomfields.service.GlobalReleaseFlags;
 import br.com.nuvemcustomfields.backoffice.OperatorAccounts;
 import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Operator;
 import br.com.nuvemcustomfields.backoffice.OperatorAccounts.Role;
@@ -194,9 +195,12 @@ public class BackofficeSessionInterceptor implements HandlerInterceptor {
                 || path.equals("/admin/nexo/open-tab") && "POST".equals(method);
     }
 
-    public static void usePersistedFlagTarget(HttpServletRequest request, String persistedKey) {
+    public static void usePersistedFlagTarget(HttpServletRequest request, String persistedKey, boolean enabled) {
         if (request.getAttribute(AUDIT) instanceof Audit audit) {
-            request.setAttribute(AUDIT, new Audit(audit.actor(), audit.action(), flagTarget(persistedKey)));
+            boolean release = java.util.Arrays.stream(GlobalReleaseFlags.Flag.values())
+                    .anyMatch(flag -> flag.key().equals(persistedKey));
+            String action = release ? audit.action() + (enabled ? " enabled" : " disabled") : audit.action();
+            request.setAttribute(AUDIT, new Audit(audit.actor(), action, flagTarget(persistedKey)));
         }
     }
 

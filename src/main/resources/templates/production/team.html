@@ -6,7 +6,7 @@
     <header th:replace="~{production/fragments :: navigation}"></header>
     <h1 th:text="#{production.access.team}"></h1>
     <p role="status" class="notice success" th:if="${saved}" th:text="#{production.access.revoked}"></p>
-    <form class="production-filters" method="post" th:action="@{/production/team/invite}">
+    <form th:if="${productionWritesEnabled == true}" class="production-filters" method="post" th:action="@{/production/team/invite}">
         <input type="hidden" name="csrf" th:value="${csrf}">
         <label><span th:text="#{production.access.name}"></span><input name="name" maxlength="80" required></label>
         <button class="button primary" type="submit" th:text="#{production.access.invite}"></button>

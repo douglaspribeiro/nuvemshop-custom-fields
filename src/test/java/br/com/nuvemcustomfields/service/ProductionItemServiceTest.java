@@ -1,4 +1,7 @@
 package br.com.nuvemcustomfields.service;
+import br.com.nuvemcustomfields.testsupport.ReleaseFlagFixture;
+import static br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag.*;
+
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -56,8 +59,10 @@ class ProductionItemServiceTest {
     private final Store store = new Store();
     private final NuvemshopProperties properties = mock(NuvemshopProperties.class);
     private final ProductionMediaService media = new ProductionMediaService(jdbc, mock(OptionImageStorage.class), properties);
-    private final ProductionItemService service = new ProductionItemService(jdbc, stores,
-            new TransactionTemplate(manager), reports, json, api, access, media, attachments, mock(LivePreviewPurchases.class));
+    private final ReleaseFlagFixture release = new ReleaseFlagFixture(ULTRA_PRODUCTION);
+    private final LivePreviewPurchases compositions = mock(LivePreviewPurchases.class);
+    private final ProductionItemService service = release.inject(new ProductionItemService(jdbc, stores,
+            new TransactionTemplate(manager), reports, json, api, access, media, attachments, compositions));
     private final List<Object[]> inserts = new ArrayList<>();
 
     @BeforeEach
@@ -82,6 +87,31 @@ class ProductionItemServiceTest {
             }
             return List.of(new PersonalizedOrderSummary(100L, "9", "2026-11-30", result));
         });
+    }
+
+    @Test
+    void disabledProductionStillReconcilesAndRetainsPreviouslyConfirmedArtwork() throws Exception {
+        String artifact = "00000000-0000-4000-8000-000000000001";
+        var order = order("open", "2026-11-30T14:00:00Z", """
+                {"id":801,"product_id":5,"variant_id":20,"quantity":1,
+                 "properties":{"Nome":"Ana","_ncf_composition_v1":"NCF-FILE:%s"}},
+                {"id":802,"product_id":5,"variant_id":20,"quantity":1,"properties":{"Nome":"Eva"}}
+                """.formatted(artifact));
+        when(jdbc.queryForList(contains("select id from live_preview_purchases"), eq(String.class),
+                eq(10L), eq(100L), eq(801L), eq(artifact))).thenReturn(List.of(artifact));
+
+        release.set(ULTRA_PRODUCTION, false);
+        service.synchronize(store, order);
+
+        verify(compositions).reconcile(eq(10L), eq(100L), eq(order), any(Instant.class));
+        assertThat(inserts).hasSize(1);
+        assertThat(inserts.getFirst()[2]).isEqualTo(801L);
+        assertThat(inserts.getFirst()[6].toString()).contains(artifact);
+
+        release.set(ULTRA_PRODUCTION, true);
+        inserts.clear();
+        service.synchronize(store, order);
+        assertThat(inserts).extracting(values -> values[2]).containsExactly(801L, 802L);
     }
 
     @Test

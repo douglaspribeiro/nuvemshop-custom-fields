@@ -1,5 +1,9 @@
 package br.com.nuvemcustomfields.controller;
+import br.com.nuvemcustomfields.testsupport.ReleaseFlagFixture;
+import static br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag.*;
 
+
+import br.com.nuvemcustomfields.dto.FieldResponse;
 import br.com.nuvemcustomfields.entity.FieldType;
 import br.com.nuvemcustomfields.entity.LivePreview;
 import br.com.nuvemcustomfields.entity.LivePreviewComposition;
@@ -53,17 +57,18 @@ class LivePreviewTest {
     private final PersonalizationRuleRepository rules = mock(PersonalizationRuleRepository.class);
     private final NuvemshopApiClient api = mock(NuvemshopApiClient.class);
     private final FeatureAccessProperties features = new FeatureAccessProperties("7:live-preview");
-    private final LivePreviewAccess access = new LivePreviewAccess(features, true);
-    private final LivePreviewService service = new LivePreviewService(access, rules, api);
+    private final ReleaseFlagFixture release = new ReleaseFlagFixture(LIVE_PREVIEW, ULTRA_PRODUCTION, NEW_UPLOAD_FORMATS);
+    private final LivePreviewAccess access = new LivePreviewAccess(release.flags());
+    private final LivePreviewService service = release.inject(new LivePreviewService(access, rules, api));
     private final Store owner = store(7L);
     private final PersonalizationRule ownerRule = rule(7L, 91L);
     private final LivePreview saved = new LivePreview(123L, "https://cdn.example.test/example.jpg", 91L, 10, 20, 70, 40);
 
     @Test
-    void grantRequiresHomologationAndActiveInstallation() {
-        assertThat(new LivePreviewService(new LivePreviewAccess(features, false), rules, api).available(owner)).isFalse();
+    void globalFlagRequiresAnActiveInstallation() {
+        assertThat(new LivePreviewService(new LivePreviewAccess(new ReleaseFlagFixture().flags()), rules, api).available(owner)).isFalse();
         assertThat(service.available(owner)).isTrue();
-        assertThat(service.available(store(8L))).isFalse();
+        assertThat(service.available(store(8L))).isTrue();
         owner.setUninstalledAt(Instant.now());
         assertThat(service.available(owner)).isFalse();
         assertThatThrownBy(() -> service.requireRule(owner, 45L))
@@ -112,7 +117,7 @@ class LivePreviewTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
         when(stores.requireCurrentStore(session)).thenReturn(store(8L));
         assertThatThrownBy(() -> controller.remove(45L, token, session, new RedirectAttributesModelMap()))
-                .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+                .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         assertThat(ownerRule.getLivePreview()).isEqualTo(saved);
     }
 
@@ -157,7 +162,7 @@ class LivePreviewTest {
     }
 
     @Test
-    void storefrontPreviewIsScopedToInstallationAndKeepsNormalFields() throws Exception {
+    void globalPreviewToggleRechecksWarmCacheAcrossTwoInstallations() throws Exception {
         var anotherStore = store(8L);
         var anotherRule = rule(8L, 91L);
         ownerRule.setLivePreview(saved);
@@ -168,14 +173,68 @@ class LivePreviewTest {
         configureStorefront(stores, limits, anotherStore, anotherRule);
         var controller = publicController(stores, limits);
 
+        var secondController = publicController(stores, limits);
         var visible = controller.getFields(7L, 45L, "", new MockHttpServletRequest());
         assertThat(visible.livePreview().imageUrl()).isEqualTo(saved.imageUrl());
         assertThat(visible.withComplements().livePreview()).isEqualTo(visible.livePreview());
-        var hidden = controller.getFields(8L, 45L, "", new MockHttpServletRequest());
+        assertThat(secondController.getFields(8L, 45L, "", new MockHttpServletRequest()).livePreview().imageUrl())
+                .isEqualTo("https://cdn.example.test/other.jpg");
+
+        release.set(LIVE_PREVIEW, false);
+        var hidden = controller.getFields(7L, 45L, "", new MockHttpServletRequest());
         assertThat(hidden.enabled()).isTrue();
         assertThat(hidden.fields()).isEqualTo(visible.fields());
         assertThat(hidden.livePreview()).isNull();
+        assertThat(secondController.getFields(8L, 45L, "", new MockHttpServletRequest()).livePreview()).isNull();
         assertThat(new ObjectMapper().writeValueAsString(hidden)).doesNotContain("livePreview");
+        assertThatThrownBy(() -> service.requireRule(owner, 45L))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThat(ownerRule.getLivePreview()).isEqualTo(saved);
+
+        release.set(LIVE_PREVIEW, true);
+        assertThat(controller.getFields(7L, 45L, "", new MockHttpServletRequest()).livePreview()).isEqualTo(visible.livePreview());
+        assertThat(secondController.getFields(8L, 45L, "", new MockHttpServletRequest()).livePreview()).isNotNull();
+    }
+
+    @Test
+    void warmStorefrontHidesConditionalTargetsAndUsesOnlyEnabledUploadFormats() {
+        var source = new PersonalizationField();
+        source.setLabel("Personalizar");
+        source.setFieldType(FieldType.SELECT);
+        source.setOptionsText("Sim");
+        ReflectionTestUtils.setField(source, "id", 92L);
+        var target = ownerRule.getFields().getFirst();
+        target.setRequired(true);
+        target.setConditionSourceId(92L);
+        target.setConditionOption("Sim");
+        var file = new PersonalizationField();
+        file.setLabel("Arquivo");
+        file.setFieldType(FieldType.FILE_UPLOAD);
+        file.setOptionsText("JPEG\nWEBP");
+        ReflectionTestUtils.setField(file, "id", 93L);
+        ownerRule.getFields().addAll(List.of(source, file));
+        ownerRule.setLivePreview(saved);
+        var stores = mock(StoreRepository.class);
+        var limits = mock(PlanLimitService.class);
+        configureStorefront(stores, limits, owner, ownerRule);
+        var controller = publicController(stores, limits);
+
+        release.set(FIELD_CONDITIONS, true);
+        var visible = controller.getFields(7L, 45L, "", new MockHttpServletRequest());
+        assertThat(visible.fields().getFirst().visibilityCondition()).isNotNull();
+        assertThat(visible.fields().getLast().options()).containsExactly("JPEG", "WEBP");
+        release.set(FIELD_CONDITIONS, false);
+        release.set(NEW_UPLOAD_FORMATS, false);
+        var paused = controller.getFields(7L, 45L, "", new MockHttpServletRequest());
+        assertThat(paused.fields()).extracting(FieldResponse::id).containsExactly(92L, 93L);
+        assertThat(paused.fields().getLast().options()).containsExactly("JPEG");
+        assertThat(paused.livePreview()).isNull();
+        assertThat(target.getConditionSourceId()).isEqualTo(92L);
+        assertThat(file.getOptionsText()).isEqualTo("JPEG\nWEBP");
+
+        release.set(FIELD_CONDITIONS, true);
+        release.set(NEW_UPLOAD_FORMATS, true);
+        assertThat(controller.getFields(7L, 45L, "", new MockHttpServletRequest())).isEqualTo(visible);
     }
 
     @ParameterizedTest
@@ -401,7 +460,7 @@ class LivePreviewTest {
 
     private PublicPersonalizationController publicController(StoreRepository stores, PlanLimitService limits) {
         var cache = new StorefrontCache(new SimpleMeterRegistry(), Duration.ofMinutes(1), 100);
-        return new PublicPersonalizationController(stores, rules, limits, mock(IntegrationLogService.class), cache, features, access);
+        return new PublicPersonalizationController(stores, rules, limits, mock(IntegrationLogService.class), cache, features, release.flags());
     }
 
     private void configureStorefront(StoreRepository stores, PlanLimitService limits, Store store, PersonalizationRule rule) {

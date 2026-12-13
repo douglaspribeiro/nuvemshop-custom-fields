@@ -1,12 +1,13 @@
 package br.com.nuvemcustomfields.service;
+import br.com.nuvemcustomfields.testsupport.ReleaseFlagFixture;
+import static br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag.*;
+
 
 import br.com.nuvemcustomfields.dto.FieldForm;
 import br.com.nuvemcustomfields.dto.FieldResponse;
 import br.com.nuvemcustomfields.entity.FieldType;
 import br.com.nuvemcustomfields.entity.PersonalizationField;
 import br.com.nuvemcustomfields.entity.PersonalizationRule;
-import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
-import br.com.nuvemcustomfields.properties.HomologProperties;
 import br.com.nuvemcustomfields.repository.PersonalizationFieldRepository;
 import br.com.nuvemcustomfields.repository.PersonalizationRuleRepository;
 import br.com.nuvemcustomfields.repository.StoreRepository;
@@ -34,8 +35,9 @@ class FieldVisibilityConditionsTest {
     private final PersonalizationRuleRepository rules = mock(PersonalizationRuleRepository.class);
     private final PersonalizationFieldRepository fields = mock(PersonalizationFieldRepository.class);
     private final StorefrontCache cache = mock(StorefrontCache.class);
-    private final PersonalizationAdminService admin = new PersonalizationAdminService(
-            rules, fields, mock(OptionImageService.class), mock(PlanLimitService.class), mock(StoreRepository.class));
+    private final ReleaseFlagFixture release = new ReleaseFlagFixture();
+    private final PersonalizationAdminService admin = release.inject(new PersonalizationAdminService(
+            rules, fields, mock(OptionImageService.class), mock(PlanLimitService.class), mock(StoreRepository.class)));
 
     @Test
     void exactChoiceUsesPersistedOptionsAndKeepsSourceIdentityAfterReorderingAndRenaming() {
@@ -85,8 +87,7 @@ class FieldVisibilityConditionsTest {
         rule.getFields().addAll(List.of(source, target));
         source.setOptionsText("Sí\nNo");
         when(rules.findWithFieldsByStoreIdAndProductId(10L, 20L)).thenReturn(Optional.of(rule));
-        ReflectionTestUtils.setField(admin, "features", new FeatureAccessProperties("10:field-conditions"));
-        ReflectionTestUtils.setField(admin, "homolog", new HomologProperties("10"));
+        release.set(FIELD_CONDITIONS, true);
         ReflectionTestUtils.setField(admin, "storefrontCache", cache);
         var draft = form("Nome", FieldType.TEXT);
         draft.setConditionEdited(true);
@@ -112,14 +113,39 @@ class FieldVisibilityConditionsTest {
     }
 
     @Test
-    void requiresBothGrantsAndBlocksTemplateOperationsThatWouldDropTheRule() {
+    void disabledEditorRejectsConditionEditsAndKeepsSavedRulesDuringOrdinaryEdits() {
+        var rule = new PersonalizationRule();
+        rule.getFields().addAll(List.of(source, target));
+        source.setOptionsText("Sí\nNo");
+        target.setConditionSourceId(1L);
+        target.setConditionOption("Sí");
+        when(rules.findWithFieldsByStoreIdAndProductId(10L, 20L)).thenReturn(Optional.of(rule));
+        var draft = form("Nome", FieldType.TEXT);
+        draft.setConditionEdited(true);
+        draft.setConditionSourceId(1L);
+        draft.setConditionOption("No");
+
+        assertThatThrownBy(() -> admin.updateField(10L, 20L, 2L, draft)).hasMessage("field.conditions.unavailable");
+        assertThat(target.getConditionOption()).isEqualTo("Sí");
+        admin.updateField(10L, 20L, 2L, form("Novo nome", FieldType.TEXT));
+        assertThat(target.getConditionOption()).isEqualTo("Sí");
+
+        release.set(FIELD_CONDITIONS, true);
+        admin.updateField(10L, 20L, 2L, draft);
+        assertThat(target.getConditionOption()).isEqualTo("No");
+    }
+
+    @Test
+    void globalToggleAppliesToBothStoresAndTemplatesCannotDropTheRule() {
         assertThat(admin.fieldConditionsAvailable(10L)).isFalse();
-        ReflectionTestUtils.setField(admin, "features", new FeatureAccessProperties("10:field-conditions"));
-        ReflectionTestUtils.setField(admin, "homolog", new HomologProperties("11"));
-        assertThat(admin.fieldConditionsAvailable(10L)).isFalse();
-        ReflectionTestUtils.setField(admin, "homolog", new HomologProperties("10"));
+        release.set(FIELD_CONDITIONS, true);
         assertThat(admin.fieldConditionsAvailable(10L)).isTrue();
+        assertThat(admin.fieldConditionsAvailable(11L)).isTrue();
+        release.set(FIELD_CONDITIONS, false);
+        assertThat(admin.fieldConditionsAvailable(10L)).isFalse();
         assertThat(admin.fieldConditionsAvailable(11L)).isFalse();
+        release.set(FIELD_CONDITIONS, true);
+        assertThat(admin.fieldConditionsAvailable(11L)).isTrue();
 
         FieldVisibilityConditions.requireTemplateCompatible(List.of(source, target));
         target.setConditionSourceId(1L);

@@ -1,4 +1,7 @@
 package br.com.nuvemcustomfields.controller;
+import br.com.nuvemcustomfields.testsupport.ReleaseFlagFixture;
+import static br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag.*;
+
 
 import br.com.nuvemcustomfields.entity.PaymentEnvironment;
 import br.com.nuvemcustomfields.entity.PaymentProviderType;
@@ -10,7 +13,6 @@ import br.com.nuvemcustomfields.i18n.Messages;
 import br.com.nuvemcustomfields.payment.EfiRecurringPixClient;
 import br.com.nuvemcustomfields.payment.EfiScheduledPixGateway;
 import br.com.nuvemcustomfields.payment.PaymentGatewayException;
-import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.PaymentSubscriptionRepository;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.AdminStoreService;
@@ -64,7 +66,7 @@ class EfiPixCheckoutControllerTest {
     private final Messages messages = mock(Messages.class);
     private final UUID bank = UUID.randomUUID();
     private final EfiPixCheckoutController controller = new EfiPixCheckoutController(stores, admin, subscriptions,
-            gateway, client, new FeatureAccessProperties(STORE_ID + ":scheduled-pix"), billing, tx, db, messages);
+            gateway, client, new ReleaseFlagFixture(SCHEDULED_PIX_ENROLLMENT).flags(), billing, tx, db, messages);
 
     @BeforeEach
     void configureCheckout() {
@@ -223,11 +225,10 @@ class EfiPixCheckoutControllerTest {
         verifyNoInteractions(client, db, subscriptions, tx);
     }
 
-    @ParameterizedTest
-    @CsvSource({"false,true", "true,false", "true,true"})
-    void brazilStoreCanOpenCheckoutWhenGranted(boolean global, boolean grant) {
+    @Test
+    void brazilStoreCanOpenCheckoutWhenEnabled() {
         var eligible = new EfiPixCheckoutController(stores, admin, subscriptions, gateway, client,
-                new FeatureAccessProperties(grant ? STORE_ID + ":scheduled-pix" : "", global),
+                new ReleaseFlagFixture(SCHEDULED_PIX_ENROLLMENT).flags(),
                 billing, tx, db, messages);
         var session = new MockHttpSession();
         var model = new ExtendedModelMap();
@@ -268,7 +269,7 @@ class EfiPixCheckoutControllerTest {
         var purchaseSession = checkoutSession(attempt);
         var flash = new RedirectAttributesModelMap();
         var restricted = new EfiPixCheckoutController(stores, admin, subscriptions, gateway, client,
-                new FeatureAccessProperties(""), billing, tx, db, messages);
+                new ReleaseFlagFixture().flags(), billing, tx, db, messages);
         when(billing.cancelPendingEfiPix(STORE_ID, attempt.toString())).thenReturn(true);
         when(messages.get("admin.billing.pix.cancel.success")).thenReturn("cancelled");
 

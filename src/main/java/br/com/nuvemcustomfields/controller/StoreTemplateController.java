@@ -24,6 +24,8 @@ public class StoreTemplateController {
     private final OptionImageService images;
     private final PlanLimitService limits;
     private final Messages messages;
+    @org.springframework.beans.factory.annotation.Autowired
+    private GlobalReleaseFlags releaseFlags;
     public StoreTemplateController(StoreTemplateService templates,AdminStoreService stores,NuvemshopApiClient api,
             OptionImageService images,PlanLimitService limits,Messages messages) {
         this.templates=templates;this.stores=stores;this.api=api;this.images=images;this.limits=limits;this.messages=messages;
@@ -48,6 +50,7 @@ public class StoreTemplateController {
         var store=stores.requireCurrentStore(session);model.addAttribute("store",store);
         Map<String,Object> data=new HashMap<>();data.put("template",template);data.put("uploadAvailable",templates.uploadsAvailable(store));
         data.put("imagesAvailable",images.enabled() && limits.imageProductLimit(store.getEffectivePlan())!=0);
+        model.addAttribute("expandedUploadFormats", releaseFlags.enabled(GlobalReleaseFlags.Flag.NEW_UPLOAD_FORMATS));
         data.put("imageOptionLimit",limits.imageOptionLimit(store.getEffectivePlan()));model.addAttribute("editorData",data);
         return "admin/template-editor";
     }

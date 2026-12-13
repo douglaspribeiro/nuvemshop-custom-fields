@@ -1,4 +1,7 @@
 package br.com.nuvemcustomfields.payment;
+import br.com.nuvemcustomfields.testsupport.ReleaseFlagFixture;
+import static br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag.*;
+
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -10,7 +13,6 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import br.com.nuvemcustomfields.entity.Store;
-import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -52,7 +54,7 @@ class EfiRecurringPixClientTest {
         var server = MockRestServiceServer.bindTo(builder).build();
         var clock = new MutableClock(Instant.parse("2026-11-29T12:00:00Z"));
         var client = new EfiRecurringPixClient(SETTINGS, new ObjectMapper(),
-                new FeatureAccessProperties("99:scheduled-pix"), builder.build(), clock);
+                new ReleaseFlagFixture(SCHEDULED_PIX_ENROLLMENT).flags(), builder.build(), clock);
 
         // Efí returns a relative cursor even when the first page has fewer results than usual.
         server.expect(requestTo("https://openfinance-h.api.efipay.com.br/v1/oauth/token"))
@@ -109,7 +111,7 @@ class EfiRecurringPixClientTest {
         var builder = RestClient.builder().baseUrl("https://openfinance-h.api.efipay.com.br");
         var server = MockRestServiceServer.bindTo(builder).build();
         var client = new EfiRecurringPixClient(SETTINGS, new ObjectMapper(),
-                new FeatureAccessProperties("99:scheduled-pix"), builder.build(), Clock.systemUTC());
+                new ReleaseFlagFixture(SCHEDULED_PIX_ENROLLMENT).flags(), builder.build(), Clock.systemUTC());
         String list = "https://openfinance-h.api.efipay.com.br/v1/pagamentos-recorrentes/pix?inicio=2026-11-27&fim=2026-11-29";
         String cancel = "https://openfinance-h.api.efipay.com.br/v1/pagamentos-recorrentes/pix/urn%3Aefi%3A123/cancelar";
         String absent = "{\"nome\":\"pagamento_nao_encontrado\",\"mensagem\":\"Nenhum pagamento encontrado\"}";
@@ -134,7 +136,7 @@ class EfiRecurringPixClientTest {
         var builder = RestClient.builder().baseUrl("https://openfinance-h.api.efipay.com.br");
         var server = MockRestServiceServer.bindTo(builder).build();
         var client = new EfiRecurringPixClient(SETTINGS, new ObjectMapper(),
-                new FeatureAccessProperties("99:scheduled-pix"), builder.build(), Clock.systemUTC());
+                new ReleaseFlagFixture(SCHEDULED_PIX_ENROLLMENT).flags(), builder.build(), Clock.systemUTC());
         server.expect(requestTo("https://openfinance-h.api.efipay.com.br/v1/oauth/token"))
                 .andRespond(withSuccess("{\"access_token\":\"tok-1\",\"expires_in\":3600}", MediaType.APPLICATION_JSON));
         server.expect(requestTo("https://openfinance-h.api.efipay.com.br/v1/pagamentos-recorrentes/pix?inicio=2026-11-27&fim=2026-11-29"))
@@ -152,7 +154,7 @@ class EfiRecurringPixClientTest {
         var server = MockRestServiceServer.bindTo(builder).build();
         var clock = new MutableClock(Instant.parse("2026-11-29T12:00:00Z"));
         var client = new EfiRecurringPixClient(SETTINGS, new ObjectMapper(),
-                new FeatureAccessProperties("99:scheduled-pix"), builder.build(), clock);
+                new ReleaseFlagFixture(SCHEDULED_PIX_ENROLLMENT).flags(), builder.build(), clock);
 
         server.expect(requestTo("https://openfinance-h.api.efipay.com.br/v1/oauth/token"))
                 .andRespond(withSuccess("{\"access_token\":\"tok-1\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
@@ -185,7 +187,7 @@ class EfiRecurringPixClientTest {
         var server = MockRestServiceServer.bindTo(builder).build();
         var clock = new MutableClock(Instant.parse("2026-11-29T12:00:00Z"));
         var client = new EfiRecurringPixClient(SETTINGS, new ObjectMapper(),
-                new FeatureAccessProperties("99:scheduled-pix"), builder.build(), clock);
+                new ReleaseFlagFixture(SCHEDULED_PIX_ENROLLMENT).flags(), builder.build(), clock);
 
         server.expect(requestTo("https://openfinance-h.api.efipay.com.br/v1/oauth/token"))
                 .andRespond(withSuccess("{\"access_token\":\"tok-stale\",\"expires_in\":3600}", MediaType.APPLICATION_JSON));
@@ -208,7 +210,7 @@ class EfiRecurringPixClientTest {
         var server = MockRestServiceServer.bindTo(builder).build();
         var clock = new MutableClock(Instant.parse("2026-11-29T12:00:00Z"));
         var client = new EfiRecurringPixClient(SETTINGS, new ObjectMapper(),
-                new FeatureAccessProperties("99:scheduled-pix"), storesWithCountry("BR"), builder.build(), clock);
+                new ReleaseFlagFixture(SCHEDULED_PIX_ENROLLMENT).flags(), storesWithCountry("BR"), builder.build(), clock);
 
         server.expect(requestTo("https://openfinance-h.api.efipay.com.br/v1/oauth/token"))
                 .andRespond(withSuccess("{\"access_token\":\"tok-1\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
@@ -223,11 +225,12 @@ class EfiRecurringPixClientTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"AR,false,true", "MX,true,true", "CL,true,false", "CO,false,true", ",true,true", "BR,false,false"})
-    void deniesConsentBeforeCallingProvider(String country, boolean global, boolean grant) {
+    @CsvSource({"AR,true", "MX,true", "CL,true", "CO,true", ",true", "BR,false"})
+    void deniesConsentBeforeCallingProvider(String country, boolean enabled) {
         var transport = mock(RestClient.class);
-        var client = new EfiRecurringPixClient(SETTINGS, new ObjectMapper(),
-                new FeatureAccessProperties(grant ? "99:scheduled-pix" : "", global),
+        var release = new ReleaseFlagFixture();
+        release.set(SCHEDULED_PIX_ENROLLMENT, enabled);
+        var client = new EfiRecurringPixClient(SETTINGS, new ObjectMapper(), release.flags(),
                 storesWithCountry(country), transport, null);
         assertThatThrownBy(() -> client.start(99L, UUID.randomUUID(), "12345678901", "bank-1",
                 new BigDecimal("19.99"), LocalDate.of(2026, 11, 30))).isInstanceOf(PaymentGatewayException.class);
@@ -237,7 +240,7 @@ class EfiRecurringPixClientTest {
     @Test
     void deniesConsentWithoutResolvedStoreOrRepository() {
         var transport = mock(RestClient.class);
-        var features = new FeatureAccessProperties("99:scheduled-pix", true);
+        var features = new ReleaseFlagFixture(SCHEDULED_PIX_ENROLLMENT).flags();
         var stores = mock(StoreRepository.class);
         for (var client : new EfiRecurringPixClient[]{
                 new EfiRecurringPixClient(SETTINGS, new ObjectMapper(), features, transport, null),

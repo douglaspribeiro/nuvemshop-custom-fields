@@ -39,6 +39,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class LivePreviewPurchases {
+    @org.springframework.beans.factory.annotation.Autowired
+    private GlobalReleaseFlags releaseFlags;
+
     public static final String PROPERTY = "_ncf_composition_v1";
     private static final ObjectMapper REVISION_JSON = new ObjectMapper();
     // ECMAScript WhiteSpace + LineTerminator. Java's Unicode White_Space differs at U+0085 and U+FEFF.
@@ -167,15 +170,24 @@ public class LivePreviewPurchases {
         var store = stores.findActiveByStoreIdForUpdate(storeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!OrderProductionService.allowed(store)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var flags = releaseFlags.storefront();
+        if (!flags.production()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var rule = previews.requireRule(store, request.productId());
         if (!rule.isEnabled() || (rule.isVariantRestricted() && !rule.getVariantIds().contains(request.variantId()))) {
             throw invalid();
         }
-        var fields = limits.storefrontFields(store, rule.getFields());
+        var fields = limits.storefrontFields(store, rule.getFields()).stream()
+                .filter(field -> flags.conditions() || !FieldVisibilityConditions.configured(field))
+                .filter(field -> field.getFieldType() != FieldType.FILE_UPLOAD
+                        || !BuyerUploadService.effectiveFormats(field.getOptionsText(), flags.uploadFormats()).isEmpty())
+                .toList();
         int imageLimit = limits.imageOptionLimit(store.getEffectivePlan());
         var contract = fields.stream().filter(field -> field.getFieldType() == FieldType.TEXT
                 || field.getFieldType() == FieldType.FILE_UPLOAD || field.getFieldType() == FieldType.IMAGE_SELECT)
-                .map(field -> FieldResponse.from(field, imageLimit, store.getEffectivePlan())).toList();
+                .map(field -> FieldResponse.from(field, imageLimit, store.getEffectivePlan(), (image, option) -> option,
+                        field.getFieldType() == FieldType.FILE_UPLOAD && !flags.uploadFormats()
+                                ? BuyerUploadService.effectiveFormats(field.getOptionsText(), false).stream().sorted().toList()
+                                : null)).toList();
         var faces = visibleFaces(rule, fields.stream().filter(field -> field.getFieldType() == FieldType.TEXT)
                 .map(PersonalizationField::getId).collect(Collectors.toSet()), photoFieldIds(contract), optionFieldIds(contract));
         if (faces.isEmpty() || !revision(faces, contract).equals(request.revision())) {
@@ -288,6 +300,15 @@ public class LivePreviewPurchases {
             if (!areaFields.contains(field.getId())) continue;
             String property = OrderPersonalization.propertyName(field.getLabel());
             String text = properties.getOrDefault(property, "");
+            if (FieldVisibilityConditions.configured(field)) {
+                var source = fields.stream().filter(candidate -> java.util.Objects.equals(candidate.getId(), field.getConditionSourceId())
+                        && candidate.getFieldType() == FieldType.SELECT && !FieldVisibilityConditions.configured(candidate)).findFirst();
+                if (source.isEmpty() || !java.util.Objects.equals(field.getConditionOption(),
+                        properties.get(OrderPersonalization.propertyName(source.get().getLabel())))) {
+                    if (!text.isBlank()) throw invalid();
+                    continue;
+                }
+            }
             if ((field.isRequired() && text.isBlank())
                     || (field.getMaxLength() != null && text.length() > field.getMaxLength())
                     || !matchesPattern(field.getValidationPattern(), text)) {

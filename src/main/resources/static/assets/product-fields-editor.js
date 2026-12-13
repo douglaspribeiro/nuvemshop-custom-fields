@@ -5,6 +5,11 @@
         url.searchParams.set('variantId', select.value);
         window.location.assign(url);
     });
+    const expandedUploadFormats = document.body.dataset.expandedUploadFormats === 'true';
+    const legacyUploadFormats = ['JPEG', 'PNG', 'PDF'];
+    const defaultUploadFormats = expandedUploadFormats
+        ? [...legacyUploadFormats, 'HEIC', 'SVG', 'WEBP'] : legacyUploadFormats;
+
     const productPreview = document.querySelector('[data-product-preview]');
     const productControls = productPreview?.querySelector('[data-product-preview-fields]');
     const productEmpty = productPreview?.querySelector('[data-product-preview-empty]');
@@ -154,7 +159,7 @@
         temporal?.addEventListener('invalid', () => { temporal.open = true; }, true);
         function visibility() {
             syncCondition();
-            if(type.value === 'FILE_UPLOAD' && !get('optionsText').value.trim()) get('optionsText').value='JPEG\nPNG\nPDF\nHEIC\nSVG\nWEBP';
+            if(type.value === 'FILE_UPLOAD' && !get('optionsText').value.trim()) get('optionsText').value=defaultUploadFormats.join('\n');
             const text = ['TEXT', 'TEXTAREA', 'NUMBER'].includes(type.value);
             if (temporal) {
                 const inputType = temporalTypes.get(type.value);
@@ -250,8 +255,8 @@
                 input=document.createElement('input');input.type='file';input.multiple=Number(get('maxFiles')?.value || 1)>1;const configured = get('optionsText').value.trim();
                 const formats = configured
                     ? [...new Set(configured.toUpperCase().split(/[,\s]+/).map(format => format === 'JPG' ? 'JPEG' : format))]
-                        .filter(format => Object.hasOwn(uploadExtensions, format))
-                    : Object.keys(uploadExtensions);
+                        .filter(format => defaultUploadFormats.includes(format))
+                    : defaultUploadFormats;
                 input.accept = formats.map(format => uploadExtensions[format]).join(',');
                 wrapper.className='field-preview-upload';
                 const help=document.createElement('small');help.className='field-preview-upload-help';
