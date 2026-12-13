@@ -1059,12 +1059,15 @@ describe("SDK storefront without a legacy script", () => {
         await vi.waitFor(()=>expect(quickTree()).toBeDefined());
         const first={id:11,product_id:341531127,variant_id:101,quantity:1,name:'Café',properties:{Nome:'En Grano'}};
         field(quickTree())!.onChange!({value:'En Grano'});action(quickTree())!.onClick!();
+        const sentAdds = () => send.mock.calls.filter(([event]) => event === "cart:add");
+        await vi.waitFor(() => expect(sentAdds()).toHaveLength(1));
         // The SDK can omit the variant on the echo outside the product page.
         listeners.get('cart:before_update')!({...state,eventPayload:{request_id:'echo-grano',action:'ADD',item:{product_id:341531127,variant_id:null,previous_quantity:0,new_quantity:1}}} as unknown as NubeSDKState);
         state={...state,cart:{items:[first]}} as unknown as NubeSDKState;
         listeners.get('cart:add:success')!({...state,eventPayload:first} as unknown as NubeSDKState);
         const second={...first,id:22,properties:{Nome:'Molido'}};
         field(quickTree())!.onChange!({value:'Molido'});action(quickTree())!.onClick!();
+        await vi.waitFor(() => expect(sentAdds()).toHaveLength(2));
         listeners.get('cart:before_update')!({...state,eventPayload:{request_id:'echo-molido',action:'ADD',item:{product_id:341531127,variant_id:null,previous_quantity:1,new_quantity:2}}} as unknown as NubeSDKState);
         state={...state,cart:{items:[first,second]}} as unknown as NubeSDKState;
         listeners.get('cart:add:success')!({...state,eventPayload:second} as unknown as NubeSDKState);
@@ -1074,7 +1077,7 @@ describe("SDK storefront without a legacy script", () => {
         await vi.waitFor(()=>expect(render.mock.calls.filter(([slot])=>slot==='before_product_detail_add_to_cart').length).toBeGreaterThan(count));
         const pdpTree=()=>render.mock.calls.filter(([slot])=>slot==='before_product_detail_add_to_cart').slice(-1)[0][1];
         field(pdpTree())!.onChange!({value:'Molido'});quantity(pdpTree())!.onChange!({value:'5'});action(pdpTree())!.onClick!();
-        const items=send.mock.calls.filter(([event])=>event==='cart:add').map(([,fn])=>fn().cart.items[0]);
+        const items=sentAdds().map(([,fn])=>fn().cart.items[0]);
         expect(items).toEqual([
             {product_id:341531127,variant_id:101,quantity:1,properties:{Nome:'En Grano'}},
             {product_id:341531127,variant_id:101,quantity:1,properties:{Nome:'Molido'}},

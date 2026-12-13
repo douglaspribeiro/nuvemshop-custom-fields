@@ -5,7 +5,7 @@ import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import { fetchConfigRequired, safeState, storeId, type PersonalizationConfig } from "../shared/config";
 import { normalizeProperties, normalizedColor } from "../shared/properties";
 import { PersonalizationFields } from "./PersonalizationFields";
-import { validate, toCartProperties, type ValueMap, type FieldError } from "./values";
+import { keyOf, validate, toCartProperties, type ValueMap, type FieldError } from "./values";
 import { createCartAdder, type CartMutation } from "./cart-add";
 
 type Product = { id: number; name?: string | Record<string,string>; canonical_url?: string; variants?: {id: number; values?: unknown[]}[] };
@@ -15,7 +15,7 @@ const SLOT = "before_quick_buy_add_to_cart";
 
 /** Native quick-buy form; themes without its slot keep the product-page fallback. */
 export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
-    const policies = new Map<string, ReturnType<typeof fetchConfigRequired>>();
+    const pendingPolicies = new Map<string, ReturnType<typeof fetchConfigRequired>>();
     const drafts = new Map<number, ValueMap>();
     let active: Product | null = null;
     let draft: Draft | null = null;
@@ -25,14 +25,15 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
     let submission: {product: number; variant: number; values: string; generation: number; properties: Record<string,string>} | null = null;
     let submitTimer: ReturnType<typeof setTimeout> | undefined;
 
-    function policy(store: number, product: number) {
+    function displayPolicy(store: number, product: number) {
         const key = `${store}:${product}`;
-        if (!policies.has(key)) {
-            const pending = fetchConfigRequired(store, product, 3500);
-            policies.set(key, pending);
-            void pending.catch(() => { policies.delete(key); });
-        }
-        return policies.get(key)!;
+        const existing = pendingPolicies.get(key);
+        if (existing) return existing;
+        const pending = fetchConfigRequired(store, product, 3500).finally(() => {
+            if (pendingPolicies.get(key) === pending) pendingPolicies.delete(key);
+        });
+        pendingPolicies.set(key, pending);
+        return pending;
     }
     function productCandidates(state: NubeSDKState) {
         const data = state.location?.page?.data as {product?: Product; products?: Product[]; sections?: {products?: Product[]}[]} | undefined;
@@ -68,7 +69,8 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         if (!current) return;
         const es = current.config.locale.startsWith("es");
         const variants = current.product.variants ?? [];
-        const allowed = personalizationAllowed(current.config, current.variant);
+        const fields = current.config.enabled ? fieldsForVariant(current.config, current.variant) : [];
+        const allowed = fields.length > 0;
         const revision = current.fieldRevision ?? 0;
         const localized = (value: unknown): string => {
             if (typeof value === "string") return value;
@@ -79,7 +81,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         nube.render(current.slot, <Column gap={8} width={current.slot === "modal_content" ? "420px" : undefined}
             style={current.slot === "modal_content" ? {maxWidth:"90vw",backgroundColor:"#fff",color:"#111",paddingTop:"20px",paddingBottom:"20px",paddingLeft:"20px",paddingRight:"20px"} : undefined}>
             {current.slot === "modal_content" ? <Text modifiers={["bold"]}>{typeof current.product.name === "string" ? current.product.name : current.product.name?.[es ? "es" : "pt"] || ""}</Text> : <Column gap={0} />}
-            {allowed ? <PersonalizationFields markerId="ncf-sdk-quickbuy-fields" namePrefix={`ncf-quickbuy-${current.product.id}-`} fields={fieldsForVariant(current.config, current.variant)} errors={current.errors}
+            {allowed ? <PersonalizationFields markerId="ncf-sdk-quickbuy-fields" namePrefix={`ncf-quickbuy-${current.product.id}-`} fields={fields} errors={current.errors}
                 color={normalizedColor(current.config.style?.productTextColor)} values={current.values} locale={current.config.locale}
                 onValueChange={(key,value,refresh = true) => {
                     if (draft !== current || current.pending || revision !== (current.fieldRevision ?? 0)) return;
@@ -112,7 +114,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         current.variant = variant;
     }
 
-    function submit(current: Draft, variant: number | null, quantity: number) {
+    async function submit(current: Draft, variant: number | null, quantity: number) {
         if(submission) {
             current.message=current.config.locale.startsWith("es") ? "Esperá la confirmación del carrito antes de agregar otro producto." : "Aguarde a confirmação do carrinho antes de adicionar outro produto.";
             render();return;
@@ -122,8 +124,47 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
             current.message=es ? "Seleccioná una variante y una cantidad entera mayor que cero." : "Selecione uma variação e uma quantidade inteira maior que zero.";
             render();return;
         }
+        const state = safeState(nube), shop = state && storeId(state);
+        if (!state || !shop) return;
+        const origin = state.location.url;
+        const sameContext = () => {
+            const latest = safeState(nube);
+            return draft === current && latest?.location.url === origin && storeId(latest) === shop;
+        };
+        current.pending = true;
+        current.message = "";
+        render();
+        let config: PersonalizationConfig;
+        try {
+            // An already open form may outlive a release flag change.
+            config = await fetchConfigRequired(shop, current.product.id, 3500);
+        } catch {
+            if (sameContext()) {
+                redirect(state, current.product.id);
+                close();
+            }
+            return;
+        }
+        if (!sameContext()) return;
+        current.pending = false;
+        if (config.enabled && hasCartFieldConditions(config, variant)) {
+            redirect(state, current.product.id);
+            close();
+            return;
+        }
+        if (submission) {
+            current.message=es ? "Esperá la confirmación del carrito antes de agregar otro producto." : "Aguarde a confirmação do carrinho antes de adicionar outro produto.";
+            render();return;
+        }
         selectVariant(current, variant);
-        const fields = fieldsForVariant(current.config, variant);
+        current.config = config;
+        current.fieldRevision = (current.fieldRevision ?? 0) + 1;
+        const fields = config.enabled ? fieldsForVariant(config, variant) : [];
+        const activeKeys = new Set(fields.map(keyOf));
+        for (const key of Object.keys(current.values)) {
+            if (!activeKeys.has(key)) delete current.values[key];
+        }
+        drafts.set(current.product.id, {...current.values});
         current.errors = validate(fields, current.values, current.config.locale);
         if (current.errors.length) {render();return;}
         const properties=toCartProperties(fields,current.values,variant);
@@ -151,7 +192,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         draft=null;nube.clearSlot(SLOT);
         const ownGeneration=++generation, shop=storeId(state), selected=active;
         if(!shop || !selected)return;
-        void Promise.all([policy(shop,selected.id),supportsSlot(state)]).then(([config,supported])=>{
+        void Promise.all([displayPolicy(shop,selected.id),supportsSlot(state)]).then(([config,supported])=>{
             if(generation !== ownGeneration || safeState(nube)?.location.url !== state.location.url)return;
             if(!config.enabled || !config.fields.length)return;
             if(hasFieldConditions(config.fields) || !supported || !selected.variants?.length){redirect(state,selected.id);return;}
@@ -163,7 +204,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
     function close() {const modal=draft?.slot === "modal_content";active=null;draft=null;generation++;nube.clearSlot(SLOT);if(modal)nube.clearSlot("modal_content");}
     nube.on("custom:modal:close",()=>{if(draft?.slot === "modal_content")close();});
     nube.on("quickbuy:close",close);
-    function locationChanged() {close();catalogGeneration++;nube.clearSlot("before_product_grid_item_name");navigated=null;policies.clear();drafts.clear();nube.clearSlot("before_main_content");}
+    function locationChanged() {close();catalogGeneration++;nube.clearSlot("before_product_grid_item_name");navigated=null;pendingPolicies.clear();drafts.clear();nube.clearSlot("before_main_content");}
     function intercept(state: NubeSDKState | null): boolean {
         if(!state)return false;
         const payload=state.eventPayload as CartMutation | undefined, id=payload?.item?.product_id, shop=storeId(state);
@@ -179,7 +220,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         const currentProduct=state.location?.page?.type==="product" ? state.location.page.data.product.id : null;
         if(currentProduct===id || String(state.location?.page?.type)==="cart")return false;
         const origin=state.location.url, ownGeneration=generation;
-        void policy(shop,id).then(config=>{
+        void fetchConfigRequired(shop,id,3500).then(config=>{
             if(safeState(nube)?.location.url!==origin || ownGeneration!==generation){answer(false,"quick_buy_context_changed");return;}
             if(!config.enabled || !config.fields.length){answer(true);return;}
             const variant = payload.item?.variant_id;
@@ -261,7 +302,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         }
         renderCards();
         await Promise.all(list.map(async product=>{
-            let config:PersonalizationConfig|null=null;try{config=await policy(shop,product.id);}catch{}
+            let config:PersonalizationConfig|null=null;try{config=await displayPolicy(shop,product.id);}catch{}
             if(own !== catalogGeneration)return;
             cards.set(product.id,{product,config,loading:false});renderCards();
         }));

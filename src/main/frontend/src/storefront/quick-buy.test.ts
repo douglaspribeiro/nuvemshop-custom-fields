@@ -9,6 +9,13 @@ let navigate:ReturnType<typeof vi.fn>,send:ReturnType<typeof vi.fn>,render:Retur
 let nube:NubeSDK;
 let quick:ReturnType<typeof installQuickBuy>;
 const configured={...DISABLED,enabled:true,fields:[{label:"Moagem",propertyName:"Moagem",fieldType:"SELECT",required:true,options:["En Grano","Molido"]}]};
+const conditional = {
+    ...configured, variantRestricted: true, variantIds: [789], fields: [
+        {...configured.fields[0], id: 100},
+        {id: 101, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: [],
+            required: true, visibilityCondition: {sourceId: 100, option: "Molido"}},
+    ],
+};
 const product={id:456,canonical_url:"/produtos/cafe/",variants:[{id:789,values:[{pt:"Padrão"}]}]};
 type Node={ariaLabel?:string;__internalId?:string;type?:string;name?:string;id?:string;value?:string;children?:Node[];onChange?:(event:{value:string})=>void;onClick?:()=>void};
 function nodes(value:unknown):Node[]{
@@ -19,6 +26,10 @@ function nodes(value:unknown):Node[]{
 function tree(){return render.mock.calls.filter(([slot])=>slot==="before_quick_buy_add_to_cart").slice(-1)[0]?.[1];}
 function control(name:string){return nodes(tree()).find(n=>n.name===name)!;}
 function button(){return nodes(tree()).find(n=>n.type==="button" && n.onClick)!;}
+async function clickSubmit(control = button()) {
+    control.onClick!();
+    await vi.advanceTimersByTimeAsync(1);
+}
 async function open(p=product){const count=render.mock.calls.length;listeners.get("quickbuy:open")!({...state,eventPayload:p} as unknown as NubeSDKState);await vi.waitFor(()=>{expect(render.mock.calls.length).toBeGreaterThan(count);expect(control(`ncf-quickbuy-${p.id}-Moagem`)).toBeDefined();});}
 function add(id=456,previous=0,next=previous+1,variant:number|null=789){return {...state,eventPayload:{request_id:"native",action:"ADD",item:{product_id:id,variant_id:variant,previous_quantity:previous,new_quantity:next}}} as unknown as NubeSDKState;}
 function answer(){return send.mock.calls.filter(([event])=>event==="cart:before_update:result").slice(-1)[0]?.[1]().eventPayload;}
@@ -41,13 +52,13 @@ it.each([123,959276,5656805])("renders quick-buy fields without navigating for s
 });
 it.each(["TEXT", "NUMBER", "TEXTAREA"])("keeps %s typing mounted in quick-buy and submits the complete value",async fieldType=>{
  fetchPolicy.mockResolvedValue({ok:true,json:async()=>({...configured,fields:[{...configured.fields[0],fieldType,options:[]}]})});
- await open();button().onClick!();
+ await open();await clickSubmit();
  const input=control("ncf-quickbuy-456-Moagem"),quantity=control("ncf-quickbuy-quantity"),submit=button();
  render.mockClear();
  for(const value of ["1","12","123"])input.onChange!({value});
  quantity.onChange!({value:"12"});
  expect(render).not.toHaveBeenCalled();
- submit.onClick!();
+ await clickSubmit(submit);
  expect(additions()).toEqual([{product_id:456,variant_id:789,quantity:12,properties:{Moagem:"123"}}]);
 });
 it("retains a localized date draft across reopening and sends both date properties", async () => {
@@ -56,36 +67,38 @@ it("retains a localized date draft across reopening and sends both date properti
     }] }) });
     await open();
     control("ncf-quickbuy-456-Moagem").onChange!({ value: "31/02/2028" });
-    button().onClick!();
+    await clickSubmit();
     expect(additions()).toHaveLength(0);
     control("ncf-quickbuy-456-Moagem").onChange!({ value: "29/02/2028" });
     listeners.get("quickbuy:close")!(state);
     await open();
     expect(control("ncf-quickbuy-456-Moagem").value).toBe("29/02/2028");
-    button().onClick!();
+    await clickSubmit();
     expect(additions()[0].properties).toEqual({ Moagem: "29/02/2028", _ncf_temporal_42: "2028-02-29" });
 });
 it("validates the native add and reissues the selected properties and quantity delta once",async()=>{
- await open();quick.intercept(add());expect(answer().proceed).toBe(false);expect(additions()).toHaveLength(0);
+ await open();quick.intercept(add());expect(answer().proceed).toBe(false);
+ await vi.advanceTimersByTimeAsync(1);expect(additions()).toHaveLength(0);
  control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});quick.intercept(add(456,2,7,null));
+ await vi.advanceTimersByTimeAsync(1);
  expect(additions()).toEqual([{product_id:456,variant_id:789,quantity:5,properties:{Moagem:"Molido"}}]);
  quick.intercept(add(456,2,7,null));expect(answer().proceed).toBe(true);expect(additions()).toHaveLength(1);
 });
 it("provides a direct personalized add with validated quantity and single variant",async()=>{
- await open();control("ncf-quickbuy-456-Moagem").onChange!({value:"En Grano"});control("ncf-quickbuy-quantity").onChange!({value:"0"});button().onClick!();
- expect(additions()).toHaveLength(0);control("ncf-quickbuy-quantity").onChange!({value:"3"});button().onClick!();
- expect(additions()[0]).toMatchObject({quantity:3,properties:{Moagem:"En Grano"}});button().onClick!();expect(additions()).toHaveLength(1);
+ await open();control("ncf-quickbuy-456-Moagem").onChange!({value:"En Grano"});control("ncf-quickbuy-quantity").onChange!({value:"0"});await clickSubmit();
+ expect(additions()).toHaveLength(0);control("ncf-quickbuy-quantity").onChange!({value:"3"});await clickSubmit();
+ expect(additions()[0]).toMatchObject({quantity:3,properties:{Moagem:"En Grano"}});await clickSubmit();expect(additions()).toHaveLength(1);
 });
 it("preserves an existing choice while sending a different personalization",async()=>{
  state.cart.items=[{id:1,product_id:456,variant_id:789,quantity:1,properties:{Moagem:"En Grano"}}] as unknown as NubeSDKState["cart"]["items"];
- await open();control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});control("ncf-quickbuy-quantity").onChange!({value:"6"});button().onClick!();
+ await open();control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});control("ncf-quickbuy-quantity").onChange!({value:"6"});await clickSubmit();
  expect(additions()[0]).toMatchObject({quantity:6,properties:{Moagem:"Molido"}});
  expect(state.cart.items[0].properties).toEqual({Moagem:"En Grano"});
 });
 it("requires an explicit variant when the theme does not report one",async()=>{
  await open({...product,variants:[{id:789,values:[{pt:"Pequeno"}]},{id:790,values:[{pt:"Grande"}]}]});
- control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});button().onClick!();expect(additions()).toHaveLength(0);
- control("ncf-quickbuy-variant").onChange!({value:"790"});button().onClick!();expect(additions()[0].variant_id).toBe(790);
+ control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});await clickSubmit();expect(additions()).toHaveLength(0);
+ control("ncf-quickbuy-variant").onChange!({value:"790"});await clickSubmit();expect(additions()[0].variant_id).toBe(790);
 });
 it("keeps drafts isolated across products and ignores callbacks from a closed form",async()=>{
  await open();const stale=control("ncf-quickbuy-456-Moagem");stale.onChange!({value:"Molido"});listeners.get("quickbuy:close")!(state);
@@ -93,10 +106,10 @@ it("keeps drafts isolated across products and ignores callbacks from a closed fo
  listeners.get("quickbuy:close")!(state);await open();expect(control("ncf-quickbuy-456-Moagem").value).toBe("Molido");
 });
 it("retains input on failed or unconfirmed adds, clearing only a confirmed matching choice",async()=>{
- await open();control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});button().onClick!();
+ await open();control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});await clickSubmit();
  quick.finished({...state,eventPayload:{product_id:456,variant_id:789}} as NubeSDKState,false);expect(control("ncf-quickbuy-456-Moagem").value).toBe("Molido");
- button().onClick!();quick.finished({...state,eventPayload:{product_id:456,variant_id:789}} as NubeSDKState,true);expect(control("ncf-quickbuy-456-Moagem").value).toBe("Molido");
- button().onClick!();quick.finished({...state,eventPayload:{product_id:456,variant_id:789,properties:{Moagem:"Molido"}}} as NubeSDKState,true);
+ await clickSubmit();quick.finished({...state,eventPayload:{product_id:456,variant_id:789}} as NubeSDKState,true);expect(control("ncf-quickbuy-456-Moagem").value).toBe("Molido");
+ await clickSubmit();quick.finished({...state,eventPayload:{product_id:456,variant_id:789,properties:{Moagem:"Molido"}}} as NubeSDKState,true);
  expect(control("ncf-quickbuy-456-Moagem").value).toBe("");
 });
 it("falls back to the PDP when a theme lacks the quick-buy slot",async()=>{
@@ -114,6 +127,62 @@ it("retains native purchase for products without fields or with paused configura
 });
 it("keeps direct grid additions safe when no quick-buy form is open",async()=>{
  quick.intercept(add());await vi.waitFor(()=>expect(navigate).toHaveBeenCalledWith("/produtos/cafe/"));expect(answer().proceed).toBe(false);
+});
+it("refreshes policy on every grid purchase without reloading the page", async () => {
+    state.location = {...state.location, page: {type: "home", data: {products: [{
+        ...product, variants: [...product.variants, {id: 790}],
+    }]}}} as unknown as NubeSDKState["location"];
+    fetchPolicy.mockResolvedValue({ok: true, json: async () => DISABLED});
+    await quick.syncCatalog(state);
+    expect(quick.intercept(add())).toBe(true);
+    await vi.waitFor(() => expect(answer()).toMatchObject({proceed: true}));
+
+    fetchPolicy.mockResolvedValue({ok: true, json: async () => conditional});
+    expect(quick.intercept(add())).toBe(true);
+    await vi.waitFor(() => expect(answer()).toMatchObject({
+        proceed: false, reason: "personalization_requires_product_page",
+    }));
+    expect(navigate).toHaveBeenCalledWith("/produtos/cafe/");
+    expect(quick.intercept(add(456, 0, 1, 790))).toBe(true);
+    await vi.waitFor(() => expect(answer()).toMatchObject({proceed: true, reason: "quick_buy_variant_without_fields"}));
+    expect(additions()).toHaveLength(0);
+});
+
+it("redirects instead of submitting an open draft when the flag activates a required condition", async () => {
+    await open();
+    control("ncf-quickbuy-456-Moagem").onChange!({value: "Molido"});
+    fetchPolicy.mockResolvedValue({ok: true, json: async () => conditional});
+    await clickSubmit();
+    expect(navigate).toHaveBeenCalledWith("/produtos/cafe/");
+    expect(additions()).toHaveLength(0);
+});
+
+it.each(["", "Resposta anterior"])("omits a field now hidden by the flag when the open draft held %j", async value => {
+    fetchPolicy.mockResolvedValue({ok: true, json: async () => ({
+        ...configured, fields: [...configured.fields,
+            {id: 101, label: "Nome", propertyName: "Nome", fieldType: "TEXT", options: [], required: true}],
+    })});
+    await open();
+    control("ncf-quickbuy-456-Moagem").onChange!({value: "Molido"});
+    control("ncf-quickbuy-456-Nome").onChange!({value});
+
+    fetchPolicy.mockResolvedValue({ok: true, json: async () => configured});
+    await clickSubmit();
+    expect(control("ncf-quickbuy-456-Nome")).toBeUndefined();
+    expect(additions()).toEqual([{product_id: 456, variant_id: 789, quantity: 1, properties: {Moagem: "Molido"}}]);
+});
+
+it("does not submit after the open draft closes during the policy refresh", async () => {
+    await open();
+    control("ncf-quickbuy-456-Moagem").onChange!({value: "Molido"});
+    let resolve!: (response: unknown) => void;
+    fetchPolicy.mockReturnValueOnce(new Promise(done => {resolve = done;}));
+    button().onClick!();
+    listeners.get("quickbuy:close")!(state);
+    resolve({ok: true, json: async () => configured});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(additions()).toHaveLength(0);
+    expect(navigate).not.toHaveBeenCalled();
 });
 it("leaves PDP purchase and removals to their existing handlers",()=>{
  state.location.page={type:"product",data:{product}} as unknown as NubeSDKState["location"]["page"];
@@ -137,12 +206,12 @@ it("cancels a pending grid add if the customer navigates during lookup",async()=
 });
 
 it("releases a failed add with the SDK's null payload and preserves its choices",async()=>{
- await open();control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});button().onClick!();
+ await open();control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});await clickSubmit();
  quick.finished({...state,eventPayload:null},false);
- expect(control("ncf-quickbuy-456-Moagem").value).toBe("Molido");button().onClick!();expect(additions()).toHaveLength(2);
+ expect(control("ncf-quickbuy-456-Moagem").value).toBe("Molido");await clickSubmit();expect(additions()).toHaveLength(2);
 });
 it("times out without resending or erasing the draft",async()=>{
- await open();control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});button().onClick!();
+ await open();control("ncf-quickbuy-456-Moagem").onChange!({value:"Molido"});await clickSubmit();
  await vi.advanceTimersByTimeAsync(15001);expect(additions()).toHaveLength(1);expect(control("ncf-quickbuy-456-Moagem").value).toBe("Molido");
  expect(JSON.stringify(tree())).toContain("Confira o carrinho");
 });
@@ -204,13 +273,13 @@ it("clears values when switching through a variant without personalization",asyn
     old.onChange!({value:"Molido"});
     control("ncf-quickbuy-variant").onChange!({value:"790"});
     expect(control("ncf-quickbuy-456-Moagem")).toBeUndefined();
-    button().onClick!();
+    await clickSubmit();
     expect(additions()).toEqual([{product_id:456,variant_id:790,quantity:1,properties:{}}]);
     quick.finished({...state,eventPayload:{product_id:456,variant_id:790,properties:{}}} as NubeSDKState,true);
     control("ncf-quickbuy-variant").onChange!({value:"789"});
     old.onChange!({value:"Molido"});
     expect(control("ncf-quickbuy-456-Moagem").value).toBe("");
-    button().onClick!();
+    await clickSubmit();
     expect(additions()).toHaveLength(1);
 });
 
@@ -244,6 +313,7 @@ it("sends and confirms the variant-specific historical image reference in quick-
     await vi.waitFor(() => expect(option()).toBeDefined());
     option()!.onClick!();
     quick.intercept(add());
+    await vi.advanceTimersByTimeAsync(1);
     expect(additions()[0].properties).toEqual({Moagem:"Floral",_ncf_image_41:"signed-789"});
     quick.finished({...state,eventPayload:{...additions()[0]}}, true);
     expect(additions()).toHaveLength(1);
