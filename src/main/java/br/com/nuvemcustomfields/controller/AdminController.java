@@ -60,6 +60,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Controller
@@ -279,7 +280,7 @@ public class AdminController {
     }
 
     @GetMapping("/admin/billing")
-    public String billing(HttpSession session, Model model) {
+    public String billing(HttpSession session, Model model, HttpServletResponse response) {
         Store store = adminStoreService.requireCurrentStore(session);
         boolean available = paymentSubscriptionService.available(store);
         boolean expired = expirePendingCheckoutIfDue(store.getStoreId());
@@ -328,6 +329,11 @@ public class AdminController {
                 && !subscription.isWinbackRestorePending() && subscription.getUpgradePlan() == null
                 && !subscription.isUpgradePaymentPending() && !store.isCourtesyPremium());
         model.addAttribute("paymentSubscription", subscription);
+        UUID pixCancelToken = EfiPixCheckoutController.prepareCancellation(session, store.getStoreId(), subscription);
+        if (pixCancelToken != null) {
+            response.setHeader("Cache-Control", "no-store");
+            model.addAttribute("pixCancelToken", pixCancelToken);
+        }
         model.addAttribute("analyticsCurrency", billingCurrency);
         model.addAttribute("analyticsProvider", subscription != null && subscription.isAccessActive()
                 ? subscription.getProvider().name() : paymentSubscriptionService.provider(store).map(Enum::name).orElse(null));

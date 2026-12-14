@@ -6,16 +6,20 @@ import br.com.nuvemcustomfields.entity.PaymentSubscription;
 import br.com.nuvemcustomfields.entity.PaymentSubscriptionStatus;
 import br.com.nuvemcustomfields.entity.PlanType;
 import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.i18n.Messages;
 import br.com.nuvemcustomfields.payment.EfiRecurringPixClient;
 import br.com.nuvemcustomfields.payment.EfiScheduledPixGateway;
+import br.com.nuvemcustomfields.payment.PaymentGatewayException;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.PaymentSubscriptionRepository;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.service.AdminStoreService;
 import br.com.nuvemcustomfields.service.PaymentSubscriptionService;
 import br.com.nuvemcustomfields.service.WinbackDiscountService;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -25,12 +29,17 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.ui.ExtendedModelMap;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 
@@ -52,9 +61,10 @@ class EfiPixCheckoutControllerTest {
     private final PaymentSubscriptionService billing = mock(PaymentSubscriptionService.class);
     private final TransactionTemplate tx = mock(TransactionTemplate.class);
     private final JdbcTemplate db = mock(JdbcTemplate.class);
+    private final Messages messages = mock(Messages.class);
     private final UUID bank = UUID.randomUUID();
     private final EfiPixCheckoutController controller = new EfiPixCheckoutController(stores, admin, subscriptions,
-            gateway, client, new FeatureAccessProperties(STORE_ID + ":scheduled-pix"), billing, tx, db);
+            gateway, client, new FeatureAccessProperties(STORE_ID + ":scheduled-pix"), billing, tx, db, messages);
 
     @BeforeEach
     void configureCheckout() {
@@ -187,6 +197,115 @@ class EfiPixCheckoutControllerTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         verifyNoInteractions(billing, subscriptions, client, db, tx);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"AR", "MX", "CL", "CO", " "})
+    void blocksNewPixButAllowsCancellationOfExistingAttemptWithoutCheckout(String country) {
+        store.setStoreCountryCode(country);
+        var attempt = UUID.randomUUID();
+        var formSession = checkoutSession(attempt);
+        var freshSession = new MockHttpSession();
+        var token = EfiPixCheckoutController.prepareCancellation(freshSession, STORE_ID, pending(attempt));
+        var flash = new RedirectAttributesModelMap();
+        when(billing.cancelPendingEfiPix(STORE_ID, attempt.toString())).thenReturn(true);
+        when(messages.get("admin.billing.pix.cancel.success")).thenReturn("cancelled");
+
+        assertForbidden(() -> controller.form(PlanType.PREMIUM, freshSession, new ExtendedModelMap(), flash));
+        assertForbidden(() -> submit(formSession, flash));
+        assertForbidden(() -> controller.submit(PlanType.PREMIUM, token, bank, CPF, AMOUNT, freshSession, flash));
+        assertThat(controller.cancelPending(token, freshSession, flash)).isEqualTo("redirect:/admin/billing");
+        assertThat(flash.getFlashAttributes().get("message")).isEqualTo("cancelled");
+        assertForbidden(() -> controller.cancelPending(token, freshSession, flash));
+        verify(billing).cancelPendingEfiPix(STORE_ID, attempt.toString());
+        verifyNoMoreInteractions(billing);
+        verifyNoInteractions(client, db, subscriptions, tx);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,true", "true,false", "true,true"})
+    void brazilStoreCanOpenCheckoutWhenGranted(boolean global, boolean grant) {
+        var eligible = new EfiPixCheckoutController(stores, admin, subscriptions, gateway, client,
+                new FeatureAccessProperties(grant ? STORE_ID + ":scheduled-pix" : "", global),
+                billing, tx, db, messages);
+        var session = new MockHttpSession();
+        var model = new ExtendedModelMap();
+        var participants = JsonNodeFactory.instance.objectNode();
+        participants.putArray("participantes");
+        when(client.participants()).thenReturn(participants);
+
+        assertThat(eligible.form(PlanType.PREMIUM, session, model, new RedirectAttributesModelMap()))
+                .isEqualTo("admin/efi-pix");
+        assertThat(model.get("token")).isEqualTo(checkoutForm(session).csrf());
+        verify(client).participants();
+        verifyNoInteractions(db, tx);
+    }
+
+    @Test
+    void rejectsCancellationTokenFromAnotherStoreSessionOrExpiredForm() {
+        var attempt = UUID.randomUUID();
+        var session = new MockHttpSession();
+        var token = EfiPixCheckoutController.prepareCancellation(session, STORE_ID, pending(attempt));
+        var flash = new RedirectAttributesModelMap();
+        assertForbidden(() -> controller.cancelPending(token, new MockHttpSession(), flash));
+        store.setStoreId(STORE_ID + 1);
+        assertForbidden(() -> controller.cancelPending(token, session, flash));
+        store.setStoreId(STORE_ID);
+        var replaced = EfiPixCheckoutController.prepareCancellation(session, STORE_ID, pending(attempt));
+        assertForbidden(() -> controller.cancelPending(token, session, flash));
+        session.setAttribute(EfiPixCheckoutController.CANCEL_FORM,
+                new EfiPixCheckoutController.CancelForm(STORE_ID, replaced, attempt.toString(), Instant.EPOCH));
+        assertForbidden(() -> controller.cancelPending(replaced, session, flash));
+        verifyNoInteractions(billing, subscriptions, client, db, tx);
+    }
+
+    @Test
+    void cancellationTokenNeverOpensPurchaseAndStillWorksAfterRemovingBrazilStoreGrant() {
+        var attempt = UUID.randomUUID();
+        var session = new MockHttpSession();
+        var token = EfiPixCheckoutController.prepareCancellation(session, STORE_ID, pending(attempt));
+        var purchaseSession = checkoutSession(attempt);
+        var flash = new RedirectAttributesModelMap();
+        var restricted = new EfiPixCheckoutController(stores, admin, subscriptions, gateway, client,
+                new FeatureAccessProperties(""), billing, tx, db, messages);
+        when(billing.cancelPendingEfiPix(STORE_ID, attempt.toString())).thenReturn(true);
+        when(messages.get("admin.billing.pix.cancel.success")).thenReturn("cancelled");
+
+        assertForbidden(() -> controller.submit(PlanType.PREMIUM, token, bank, CPF, AMOUNT, session, flash));
+        assertForbidden(() -> restricted.form(PlanType.PREMIUM, session, new ExtendedModelMap(), flash));
+        assertForbidden(() -> restricted.submit(PlanType.PREMIUM, checkoutForm(purchaseSession).csrf(),
+                bank, CPF, AMOUNT, purchaseSession, flash));
+        assertThat(restricted.cancelPending(token, session, flash)).isEqualTo("redirect:/admin/billing");
+        verify(billing).cancelPendingEfiPix(STORE_ID, attempt.toString());
+        verifyNoMoreInteractions(billing);
+        verifyNoInteractions(client, db, subscriptions, tx);
+    }
+
+    @Test
+    void consumesTokenOnUnconfirmedCancellationAndCanIssueAnotherForPendingAttempt() {
+        var attempt = UUID.randomUUID();
+        var session = new MockHttpSession();
+        var subscription = pending(attempt);
+        var token = EfiPixCheckoutController.prepareCancellation(session, STORE_ID, subscription);
+        var flash = new RedirectAttributesModelMap();
+        when(billing.cancelPendingEfiPix(STORE_ID, attempt.toString()))
+                .thenThrow(new PaymentGatewayException("Efí indisponível"));
+        when(messages.get("admin.billing.pix.cancel.unconfirmed")).thenReturn("unconfirmed");
+
+        assertThat(controller.cancelPending(token, session, flash)).isEqualTo("redirect:/admin/billing");
+        assertThat(flash.getFlashAttributes().get("error")).isEqualTo("unconfirmed");
+        assertForbidden(() -> controller.cancelPending(token, session, flash));
+        assertThat(EfiPixCheckoutController.prepareCancellation(session, STORE_ID, subscription))
+                .isNotNull().isNotEqualTo(token);
+        subscription.setProviderStatus("authorized");
+        assertThat(EfiPixCheckoutController.prepareCancellation(session, STORE_ID, subscription)).isNull();
+        assertThat(session.getAttribute(EfiPixCheckoutController.CANCEL_FORM)).isNull();
+    }
+
+    private static void assertForbidden(org.assertj.core.api.ThrowableAssert.ThrowingCallable operation) {
+        assertThatThrownBy(operation).isInstanceOfSatisfying(ResponseStatusException.class,
+                ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
     }
 
     private static EfiPixCheckoutController.CheckoutForm checkoutForm(MockHttpSession session) {

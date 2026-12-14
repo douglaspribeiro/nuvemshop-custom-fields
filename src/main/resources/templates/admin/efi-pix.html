@@ -19,5 +19,5 @@
         </select></label>
         <button class="button primary" type="submit">Autorizar no banco</button>
     </form>
-    <form class="form" method="post" th:if="${hasPendingPix}" th:action="@{/admin/billing/pay/pix/cancel}"><input type="hidden" name="token" th:value="${token}"><button class="button" type="submit">Cancelar tentativa pendente</button></form>
+    <p th:if="${hasPendingPix}"><a th:href="@{/admin/billing}" th:text="#{admin.billing.pix.cancel.manage}">Gerenciar tentativa pendente na cobrança</a></p>
 </section></main></body></html>

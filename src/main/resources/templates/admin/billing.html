@@ -47,6 +47,10 @@
 
     <p class="notice" th:if="${message}" th:text="${message}">Mensagem</p>
     <p class="notice error" th:if="${error}" th:text="${error}">Erro</p>
+    <form class="panel form" th:if="${pixCancelToken != null}" method="post" th:action="@{/admin/billing/pay/pix/cancel}">
+        <input type="hidden" name="token" th:value="${pixCancelToken}">
+        <button class="button" type="submit" th:text="#{admin.billing.pix.cancel.action}">Cancelar tentativa pendente de Pix</button>
+    </form>
     <section class="panel" th:if="${reactivationPlan != null}">
         <h2 th:text="'Reative seu plano ' + ${reactivationPlan.displayName}"></h2>
         <p>Seu plano anterior já está selecionado. Confira o valor e informe os dados de pagamento para reativar.</p>

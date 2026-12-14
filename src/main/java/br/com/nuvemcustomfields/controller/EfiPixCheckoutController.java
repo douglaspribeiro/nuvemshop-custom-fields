@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.controller;
 
 import br.com.nuvemcustomfields.entity.*;
+import br.com.nuvemcustomfields.i18n.Messages;
 import br.com.nuvemcustomfields.payment.*;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.*;
@@ -18,14 +19,19 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.util.WebUtils;
 
 @Controller
 @RequestMapping("/admin/billing/pay/pix")
 public class EfiPixCheckoutController {
     static final String CHECKOUT_FORM = "efiPixCheckout";
+    static final String CANCEL_FORM = "efiPixCancel";
+    private static final Duration CANCEL_FORM_TTL = Duration.ofMinutes(10);
     private static final String ATTEMPT_CHANGED = "A tentativa de Pix agendado foi atualizada. Abra o checkout novamente.";
 
     record CheckoutForm(long storeId, UUID csrf, UUID attempt) implements Serializable {}
+
+    record CancelForm(long storeId, UUID token, String attempt, Instant expiresAt) implements Serializable {}
 
     private record Reservation(UUID requestId, LocalDate firstDebit, boolean fresh) {}
     private final StoreRepository stores;
@@ -37,12 +43,14 @@ public class EfiPixCheckoutController {
     private final PaymentSubscriptionService billing;
     private final TransactionTemplate tx;
     private final JdbcTemplate db;
+    private final Messages messages;
 
     public EfiPixCheckoutController(StoreRepository stores, AdminStoreService admin, PaymentSubscriptionRepository subscriptions,
             EfiScheduledPixGateway gateway, EfiRecurringPixClient client, FeatureAccessProperties features,
-            PaymentSubscriptionService billing, TransactionTemplate tx, JdbcTemplate db) {
+            PaymentSubscriptionService billing, TransactionTemplate tx, JdbcTemplate db, Messages messages) {
         this.stores=stores; this.admin=admin; this.subscriptions=subscriptions; this.gateway=gateway;
         this.client=client; this.features=features; this.billing=billing; this.tx=tx; this.db=db;
+        this.messages = messages;
     }
 
     private BigDecimal price(Store store, PlanType plan) {
@@ -85,21 +93,44 @@ public class EfiPixCheckoutController {
     }
 
     @PostMapping("/cancel")
-    public String cancelPending(@RequestParam("token") UUID csrf, HttpSession session, RedirectAttributes flash) {
+    public String cancelPending(@RequestParam("token") UUID token, HttpSession session, RedirectAttributes flash) {
         var store = admin.requireCurrentStore(session);
-        var form = requireCheckoutForm(store, session, csrf);
-        try {
-            boolean closed = billing.cancelPendingEfiPix(store.getStoreId(), form.attempt().toString());
-            session.removeAttribute(CHECKOUT_FORM);
-            if (closed) {
-                flash.addFlashAttribute("message", "Tentativa de Pix agendado cancelada.");
-            } else {
-                flash.addFlashAttribute("error", "A autorização Pix já foi confirmada ou atualizada. Confira o status da assinatura.");
+        CancelForm form;
+        synchronized (WebUtils.getSessionMutex(session)) {
+            if (!(session.getAttribute(CANCEL_FORM) instanceof CancelForm candidate)
+                    || candidate.storeId() != store.getStoreId() || !candidate.token().equals(token)
+                    || !Instant.now().isBefore(candidate.expiresAt())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             }
+            form = candidate;
+            session.removeAttribute(CANCEL_FORM);
+        }
+        try {
+            boolean closed = billing.cancelPendingEfiPix(form.storeId(), form.attempt());
+            flash.addFlashAttribute(closed ? "message" : "error", messages.get(closed
+                    ? "admin.billing.pix.cancel.success" : "admin.billing.pix.cancel.changed"));
         } catch (PaymentGatewayException ex) {
-            flash.addFlashAttribute("error", ex.getMessage());
+            flash.addFlashAttribute("error", messages.get("admin.billing.pix.cancel.unconfirmed"));
         }
         return "redirect:/admin/billing";
+    }
+
+    static UUID prepareCancellation(HttpSession session, long storeId, PaymentSubscription subscription) {
+        synchronized (WebUtils.getSessionMutex(session)) {
+            if (subscription == null || !Objects.equals(subscription.getStoreId(), storeId)
+                    || subscription.getProvider() != PaymentProviderType.EFI_PIX
+                    || subscription.getStatus() != PaymentSubscriptionStatus.PENDING
+                    || subscription.isAccessActive() || subscription.isCancellationPending()
+                    || "authorized".equalsIgnoreCase(subscription.getProviderStatus())
+                    || subscription.getExternalReference() == null || subscription.getExternalReference().isBlank()) {
+                session.removeAttribute(CANCEL_FORM);
+                return null;
+            }
+            var form = new CancelForm(storeId, UUID.randomUUID(), subscription.getExternalReference(),
+                    Instant.now().plus(CANCEL_FORM_TTL));
+            session.setAttribute(CANCEL_FORM, form);
+            return form.token();
+        }
     }
 
     @PostMapping

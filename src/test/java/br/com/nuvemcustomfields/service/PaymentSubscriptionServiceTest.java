@@ -61,6 +61,49 @@ class PaymentSubscriptionServiceTest {
     }
 
     @Test
+    void pendingPixCancelRequiresAnAttemptAndClosesItOnlyOnceEvenBeforeExpiry() {
+        var pix = mock(EfiScheduledPixGateway.class);
+        assertThat(service.cancelPendingEfiPix(123L, null)).isFalse();
+        assertThat(service.cancelPendingEfiPix(123L, " ")).isFalse();
+        verifyNoInteractions(stores, subscriptions, router);
+
+        var pending = configurePendingPixForCardCheckout();
+        when(router.configured(PaymentProviderType.EFI_PIX)).thenReturn(true);
+        when(router.require(PaymentProviderType.EFI_PIX)).thenReturn(pix);
+        when(pix.environment()).thenReturn(PaymentEnvironment.SANDBOX);
+        when(pix.closePending(123L, "pix-a", "cancelada", false)).thenReturn(Optional.empty());
+        pending.setPendingStartedAt(Instant.now().minusSeconds(60));
+
+        assertThat(service.expirePendingEfiPix(123L)).isFalse();
+        assertThat(service.cancelPendingEfiPix(123L, "pix-a")).isTrue();
+        assertThat(service.cancelPendingEfiPix(123L, "pix-a")).isFalse();
+        assertThat(pending.getStatus()).isEqualTo(PaymentSubscriptionStatus.CANCELED);
+        verify(pix).closePending(123L, "pix-a", "cancelada", false);
+    }
+
+    @Test
+    void pendingPixCancelPreservesAuthorizationAndRejectsDivergentEnvironmentOrLink() {
+        var pix = mock(EfiScheduledPixGateway.class);
+        var pending = configurePendingPixForCardCheckout();
+        pending.setProviderStatus("authorized");
+        assertThat(service.cancelPendingEfiPix(123L, "pix-a")).isFalse();
+        verifyNoInteractions(router);
+
+        pending.setProviderStatus("pendente");
+        when(router.configured(PaymentProviderType.EFI_PIX)).thenReturn(true);
+        when(router.require(PaymentProviderType.EFI_PIX)).thenReturn(pix);
+        when(pix.environment()).thenReturn(PaymentEnvironment.PRODUCTION);
+        assertThatThrownBy(() -> service.cancelPendingEfiPix(123L, "pix-a"))
+                .isInstanceOf(PaymentGatewayException.class);
+        when(pix.environment()).thenReturn(PaymentEnvironment.SANDBOX);
+        pending.setProviderSubscriptionId("other");
+        assertThatThrownBy(() -> service.cancelPendingEfiPix(123L, "pix-a"))
+                .isInstanceOf(PaymentGatewayException.class);
+        assertThat(pending.getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
+        verify(pix, never()).closePending(anyLong(), anyString(), anyString(), anyBoolean());
+    }
+
+    @Test
     void staleCardQuoteCannotClosePendingPix() {
         var pending = configurePendingPixForCardCheckout();
 
@@ -102,7 +145,8 @@ class PaymentSubscriptionServiceTest {
         var pix = mock(EfiScheduledPixGateway.class);
         when(router.configured(PaymentProviderType.EFI_PIX)).thenReturn(true);
         when(router.require(PaymentProviderType.EFI_PIX)).thenReturn(pix);
-        when(pix.closePending("pix-a", "cancelada", false))
+        when(pix.environment()).thenReturn(PaymentEnvironment.SANDBOX);
+        when(pix.closePending(123L, "pix-a", "cancelada", false))
                 .thenThrow(new PaymentGatewayException("Efí indisponível"));
         var regular = new BigDecimal("19.99");
 
@@ -159,6 +203,7 @@ class PaymentSubscriptionServiceTest {
         var merchant = store();
         var pending = local();
         pending.setProvider(PaymentProviderType.EFI_PIX);
+        pending.setProviderEnvironment(PaymentEnvironment.SANDBOX);
         pending.setExternalReference("pix-a");
         pending.setProviderSubscriptionId("pix-a");
         pending.setAccessActive(false);

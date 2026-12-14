@@ -43,9 +43,8 @@ public record FeatureAccessProperties(String allowed, boolean scheduledPixGlobal
     }
 
     public boolean allowsScheduledPix(Long storeId, String storeCountryCode) {
-        if (storeId == null || storeId <= 0) return false;
-        if (allows(storeId, Feature.SCHEDULED_PIX)) return true;
-        return scheduledPixGlobalBr && isBrazilCountry(storeCountryCode);
+        return storeId != null && storeId > 0 && isBrazilCountry(storeCountryCode)
+                && (scheduledPixGlobalBr || allows(storeId, Feature.SCHEDULED_PIX));
     }
 
     public static boolean isBrazilCountry(String countryCode) {
