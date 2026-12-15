@@ -1,0 +1,65 @@
+<!doctype html>
+<html th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="#{conversion.list}"></title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+    <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
+    <link rel="stylesheet" th:href="@{/styles/conversion.css(v=${assetVersion})}">
+</head>
+<body class="merchant-page merchant-home">
+<th:block th:replace="~{fragments/merchant-shell :: homeNavigation('conversion-list')}"></th:block>
+<main id="merchant-home-main" class="shell conversion-page" tabindex="-1">
+    <header class="page-header">
+        <div><h1 th:text="#{conversion.list}"></h1><p th:text="#{conversion.list.detail}"></p></div>
+        <a class="button primary" data-home-primary th:href="@{/conversion/campaigns/new}" th:text="#{conversion.new}"></a>
+    </header>
+    <p class="notice" role="status" th:if="${notice}" th:text="#{${notice}}"></p>
+    <p class="notice error" role="alert" th:if="${error}" th:text="#{${error}}"></p>
+
+    <section class="panel conversion-empty" th:if="${entries.isEmpty()}">
+        <h2 th:text="#{conversion.empty}"></h2>
+        <p th:text="#{conversion.empty.detail}"></p>
+    </section>
+    <section class="conversion-campaigns" th:unless="${entries.isEmpty()}" th:aria-label="#{conversion.list}">
+        <article class="panel conversion-campaign" th:each="row : ${entries}" th:with="item=${row.campaign()}">
+            <div>
+                <h2 th:text="${item.draft().title()}"></h2>
+                <p class="conversion-meta">
+                    <span class="conversion-status" th:classappend="${item.enabled()} ? 'is-published'"
+                          th:text="${item.enabled()} ? #{conversion.status.published} : (${row.publishedAt() == null} ? #{conversion.status.draft} : #{conversion.status.paused})"></span>
+                    <span th:if="${item.pendingChanges()}" th:text="#{conversion.status.pending}"></span>
+                    <span th:if="${row.publishedAt() != null}" th:text="#{conversion.publishedAt(${row.publishedAt()}, ${zone.id})}"></span>
+                </p>
+            </div>
+            <div class="conversion-actions">
+                <a class="button" th:href="@{/conversion/campaigns/{id}/edit(id=${item.id()})}"
+                   th:aria-label="#{conversion.actionFor(#{conversion.edit}, ${item.draft().title()})}" th:text="#{conversion.edit}"></a>
+                <form method="post" th:if="${!item.enabled() or item.pendingChanges()}" th:action="@{/conversion/campaigns/{id}/publish(id=${item.id()})}">
+                    <input type="hidden" name="csrf" th:value="${csrf}">
+                    <input type="hidden" name="revision" th:value="${item.revision()}">
+                    <button class="button primary" type="submit"
+                            th:aria-label="#{conversion.actionFor(#{conversion.publish}, ${item.draft().title()})}"
+                            th:text="#{conversion.publish}"></button>
+                </form>
+                <form method="post" th:if="${item.enabled()}" th:action="@{/conversion/campaigns/{id}/pause(id=${item.id()})}">
+                    <input type="hidden" name="csrf" th:value="${csrf}">
+                    <button class="button" type="submit"
+                            th:aria-label="#{conversion.actionFor(#{conversion.pause}, ${item.draft().title()})}"
+                            th:text="#{conversion.pause}"></button>
+                </form>
+            </div>
+        </article>
+    </section>
+    <details class="conversion-local-controls">
+        <summary th:text="#{conversion.local.controls}"></summary>
+        <p th:text="#{conversion.local.revoke.detail}"></p>
+        <form method="post" th:action="@{/conversion/campaigns/revoke}">
+            <input type="hidden" name="csrf" th:value="${csrf}">
+            <button class="button" type="submit" th:text="#{conversion.local.revoke}"></button>
+        </form>
+    </details>
+</main>
+</body>
+</html>

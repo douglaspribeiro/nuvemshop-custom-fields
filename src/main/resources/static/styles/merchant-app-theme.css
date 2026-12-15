@@ -26,3 +26,10 @@
     --app-accent-hover: #19436d;
     --app-accent-tint: #e8f1fb;
 }
+
+[data-app-theme="conversion"],
+:where(.merchant-topbar[data-app-theme="conversion"]) ~ * {
+    --app-accent: #8a3e29;
+    --app-accent-hover: #682b1b;
+    --app-accent-tint: #f9ede6;
+}
