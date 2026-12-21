@@ -75,6 +75,15 @@ management:
       probes:
         enabled: true
 
+cashback:
+  oauth:
+    enabled: ${CASHBACK_OAUTH_ENABLED:false}
+    public-origin: ${CASHBACK_OAUTH_PUBLIC_ORIGIN:}
+    client-id: ${CASHBACK_OAUTH_CLIENT_ID:}
+    client-secret: ${CASHBACK_OAUTH_CLIENT_SECRET:}
+    expected-scopes: ${CASHBACK_OAUTH_EXPECTED_SCOPES:}
+    token-key: ${CASHBACK_OAUTH_TOKEN_KEY:}
+
 nuvemshop:
   client-id: ${NUVEMSHOP_CLIENT_ID:change-me}
   client-secret: ${NUVEMSHOP_CLIENT_SECRET:change-me}
