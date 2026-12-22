@@ -94,7 +94,7 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
             return existing.map(Current::reservation).filter(intent::matches);
         }
 
-        if (cartHeld(installation, intent.cart())) {
+        if (widgetPaused(intent.key()) || cartHeld(installation, intent.cart())) {
             return Optional.empty();
         }
         var policy = effectiveRule(intent, installation);
@@ -162,6 +162,19 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
     // Refund processing takes the same installation lock before it can add debt.
     private boolean blockedByDebt(Installation installation, long buyer) {
         return CashbackRefundPolicy.blocksRedemption(db, app, installation.storeId(), buyer);
+    }
+
+    @Override
+    public boolean widgetPaused(Key key) {
+        if (key.shop().platform() != Kind.NUVEMSHOP || !app.equals(key.shop().appId())) {
+            return true;
+        }
+        var scope = installation(key);
+        return db.query("""
+                SELECT 1 FROM cashback_installations
+                WHERE client_id = ? AND store_id = ? AND generation = ? AND revoked_at IS NULL
+                    AND widget_paused_generation = generation
+                """, (row, index) -> true, app, scope.storeId(), scope.generation()).stream().anyMatch(Boolean.TRUE::equals);
     }
 
     private boolean cartHeld(Installation installation, String cart) {

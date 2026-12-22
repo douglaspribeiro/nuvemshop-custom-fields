@@ -82,6 +82,9 @@ final class CashbackCouponReservations {
                 return Optional.empty();
             }
         }
+        if (platform.store().widgetPaused(cart.intent().key())) {
+            return Optional.empty();
+        }
         return Optional.of(new CartQuote(cart.revision(), cart.intent().currency(),
                 cart.availableAfterReplacement(), applicable));
     }
@@ -102,6 +105,7 @@ final class CashbackCouponReservations {
         var cart = verified.get();
         var intent = cart.intent();
         var applicable = cart.applicable();
+        boolean paused = platform.store().widgetPaused(intent.key());
         boolean approved = applicable.signum() > 0 && intent.requested().compareTo(applicable) == 0;
         if (cart.previous() != null) {
             var previous = previousReservation(platform, cart);
@@ -109,14 +113,14 @@ final class CashbackCouponReservations {
                 return Result.of(Status.CHANGED);
             }
             boolean invalid = incompatible(cart, previous.get(), applicable);
-            if (invalid || approved) {
+            if (invalid || (approved && !paused)) {
                 var retirement = retirePrevious(platform, cart, previous.get());
                 if (retirement != Retirement.RETIRED) {
                     return Result.of(retirement == Retirement.BLOCKED ? Status.CHANGED : Status.PENDING);
                 }
             }
-            if (invalid && !previous.get().closed()) {
-                // Removing the old coupon changed the checkout. Obtain a new quote before issuing.
+            if ((invalid || paused) && !previous.get().closed()) {
+                // A changed cart needs a fresh quote. During a pause, keep a compatible coupon in place.
                 return Result.of(Status.CHANGED);
             }
         }
@@ -348,6 +352,7 @@ final class CashbackCouponReservations {
         // Serialize the debt check, bounded provider retirement and release of the hold.
         Retirement retireForReplacement(Intent intent, Key previous, BooleanSupplier retireCoupon);
         Optional<Quote> quote(Intent intent);
+        default boolean widgetPaused(Key key) { return false; }
         Optional<Reservation> prepare(Intent intent);
         Optional<Current> get(Key key);
         boolean attach(Key key, String coupon);
