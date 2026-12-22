@@ -97,6 +97,14 @@ public class CashbackLedger {
                 JOIN cashback_installations i ON i.client_id = c.client_id AND i.store_id = c.store_id
                     AND i.generation = c.generation AND i.revoked_at IS NULL
                 WHERE c.client_id = ? AND c.lifecycle_due_at <= ?
+                    AND NOT EXISTS (
+                        SELECT 1 FROM cashback_redemption_allocations a
+                        JOIN cashback_redemptions r ON r.client_id = a.client_id AND r.store_id = a.store_id
+                            AND r.generation = a.generation AND r.reservation_id = a.reservation_id
+                        WHERE a.client_id = c.client_id AND a.store_id = c.store_id AND a.generation = c.generation
+                            AND a.credit_order_id = c.order_id AND r.checkout_cart IS NOT NULL
+                            AND r.coupon_closed_at IS NULL AND r.state IN ('RESERVED', 'INVALIDATED')
+                    )
                 ORDER BY c.lifecycle_due_at, c.store_id, c.order_id
                 LIMIT 1 FOR UPDATE SKIP LOCKED
                 """, (row, index) -> new DueCredit(row.getLong("store_id"), row.getLong("order_id"),
