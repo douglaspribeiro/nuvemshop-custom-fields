@@ -1,0 +1,108 @@
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="management"
+          th:with="manageUrl=${cashbackStandalone == true} ? @{/cashback/panel/manage} : @{/admin/apps/cashback/manage},
+                   rule=${cashbackRule == null ? null : cashbackRule.settings()}">
+    <p th:if="${cashbackManagementSaved}" role="status" th:text="#{${cashbackManagementSaved}}"></p>
+    <p th:if="${cashbackManagementError}" role="alert" th:text="#{${cashbackManagementError}}"></p>
+    <section class="panel" aria-labelledby="cashback-rule-title">
+        <h2 id="cashback-rule-title" th:text="#{cashback.manage.rules}"></h2>
+        <p id="cashback-rule-help" th:text="#{cashback.manage.rulesHelp}"></p>
+        <p th:if="${cashbackRule == null}" th:text="#{cashback.manage.noRule}"></p>
+        <form method="post" th:action="${manageUrl}" aria-describedby="cashback-rule-help">
+            <input type="hidden" name="csrf" th:value="${cashbackWidgetCsrf}">
+            <input type="hidden" name="action" value="rules">
+            <input type="hidden" name="expectedVersion" th:value="${cashbackRule == null ? 0 : cashbackRule.number()}">
+            <div class="cashback-management-fields">
+                <label>
+                    <span th:text="#{cashback.manage.currency}"></span>
+                    <input name="currency" type="text" required maxlength="3" pattern="[A-Z]{3}"
+                           th:value="${rule?.currency()}">
+                </label>
+                <label>
+                    <span th:text="#{cashback.manage.earn}"></span>
+                    <input name="earn" type="text" inputmode="decimal" required maxlength="8" th:value="${rule?.earnPercent()}">
+                </label>
+                <label>
+                    <span th:text="#{cashback.manage.minimum}"></span>
+                    <input name="minimum" type="text" inputmode="decimal" required maxlength="20" th:value="${rule?.minimumProducts()}">
+                </label>
+                <label>
+                    <span th:text="#{cashback.manage.waiting}"></span>
+                    <input name="waiting" type="number" required min="0" max="3650" th:value="${rule?.waitingDays()}">
+                </label>
+                <label>
+                    <span th:text="#{cashback.manage.validity}"></span>
+                    <input name="validity" type="number" required min="1" max="3650" th:value="${rule?.validityDays()}">
+                </label>
+                <label>
+                    <span th:text="#{cashback.manage.cap}"></span>
+                    <input name="cap" type="text" inputmode="decimal" required maxlength="8" th:value="${rule?.redemptionCapPercent()}">
+                </label>
+            </div>
+            <button class="button primary" type="submit" th:text="#{cashback.manage.saveRules}"></button>
+        </form>
+    </section>
+    <section class="panel" aria-labelledby="cashback-wallet-title">
+        <h2 id="cashback-wallet-title" th:text="#{cashback.manage.wallet}"></h2>
+        <form method="post" th:action="${manageUrl}">
+            <input type="hidden" name="csrf" th:value="${cashbackWidgetCsrf}">
+            <input type="hidden" name="action" value="search">
+            <div class="cashback-management-fields">
+                <label>
+                    <span th:text="#{cashback.manage.query}"></span>
+                    <input name="query" type="text" required maxlength="254" autocomplete="off" aria-describedby="cashback-query-help">
+                </label>
+            </div>
+            <p id="cashback-query-help" th:text="#{cashback.manage.queryHelp}"></p>
+            <button class="button primary" type="submit" th:text="#{cashback.manage.search}"></button>
+        </form>
+        <div th:if="${cashbackWallet != null}" role="status">
+            <p th:if="${cashbackWallet.isEmpty()}" th:text="#{cashback.manage.empty}"></p>
+            <div class="cashback-currency" th:each="item : ${cashbackWallet}">
+                <h3 th:text="${item.currency()}"></h3>
+                <dl class="cashback-metrics" th:with="digits=${item.fractionDigits()}">
+                    <div>
+                        <dt th:text="#{cashback.manage.pending}"></dt>
+                        <dd th:text="${#numbers.formatDecimal(item.pending(), 1, digits)}"></dd>
+                    </div>
+                    <div>
+                        <dt th:text="#{cashback.manage.available}"></dt>
+                        <dd th:text="${#numbers.formatDecimal(item.available(), 1, digits)}"></dd>
+                    </div>
+                    <div>
+                        <dt th:text="#{cashback.manage.redeemed}"></dt>
+                        <dd th:text="${#numbers.formatDecimal(item.redeemed(), 1, digits)}"></dd>
+                    </div>
+                    <div>
+                        <dt th:text="#{cashback.manage.expiration}"></dt>
+                        <dd th:text="${item.nextExpiration() == null} ? #{cashback.manage.noExpiration} :
+                            ${#temporals.format(item.nextExpiration(), 'dd/MM/yyyy HH:mm') + ' UTC'}"></dd>
+                    </div>
+                </dl>
+            </div>
+        </div>
+    </section>
+    <section th:if="${cashbackAdjustmentRef != null}" class="panel" aria-labelledby="cashback-adjust-title">
+        <h2 id="cashback-adjust-title" th:text="#{cashback.manage.adjust}"></h2>
+        <p id="cashback-adjust-help" th:text="#{cashback.manage.adjustHelp}"></p>
+        <form method="post" th:action="${manageUrl}" aria-describedby="cashback-adjust-help">
+            <input type="hidden" name="csrf" th:value="${cashbackWidgetCsrf}">
+            <input type="hidden" name="action" value="adjust">
+            <input type="hidden" name="reference" th:value="${cashbackAdjustmentRef}">
+            <div class="cashback-management-fields">
+                <label>
+                    <span th:text="#{cashback.manage.order}"></span>
+                    <input name="order" type="text" inputmode="numeric" required pattern="[1-9][0-9]{0,18}" maxlength="19">
+                </label>
+                <label>
+                    <span th:text="#{cashback.manage.amount}"></span>
+                    <input name="amount" type="text" required maxlength="21">
+                </label>
+                <label>
+                    <span th:text="#{cashback.manage.reason}"></span>
+                    <textarea name="reason" required maxlength="500" rows="3"></textarea>
+                </label>
+            </div>
+            <button class="button primary" type="submit" th:text="#{cashback.manage.saveAdjustment}"></button>
+        </form>
+    </section>
+</th:block>

@@ -55,6 +55,11 @@ public class CashbackRules {
 
     @Transactional(timeout = 2)
     public Version addVersion(Installation installation, Settings settings) {
+        return addVersion(installation, settings, null);
+    }
+
+    @Transactional(timeout = 2)
+    public Version addVersion(Installation installation, Settings settings, Long expectedVersion) {
         if (!clientId.equals(installation.clientId()) || db.query("""
                 SELECT generation FROM cashback_installations
                 WHERE client_id = ? AND store_id = ? AND generation = ? AND revoked_at IS NULL
@@ -70,6 +75,10 @@ public class CashbackRules {
                 ORDER BY version DESC LIMIT 1 FOR UPDATE
                 """, (row, index) -> new Revision(row.getLong("version"), instant(row, "effective_from")),
                 clientId, installation.storeId(), installation.generation()).stream().findFirst();
+        long current = latest.map(Revision::number).orElse(0L);
+        if (expectedVersion != null && expectedVersion != current) {
+            throw new IllegalStateException("A regra de Cashback foi atualizada em outra sessão");
+        }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (latest.isPresent() && !now.isAfter(latest.get().effectiveFrom())) {
             throw new IllegalStateException("A nova regra precisa vigorar após a versão anterior");
@@ -85,6 +94,10 @@ public class CashbackRules {
                 policy.name(), settings.currency().getCurrencyCode(), settings.earnPercent(), settings.minimumProducts(),
                 settings.waitingDays(), settings.validityDays(), settings.redemptionCapPercent());
         return new Version(installation, version, now, policy, settings);
+    }
+
+    public Optional<Version> current(Installation installation) {
+        return effectiveAt(installation, clock.instant());
     }
 
     Optional<Version> effectiveAt(Installation installation, Instant at) {

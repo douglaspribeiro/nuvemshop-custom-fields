@@ -8,6 +8,8 @@ import br.com.nuvemcustomfields.repository.StoreRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.math.BigDecimal;
+import java.util.Currency;
 import java.util.UUID;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
@@ -29,12 +31,17 @@ class CashbackPanelController {
     private final CashbackPanelAccess access;
     private final StoreRepository stores;
     private final CashbackOAuth oauth;
+    private final CashbackRules rules;
+    private final CashbackWallet wallet;
 
-    CashbackPanelController(CashbackPanelAccess access, StoreRepository stores, CashbackOAuth oauth, CashbackDashboard dashboard) {
+    CashbackPanelController(CashbackPanelAccess access, StoreRepository stores, CashbackOAuth oauth,
+                            CashbackDashboard dashboard, CashbackRules rules, CashbackWallet wallet) {
         this.access = access;
         this.stores = stores;
         this.oauth = oauth;
         this.dashboard = dashboard;
+        this.rules = rules;
+        this.wallet = wallet;
     }
 
     @GetMapping(CashbackPanelAccess.PATH)
@@ -72,6 +79,94 @@ class CashbackPanelController {
     Object ownWidget(HttpServletRequest request, HttpServletResponse response, Model model, RedirectAttributes redirect,
                      @RequestParam(required = false) String csrf, @RequestParam boolean paused) {
         return updateWidget(request, response, model, redirect, csrf, paused, true);
+    }
+
+    @PostMapping({CashbackPanelAccess.PATH + "/manage", CashbackPanelAccess.OWN_PATH + "/manage"})
+    Object manage(HttpServletRequest request, HttpServletResponse response, Model model, RedirectAttributes redirect,
+                  @RequestParam(required = false) String csrf, @RequestParam String action, ManagementForm form) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        boolean own = request.getRequestURI().equals(request.getContextPath() + CashbackPanelAccess.OWN_PATH + "/manage");
+        var session = request.getSession(false);
+        var decision = own ? ownAccess(request) : access.check(session);
+        if (own) {
+            request.setAttribute(AppLocaleResolver.REQUEST_KEY, StoreLocale.forLanguageHeader(request.getLocale()));
+            model.addAttribute("cashbackStandalone", true);
+        }
+        if (decision != CashbackPanelAccess.Decision.ALLOWED) {
+            return unavailable(response, model, decision);
+        }
+        var scope = own ? ownInstallation(session) : access.installation(MerchantUiModelInterceptor.storeId(session));
+        if (!(session.getAttribute(ACTION_TOKEN) instanceof WidgetToken token)
+                || !token.scope().equals(scope) || !token.value().equals(csrf)) {
+            return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
+        }
+        if (!own) {
+            var store = stores.findActiveByStoreId(scope.storeId());
+            if (store.isEmpty()) {
+                return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
+            }
+            model.addAttribute("store", store.get());
+        }
+
+        try {
+            switch (action) {
+                case "search" -> {
+                    model.addAttribute("cashbackWallet", wallet.search(scope, form.query()));
+                    return panelView(session, scope, response, model);
+                }
+                case "rules" -> rules.addVersion(scope, form.settings(), form.expectedVersion());
+                case "adjust" -> {
+                    if (!access.canAdjust(scope)) {
+                        return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
+                    }
+                    if (form.order() == null || form.reference() == null || form.reference().length() != 36) {
+                        throw new IllegalArgumentException();
+                    }
+                    wallet.adjust(scope, "merchant:" + scope.storeId(), NuvemshopCashbackOrders.legacyId(form.order()),
+                            UUID.fromString(form.reference()), decimal(form.amount()), form.reason());
+                }
+                default -> throw new IllegalArgumentException();
+            }
+        } catch (SecurityException ex) {
+            return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
+        } catch (IllegalArgumentException | ArithmeticException ex) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            model.addAttribute("cashbackManagementError", "cashback.manage.invalid." + switch (action) {
+                case "rules", "adjust" -> action;
+                default -> "search";
+            });
+            return panelView(session, scope, response, model);
+        } catch (IllegalStateException ex) {
+            response.setStatus(HttpServletResponse.SC_CONFLICT);
+            model.addAttribute("cashbackManagementError", "cashback.manage.conflict");
+            return panelView(session, scope, response, model);
+        } catch (DataAccessException ex) {
+            return unavailable(response, model, CashbackPanelAccess.Decision.UNAVAILABLE);
+        }
+        redirect.addFlashAttribute("cashbackManagementSaved", "cashback.manage.saved." + action);
+        var view = new RedirectView(own ? CashbackPanelAccess.OWN_PATH : CashbackPanelAccess.PATH, true);
+        view.setStatusCode(HttpStatus.SEE_OTHER);
+        return view;
+    }
+
+    private static BigDecimal decimal(String value) {
+        if (value == null || !value.matches("-?[0-9]{1,15}([.,][0-9]{1,4})?")) {
+            throw new IllegalArgumentException();
+        }
+        return new BigDecimal(value.replace(',', '.'));
+    }
+
+    record ManagementForm(String query, String currency, String earn, String minimum, Integer waiting,
+                          Integer validity, String cap, Long expectedVersion, String order, String reference,
+                          String amount, String reason) {
+        CashbackRules.Settings settings() {
+            if (currency == null || !currency.matches("[A-Z]{3}") || waiting == null || validity == null
+                    || waiting > 3650 || validity > 3650 || expectedVersion == null || expectedVersion < 0) {
+                throw new IllegalArgumentException();
+            }
+            return new CashbackRules.Settings(Currency.getInstance(currency), decimal(earn), decimal(minimum),
+                    waiting, validity, decimal(cap));
+        }
     }
 
     private Object updateWidget(HttpServletRequest request, HttpServletResponse response, Model model,
@@ -117,6 +212,10 @@ class CashbackPanelController {
     private String panelView(HttpSession session, CashbackOAuth.Installation scope, HttpServletResponse response, Model model) {
         try {
             model.addAttribute("cashbackDashboard", dashboard.load(scope));
+            model.addAttribute("cashbackRule", rules.current(scope).orElse(null));
+            if (access.canAdjust(scope)) {
+                model.addAttribute("cashbackAdjustmentRef", UUID.randomUUID().toString());
+            }
         } catch (DataAccessException ex) {
             return unavailable(response, model, CashbackPanelAccess.Decision.UNAVAILABLE);
         }

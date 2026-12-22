@@ -24,5 +24,12 @@ record CashbackPanelProperties(boolean enabled, Map<Long, TestSubscription> test
         }
     }
 
-    record TestSubscription(String clientId, long generation, Instant validUntil) {}
+    record TestSubscription(String clientId, long generation, Instant validUntil, boolean walletAdjustments) {
+        @org.springframework.boot.context.properties.bind.ConstructorBinding
+        TestSubscription {}
+
+        TestSubscription(String clientId, long generation, Instant validUntil) {
+            this(clientId, generation, validUntil, false);
+        }
+    }
 }
