@@ -11,6 +11,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -27,6 +29,27 @@ import org.thymeleaf.web.servlet.JakartaServletWebApplication;
 class ConversionEditorTest {
     private final ConversionCampaigns campaigns = mock(ConversionCampaigns.class);
     private final ConversionEditor editor = new ConversionEditor(campaigns);
+
+    @ParameterizedTest
+    @EnumSource(ConversionFixture.class)
+    void keepsUnverifiedDiscountModesOutOfTheCampaignSubmission(ConversionFixture region) {
+        var request = signedIn(region);
+        var grant = ConversionSession.require(request);
+        var model = new ExtendedModelMap();
+        when(campaigns.editPage(grant, null)).thenReturn(new ConversionCampaigns.Panel(owner(region), List.of()));
+
+        var html = render(editor.edit(null, request, model), request, model);
+        var start = html.indexOf("<fieldset disabled aria-describedby=\"conversion-discounts-help\">");
+        assertThat(start).isNotNegative();
+        var section = html.substring(start, html.indexOf("</fieldset>", start));
+        assertThat(section).doesNotContain("name=");
+        assertThat(section.split("<input type=\"checkbox\" disabled>", -1)).hasSize(4);
+        if (region == ConversionFixture.BR) {
+            assertThat(section).contains("Indisponíveis", "Kit fixo", "Combo de produtos variados", "Desconto por quantidade");
+        } else {
+            assertThat(section).contains("No disponibles", "Kit fijo", "Combo de productos variados", "Descuento por cantidad");
+        }
+    }
 
     @Test
     void nativeMerchantSessionAloneCannotOpenTheCampaignPanel() {
