@@ -1,0 +1,218 @@
+package br.com.nuvemcustomfields.cashback;
+
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Credit;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Current;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Intent;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Key;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Reservation;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Store;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Terms;
+import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
+import br.com.nuvemcustomfields.cashback.CashbackPlatform.Kind;
+import java.nio.charset.StandardCharsets;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Currency;
+import java.util.Optional;
+import java.util.function.Supplier;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+final class NuvemshopCashbackReservationStore implements Store {
+    private final JdbcTemplate db;
+    private final CashbackRules rules;
+    private final String app;
+    private final TransactionTemplate transactions;
+
+    NuvemshopCashbackReservationStore(JdbcTemplate db, CashbackRules rules, String app,
+            PlatformTransactionManager manager) {
+        this.db = db;
+        this.rules = rules;
+        this.app = app;
+        transactions = new TransactionTemplate(manager);
+        transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        transactions.setTimeout(3);
+    }
+
+    @Override
+    public Optional<Reservation> prepare(Intent intent, Instant now) {
+        return inScope(intent.key(), () -> prepare(intent, installation(intent.key()), now));
+    }
+
+    private Optional<Reservation> prepare(Intent intent, Installation installation, Instant now) {
+        if (!lockInstallation(installation)) {
+            return Optional.empty();
+        }
+        var existing = read(intent.key(), installation, true, now);
+        if (existing.isPresent()) {
+            return existing.map(Current::reservation).filter(intent::matches);
+        }
+
+        long buyer = NuvemshopCashbackOrders.legacyId(intent.buyer());
+        if (cartHeld(installation, intent.cart())) {
+            return Optional.empty();
+        }
+        var policy = rules.effectiveAt(installation, now).map(CashbackRules.Version::settings);
+        if (policy.isEmpty() || !policy.get().currency().equals(intent.currency())) {
+            return Optional.empty();
+        }
+        var available = db.query("""
+                SELECT c.order_id, c.expires_at, c.remaining_amount - COALESCE((
+                    SELECT SUM(a.amount)
+                    FROM cashback_redemption_allocations a
+                    JOIN cashback_redemptions r ON r.client_id = a.client_id AND r.store_id = a.store_id
+                        AND r.generation = a.generation AND r.reservation_id = a.reservation_id
+                    WHERE a.client_id = c.client_id AND a.store_id = c.store_id AND a.generation = c.generation
+                        AND a.credit_order_id = c.order_id AND r.coupon_closed_at IS NULL
+                        AND (r.state = 'RESERVED' OR (r.state = 'INVALIDATED' AND r.checkout_cart IS NOT NULL))
+                ), 0) AS available
+                FROM cashback_credits c
+                WHERE c.client_id = ? AND c.store_id = ? AND c.generation = ? AND c.customer_id = ?
+                    AND c.currency = ? AND c.state = 'AVAILABLE' AND c.expires_at > ? AND c.remaining_amount > 0
+                ORDER BY c.expires_at, c.order_id
+                FOR UPDATE
+                """, (row, index) -> new Credit(row.getLong("order_id"), row.getBigDecimal("available"),
+                        readInstant(row, "expires_at")), app, installation.storeId(), installation.generation(),
+                buyer, intent.currency().getCurrencyCode(), utc(now));
+        return CashbackCouponReservations.plan(intent, policy.get(), now, available).map(plan -> {
+            var terms = plan.terms();
+            String reservation = intent.key().request().toString();
+            db.update("""
+                    INSERT INTO cashback_redemptions
+                    (client_id, store_id, generation, reservation_id, customer_id, currency, state,
+                        checkout_cart, checkout_session, discount_amount, minimum_products, coupon_expires_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'RESERVED', ?, ?, ?, ?, ?)
+                    """, app, installation.storeId(), installation.generation(), reservation, buyer,
+                    terms.currency().getCurrencyCode(), bytes(terms.cart()), bytes(terms.session()), terms.discount(),
+                    terms.minimumBase(), utc(terms.expiresAt()));
+            for (var allocation : plan.allocations()) {
+                db.update("""
+                        INSERT INTO cashback_redemption_allocations
+                        (client_id, store_id, generation, reservation_id, credit_order_id, amount)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """, app, installation.storeId(), installation.generation(), reservation,
+                        allocation.order(), allocation.amount());
+            }
+            return new Reservation(intent.key(), terms, null, false);
+        });
+    }
+
+    private boolean cartHeld(Installation installation, String cart) {
+        return !db.query("""
+                SELECT reservation_id FROM cashback_redemptions
+                WHERE client_id = ? AND store_id = ? AND generation = ? AND checkout_cart = ?
+                    AND coupon_closed_at IS NULL AND state IN ('RESERVED', 'INVALIDATED')
+                LIMIT 1 FOR UPDATE
+                """, (row, index) -> row.getString(1), app, installation.storeId(), installation.generation(),
+                bytes(cart)).isEmpty();
+    }
+
+    @Override
+    public Optional<Current> get(Key key, Instant now) {
+        return inScope(key, () -> {
+            var installation = installation(key);
+            return read(key, installation, lockInstallation(installation), now);
+        });
+    }
+
+    @Override
+    public boolean attach(Key key, String coupon, Instant now) {
+        return inScope(key, () -> {
+            var installation = installation(key);
+            var current = read(key, installation, lockInstallation(installation), now).filter(Current::usable);
+            if (current.isEmpty()) {
+                return Optional.of(false);
+            }
+            String existing = current.get().reservation().coupon();
+            if (existing != null) {
+                return Optional.of(existing.equals(coupon));
+            }
+            int changed = db.update("""
+                    UPDATE cashback_redemptions SET coupon_reference = ?
+                    WHERE client_id = ? AND store_id = ? AND generation = ? AND reservation_id = ?
+                    """, bytes(coupon), app, installation.storeId(), installation.generation(), key.request().toString());
+            return Optional.of(changed == 1);
+        }).orElse(false);
+    }
+
+    @Override
+    public void close(Key key, Instant now) {
+        inScope(key, () -> {
+            var installation = installation(key);
+            lockInstallation(installation);
+            db.update("""
+                    UPDATE cashback_redemptions
+                    SET coupon_closed_at = ?, state = IF(state = 'RESERVED', 'RELEASED', state)
+                    WHERE client_id = ? AND store_id = ? AND generation = ? AND reservation_id = ?
+                        AND checkout_cart IS NOT NULL AND coupon_closed_at IS NULL
+                        AND state IN ('RESERVED', 'INVALIDATED')
+                    """, utc(now), app, installation.storeId(), installation.generation(), key.request().toString());
+            return Optional.empty();
+        });
+    }
+
+    private Optional<Current> read(Key key, Installation installation, boolean active, Instant now) {
+        return db.query("""
+                SELECT customer_id, checkout_cart, checkout_session, currency, discount_amount,
+                    minimum_products, coupon_expires_at, coupon_reference, coupon_closed_at, state
+                FROM cashback_redemptions
+                WHERE client_id = ? AND store_id = ? AND generation = ? AND reservation_id = ?
+                    AND checkout_cart IS NOT NULL
+                FOR UPDATE
+                """, (row, index) -> {
+                    var terms = new Terms(Long.toString(row.getLong("customer_id")), text(row, "checkout_cart"),
+                            text(row, "checkout_session"), Currency.getInstance(row.getString("currency")),
+                            row.getBigDecimal("discount_amount"), row.getBigDecimal("minimum_products"), 1,
+                            readInstant(row, "coupon_expires_at"));
+                    String state = row.getString("state");
+                    boolean reserved = "RESERVED".equals(state);
+                    boolean closed = row.getObject("coupon_closed_at") != null
+                            || (!reserved && !"INVALIDATED".equals(state));
+                    var reservation = new Reservation(key, terms, text(row, "coupon_reference"), closed);
+                    return new Current(reservation, active && reserved && !closed && terms.expiresAt().isAfter(now));
+                }, app, installation.storeId(), installation.generation(), key.request().toString()).stream().findFirst();
+    }
+
+    private boolean lockInstallation(Installation installation) {
+        return db.query("""
+                SELECT generation, revoked_at FROM cashback_installations
+                WHERE client_id = ? AND store_id = ? FOR UPDATE
+                """, (row, index) -> row.getLong("generation") == installation.generation()
+                        && row.getObject("revoked_at") == null, app, installation.storeId())
+                .stream().findFirst().orElse(false);
+    }
+
+    private <T> Optional<T> inScope(Key key, Supplier<Optional<T>> work) {
+        if (key.shop().platform() != Kind.NUVEMSHOP || !app.equals(key.shop().appId())) {
+            return Optional.empty();
+        }
+        return transactions.execute(status -> work.get());
+    }
+
+    private Installation installation(Key key) {
+        return new Installation(app, NuvemshopCashbackOrders.legacyId(key.shop().externalId()), key.generation());
+    }
+
+    private static byte[] bytes(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String text(ResultSet row, String column) throws SQLException {
+        byte[] value = row.getBytes(column);
+        return value == null ? null : new String(value, StandardCharsets.UTF_8);
+    }
+
+    private static LocalDateTime utc(Instant instant) {
+        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+    }
+
+    private static Instant readInstant(ResultSet row, String column) throws SQLException {
+        return row.getObject(column, LocalDateTime.class).toInstant(ZoneOffset.UTC);
+    }
+}

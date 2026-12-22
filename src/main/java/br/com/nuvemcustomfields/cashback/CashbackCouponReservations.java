@@ -1,0 +1,231 @@
+package br.com.nuvemcustomfields.cashback;
+
+import br.com.nuvemcustomfields.cashback.CashbackPlatform.Kind;
+import br.com.nuvemcustomfields.cashback.CashbackPlatform.Shop;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Currency;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+final class CashbackCouponReservations {
+    private final boolean enabled;
+    private final Clock clock;
+    private final Map<Kind, Platform> platforms;
+
+    CashbackCouponReservations(boolean enabled, Clock clock, Map<Kind, Platform> platforms) {
+        this.enabled = enabled;
+        this.clock = clock;
+        this.platforms = Map.copyOf(platforms);
+    }
+
+    Result reserve(Shop shop, String checkoutProof) {
+        if (!enabled) {
+            return Result.of(Status.DISABLED);
+        }
+        var platform = platforms.get(shop.platform());
+        if (platform == null || !platform.supports(shop)) {
+            return Result.of(Status.UNAVAILABLE);
+        }
+        // The adapter verifies the buyer, installation and quoted amount against the current checkout.
+        var intent = platform.verify(shop, checkoutProof).filter(verified -> shop.equals(verified.key().shop()));
+        if (intent.isEmpty()) {
+            return Result.of(Status.DENIED);
+        }
+        return platform.store().prepare(intent.get(), now())
+                .map(reservation -> resolve(platform, reservation.key(), true))
+                .orElseGet(() -> Result.of(Status.DENIED));
+    }
+
+    // Retries can also be driven from a stored key without retaining a buyer credential or proof.
+    Result reconcile(Key key) {
+        if (!enabled) {
+            return Result.of(Status.DISABLED);
+        }
+        var platform = platforms.get(key.shop().platform());
+        if (platform == null || !platform.supports(key.shop())) {
+            return Result.of(Status.UNAVAILABLE);
+        }
+        return resolve(platform, key, false);
+    }
+
+    private Result resolve(Platform platform, Key key, boolean verified) {
+        var current = platform.store().get(key, now());
+        if (current.isEmpty() || current.get().reservation().closed()) {
+            return Result.of(Status.DENIED);
+        }
+        var reservation = current.get().reservation();
+        if (!current.get().usable()) {
+            return retire(platform, key);
+        }
+        if (reservation.coupon() != null) {
+            return new Result(Status.ISSUED, reservation.coupon(), reservation.terms());
+        }
+
+        try {
+            var outcome = verified ? platform.issue(key, reservation.terms()) : platform.lookup(key);
+            return switch (outcome) {
+                case Issued(var coupon, var terms) -> {
+                    if (!reservation.terms().equals(terms) || !validReference(coupon)) {
+                        yield Result.of(Status.PENDING);
+                    }
+                    if (!platform.store().attach(key, coupon, now())) {
+                        yield retire(platform, key);
+                    }
+                    yield new Result(Status.ISSUED, coupon, reservation.terms());
+                }
+                case NoCoupon ignored -> {
+                    platform.store().close(key, now());
+                    yield Result.of(Status.DENIED);
+                }
+                case Unknown ignored -> Result.of(Status.PENDING);
+            };
+        } catch (CouponUnavailable unavailable) {
+            return Result.of(Status.PENDING);
+        }
+    }
+
+    private Result retire(Platform platform, Key key) {
+        try {
+            if (platform.retire(key)) {
+                platform.store().close(key, now());
+                return Result.of(Status.DENIED);
+            }
+        } catch (CouponUnavailable unavailable) {
+            return Result.of(Status.PENDING);
+        }
+        return Result.of(Status.PENDING);
+    }
+
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    enum Status { DISABLED, UNAVAILABLE, DENIED, PENDING, ISSUED }
+
+    record Result(Status status, String coupon, Terms terms) {
+        static Result of(Status status) {
+            return new Result(status, null, null);
+        }
+    }
+
+    record Key(Shop shop, long generation, UUID request) {
+        Key {
+            Objects.requireNonNull(shop);
+            Objects.requireNonNull(request);
+            if (generation < 1) {
+                throw new IllegalArgumentException("Geração da instalação inválida");
+            }
+        }
+    }
+
+    record Intent(Key key, String buyer, String cart, String session, Currency currency,
+            BigDecimal eligibleBase, BigDecimal requested) {
+        Intent {
+            Objects.requireNonNull(key);
+            if (!validReference(buyer) || !validReference(cart) || !validReference(session)) {
+                throw new IllegalArgumentException("Contexto do checkout inválido");
+            }
+            eligibleBase = CashbackCalculation.money(eligibleBase, currency);
+            requested = CashbackCalculation.money(requested, currency);
+        }
+
+        boolean matches(Reservation reservation) {
+            return buyer.equals(reservation.terms().buyer()) && cart.equals(reservation.terms().cart())
+                    && session.equals(reservation.terms().session()) && currency.equals(reservation.terms().currency())
+                    && requested.equals(reservation.terms().discount())
+                    && eligibleBase.compareTo(reservation.terms().minimumBase()) >= 0;
+        }
+    }
+
+    record Terms(String buyer, String cart, String session, Currency currency, BigDecimal discount,
+            BigDecimal minimumBase, int maximumUses, Instant expiresAt) {
+        Terms {
+            discount = CashbackCalculation.money(discount, currency);
+            minimumBase = CashbackCalculation.money(minimumBase, currency);
+        }
+    }
+
+    record Reservation(Key key, Terms terms, String coupon, boolean closed) {}
+
+    record Current(Reservation reservation, boolean usable) {}
+
+    record Credit(long order, BigDecimal available, Instant expiresAt) {}
+    record Allocation(long order, BigDecimal amount) {}
+    record Plan(Terms terms, List<Allocation> allocations) {}
+
+    // Credits arrive locked, in expiration order, with existing holds already deducted.
+    static Optional<Plan> plan(Intent intent, CashbackRules.Settings rule, Instant now, List<Credit> credits) {
+        if (intent.requested().signum() <= 0 || !rule.currency().equals(intent.currency())) {
+            return Optional.empty();
+        }
+        var ceiling = CashbackCalculation.redemptionCeiling(
+                rule, intent.currency(), intent.eligibleBase(), intent.requested());
+        if (intent.requested().compareTo(ceiling) > 0) {
+            return Optional.empty();
+        }
+
+        var remaining = intent.requested();
+        var expiry = now.plus(24, ChronoUnit.HOURS);
+        var allocations = new ArrayList<Allocation>();
+        for (var credit : credits) {
+            if (credit.available().signum() <= 0 || !credit.expiresAt().isAfter(now)) {
+                continue;
+            }
+            var amount = remaining.min(credit.available());
+            allocations.add(new Allocation(credit.order(), amount));
+            remaining = remaining.subtract(amount);
+            if (credit.expiresAt().isBefore(expiry)) {
+                expiry = credit.expiresAt();
+            }
+            if (remaining.signum() == 0) {
+                var minimum = CashbackCalculation.minimumBaseForDiscount(rule, intent.requested()).orElseThrow();
+                return Optional.of(new Plan(new Terms(intent.buyer(), intent.cart(), intent.session(), intent.currency(),
+                        intent.requested(), minimum, 1, expiry), List.copyOf(allocations)));
+            }
+        }
+        return Optional.empty();
+    }
+
+    static boolean validReference(String reference) {
+        return reference != null && !reference.isBlank() && StandardCharsets.UTF_8.newEncoder().canEncode(reference)
+                && reference.getBytes(StandardCharsets.UTF_8).length <= 512;
+    }
+
+    interface Store {
+        Optional<Reservation> prepare(Intent intent, Instant now);
+        Optional<Current> get(Key key, Instant now);
+        boolean attach(Key key, String coupon, Instant now);
+        void close(Key key, Instant now);
+    }
+
+    interface Platform {
+        // Only true if the platform enforces these terms, including buyer/session binding.
+        boolean supports(Shop shop);
+        Optional<Intent> verify(Shop shop, String checkoutProof);
+        Store store();
+
+        // Idempotent for the full key, including concurrent calls and unknown prior results.
+        Issue issue(Key key, Terms terms) throws CouponUnavailable;
+
+        // Reconciliation may discover an existing coupon. It never creates one.
+        Issue lookup(Key key) throws CouponUnavailable;
+
+        // True proves there is no payable order pending and no possible current or future use/issue.
+        boolean retire(Key key) throws CouponUnavailable;
+    }
+
+    sealed interface Issue permits Issued, NoCoupon, Unknown {}
+    record Issued(String coupon, Terms terms) implements Issue {}
+    // Definitive failure: issuance for this key has been sealed, with no coupon or pending use.
+    record NoCoupon() implements Issue {}
+    record Unknown() implements Issue {}
+    static final class CouponUnavailable extends RuntimeException {}
+}
