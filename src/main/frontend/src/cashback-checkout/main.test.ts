@@ -333,4 +333,55 @@ describe("Checkout Cashback", () => {
     expect(f.text()).not.toContain("Cashback aplicado ao pedido.");
     expect(f.apply).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps a pending application when cart:update repeats the same cart state", async () => {
+    const f = fixture();
+    const pending = deferred<"applied">();
+    f.apply.mockReturnValueOnce(pending.promise);
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    const signal = f.apply.mock.calls[0][3];
+
+    f.change(state(), "cart:update");
+
+    expect(signal.aborted).toBe(false);
+    expect(f.quote).toHaveBeenCalledTimes(1);
+    expect(f.text()).toContain("Aplicando cashback");
+    expect(f.button("Aplicando cashback…").disabled).toBe(true);
+
+    pending.resolve("applied");
+    await vi.waitFor(() => expect(f.text()).toContain("Cashback aplicado ao pedido."));
+    expect(f.quote).toHaveBeenCalledTimes(1);
+    expect(f.apply).toHaveBeenCalledTimes(1);
+    expect(f.ui.get("corner_bottom_right")?.type).toBe("toastRoot");
+  });
+
+  it("cancels a pending application and re-quotes when cart:update has a real change", async () => {
+    const f = fixture();
+    const pending = deferred<"applied">();
+    f.apply.mockReturnValueOnce(pending.promise);
+    f.quote.mockResolvedValueOnce(QUOTE)
+      .mockResolvedValueOnce({ ...QUOTE, id: "quote-new", applicableMinor: "1800" });
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    const signal = f.apply.mock.calls[0][3];
+    const initial = state();
+    const changed = {
+      ...initial,
+      cart: { ...initial.cart, items: [{ id: 123, quantity: 2 }], prices: { subtotal: 9000, total: 10500 } },
+    } as unknown as NubeSDKState;
+
+    f.change(changed, "cart:update");
+
+    expect(signal.aborted).toBe(true);
+    await vi.waitFor(() => expect(f.text().replace(/\s/g, " ")).toContain("R$ 18,00"));
+    expect(f.quote).toHaveBeenCalledTimes(2);
+    pending.resolve("applied");
+    await Promise.resolve();
+    expect(f.text()).not.toContain("Cashback aplicado ao pedido.");
+    expect(f.button("Usar cashback")).toBeDefined();
+    expect(f.ui.has("corner_bottom_right")).toBe(false);
+  });
 });
