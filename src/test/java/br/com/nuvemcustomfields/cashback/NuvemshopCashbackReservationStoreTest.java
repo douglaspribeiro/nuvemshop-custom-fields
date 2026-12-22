@@ -106,6 +106,27 @@ class NuvemshopCashbackReservationStoreTest {
     }
 
     @Test
+    void readsPauseUnderInstallationLockAndPreservesOnlyTheAdmittedReplacement() {
+        activeInstallation();
+        available(amount("20"));
+        when(db.query(contains("widget_paused_generation = generation"), anyMapper(), eq(APP), eq(SHOP), eq(GENERATION)))
+                .thenReturn(List.of(), List.of(true), List.of(true));
+
+        var admission = store.admitReplacement(INTENT).orElseThrow();
+        var order = inOrder(db, manager);
+        order.verify(db).query(argThat(sql -> sql.contains("FROM cashback_installations") && sql.contains("FOR UPDATE")),
+                anyMapper(), eq(APP), eq(SHOP));
+        order.verify(db).query(contains("widget_paused_generation = generation"), anyMapper(), eq(APP), eq(SHOP), eq(GENERATION));
+        order.verify(manager).commit(tx);
+        assertThat(store.admitReplacement(INTENT)).isEmpty();
+        assertThat(store.prepare(INTENT)).isEmpty();
+        assertThat(admission.prepare()).isPresent();
+
+        when(db.query(contains("FROM cashback_installations"), anyMapper(), eq(APP), eq(SHOP))).thenReturn(List.of(false));
+        assertThat(admission.prepare()).isEmpty();
+    }
+
+    @Test
     void rollsBackIfAllocationsCannotBePersisted() {
         activeInstallation();
         available(amount("20"));

@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -16,7 +17,10 @@ import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import br.com.nuvemcustomfields.restock.RestockAccess;
 import jakarta.servlet.http.Cookie;
+import java.math.BigDecimal;
 import java.net.URI;
+import java.time.LocalDateTime;
+import java.util.Locale;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -33,12 +37,21 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.ui.ExtendedModelMap;
+import org.springframework.context.support.ResourceBundleMessageSource;
+import org.springframework.mock.web.MockServletContext;
+import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+import org.springframework.web.servlet.view.RedirectView;
+import org.thymeleaf.context.WebContext;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
+import org.thymeleaf.web.servlet.JakartaServletWebApplication;
 
 class CashbackPanelControllerTest {
     private final CashbackPanelAccess access = mock(CashbackPanelAccess.class);
     private final StoreRepository stores = mock(StoreRepository.class);
     private final CashbackOAuth oauth = mock(CashbackOAuth.class);
-    private final CashbackPanelController controller = new CashbackPanelController(access, stores, oauth);
+    private final CashbackDashboard dashboard = mock(CashbackDashboard.class);
+    private final CashbackPanelController controller = new CashbackPanelController(access, stores, oauth, dashboard);
     private final FeatureAppsMenuModelAdvice menu = new FeatureAppsMenuModelAdvice(
             mock(FeatureAccessProperties.class), mock(RestockAccess.class), access);
 
@@ -48,6 +61,7 @@ class CashbackPanelControllerTest {
         var store = new Store();
         store.setStoreId(991L);
         when(access.check(request.getSession(false))).thenReturn(CashbackPanelAccess.Decision.ALLOWED);
+        when(access.installation(991L)).thenReturn(new CashbackOAuth.Installation("721", 991L, 2L));
         when(stores.findActiveByStoreId(991L)).thenReturn(Optional.of(store));
         assertThat(menu.cashbackPanelVisible(request)).isTrue();
 
@@ -95,7 +109,7 @@ class CashbackPanelControllerTest {
 
         var install = new CashbackInstallController(oauth, settings);
         var panel = new CashbackPanelController(new CashbackPanelAccess(db, registry.getBeanProvider(CashbackOAuth.class),
-                settings, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth);
+                settings, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth, dashboard);
         var callback = new MockHttpServletRequest("GET", "/cashback/oauth/callback");
         secure(callback);
         callback.addParameter("code", "code");
@@ -123,6 +137,61 @@ class CashbackPanelControllerTest {
         assertThat(panel.ownPanel(direct, response, new ExtendedModelMap())).isEqualTo("cashback/unavailable");
         assertThat(response.getStatus()).isEqualTo(403);
         verifyNoInteractions(stores);
+    }
+
+    @Test
+    void widgetUpdateRejectsForgedTokenAndStaleInstallationBeforeWriting() {
+        var request = request(CashbackPanelAccess.PATH);
+        var scope = new CashbackOAuth.Installation("721", 991L, 2L);
+        var store = new Store();
+        store.setStoreId(991L);
+        when(stores.findActiveByStoreId(991L)).thenReturn(Optional.of(store));
+        when(access.check(request.getSession())).thenReturn(CashbackPanelAccess.Decision.ALLOWED);
+        when(access.installation(991L)).thenReturn(scope);
+        var model = new ExtendedModelMap();
+        controller.panel(request, new MockHttpServletResponse(), model);
+        var token = model.get("cashbackWidgetCsrf").toString();
+        var response = new MockHttpServletResponse();
+        var redirect = new RedirectAttributesModelMap();
+
+        assertThat(controller.widget(request, response, new ExtendedModelMap(), redirect, "forged", true))
+                .isEqualTo("cashback/unavailable");
+        assertThat(response.getStatus()).isEqualTo(403);
+
+        when(access.installation(991L)).thenReturn(new CashbackOAuth.Installation("721", 991L, 3L));
+        assertThat(controller.widget(request, response, new ExtendedModelMap(), redirect, token, true))
+                .isEqualTo("cashback/unavailable");
+        when(access.installation(991L)).thenReturn(scope);
+        when(dashboard.setPaused(scope, true)).thenReturn(true);
+        assertThat(controller.widget(request, new MockHttpServletResponse(), new ExtendedModelMap(), redirect, token, true))
+                .isInstanceOf(RedirectView.class);
+        verify(dashboard).setPaused(scope, true);
+        assertThat(redirect.getFlashAttributes().get("cashbackWidgetSaved")).isEqualTo(true);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"pt-BR,false,Pausar widget,/admin/apps/cashback/widget", "es-AR,true,Reanudar widget,/cashback/panel/widget"})
+    void rendersLocalizedDashboardWithKeyboardControlAndStatus(String language, boolean own, String action, String path) {
+        var resolver = new ClassLoaderTemplateResolver();
+        resolver.setPrefix("templates/");
+        resolver.setSuffix(".html");
+        resolver.setCharacterEncoding("UTF-8");
+        var messages = new ResourceBundleMessageSource();
+        messages.setBasename("messages");
+        messages.setDefaultEncoding("UTF-8");
+        var engine = new SpringTemplateEngine();
+        engine.setTemplateResolver(resolver);
+        engine.setMessageSource(messages);
+        var servletContext = new MockServletContext();
+        var exchange = JakartaServletWebApplication.buildApplication(servletContext)
+                .buildExchange(new MockHttpServletRequest(servletContext), new MockHttpServletResponse());
+        var context = new WebContext(exchange, Locale.forLanguageTag(language));
+        var metrics = new CashbackDashboard.Metrics("BRL", BigDecimal.TEN, BigDecimal.ONE, BigDecimal.TEN, 1, 1);
+        var start = LocalDateTime.parse("2026-12-01T00:00");
+        context.setVariables(Map.of("cashbackStandalone", own, "cashbackWidgetSaved", true, "cashbackWidgetCsrf", "token",
+                "cashbackDashboard", new CashbackDashboard.Snapshot(start, start.plusMonths(1), List.of(metrics), 5L, own)));
+        assertThat(engine.process("cashback/panel", java.util.Set.of("main"), context))
+                .contains(action, path, "role=\"status\"", "aria-describedby=\"cashback-widget-help\"", "BRL 10,00", "10,0%");
     }
 
     private static MockHttpServletRequest request(String path) {

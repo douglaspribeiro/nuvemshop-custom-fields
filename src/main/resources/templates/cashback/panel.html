@@ -13,9 +13,51 @@
     <section class="page-header">
         <div><h1 th:text="#{cashback.panel.name}">Nuvem Cashback</h1></div>
     </section>
-    <section class="panel" aria-labelledby="cashback-installation-title">
-        <h2 id="cashback-installation-title" th:text="#{cashback.panel.connected}">Instalação conectada</h2>
-        <p th:text="#{cashback.panel.redemptionOff}">O resgate está desativado neste ambiente.</p>
+    <section class="panel" aria-labelledby="cashback-widget-title">
+        <h2 id="cashback-widget-title" th:text="#{cashback.dashboard.widget}"></h2>
+        <p th:if="${cashbackWidgetSaved}" role="status" th:text="#{cashback.dashboard.saved}"></p>
+        <p th:text="${cashbackDashboard.paused} ? #{cashback.dashboard.paused} : #{cashback.dashboard.ready}"></p>
+        <p id="cashback-widget-help" th:text="#{cashback.dashboard.pauseHelp}"></p>
+        <form method="post" th:action="${cashbackStandalone == true} ? @{/cashback/panel/widget} : @{/admin/apps/cashback/widget}">
+            <input type="hidden" name="csrf" th:value="${cashbackWidgetCsrf}">
+            <input type="hidden" name="paused" th:value="${!cashbackDashboard.paused}">
+            <button class="button primary" type="submit" aria-describedby="cashback-widget-help"
+                    th:text="${cashbackDashboard.paused} ? #{cashback.dashboard.resume} : #{cashback.dashboard.pause}"></button>
+        </form>
+    </section>
+    <section class="panel" aria-labelledby="cashback-results">
+        <h2 id="cashback-results" th:text="#{cashback.dashboard.results}"></h2>
+        <p th:text="#{cashback.dashboard.period(${#temporals.format(cashbackDashboard.start, 'dd/MM/yyyy HH:mm:ss')},${#temporals.format(cashbackDashboard.end, 'dd/MM/yyyy HH:mm:ss')})}"></p>
+        <p th:if="${cashbackDashboard.creditLimit != null}"
+           th:text="#{cashback.dashboard.quota(${cashbackDashboard.used()},${cashbackDashboard.creditLimit})}"></p>
+        <p th:if="${cashbackDashboard.creditLimit == null}" th:text="#{cashback.dashboard.quotaUnset}"></p>
+        <p th:if="${cashbackDashboard.metrics.isEmpty()}" th:text="#{cashback.dashboard.empty}"></p>
+        <div th:each="item : ${cashbackDashboard.metrics}" class="cashback-currency">
+            <h3 th:text="${item.currency}"></h3>
+            <dl class="cashback-metrics">
+                <div>
+                    <dt th:text="#{cashback.dashboard.observed}"></dt>
+                    <dd th:text="${item.currency + ' ' + #numbers.formatDecimal(item.observed, 1, item.fractionDigits())}"></dd>
+                </div>
+                <div>
+                    <dt th:text="#{cashback.dashboard.orders}"></dt>
+                    <dd th:text="${item.orderCount}"></dd>
+                </div>
+                <div>
+                    <dt th:text="#{cashback.dashboard.granted}"></dt>
+                    <dd th:text="${item.currency + ' ' + #numbers.formatDecimal(item.granted, 1, item.fractionDigits())}"></dd>
+                </div>
+                <div>
+                    <dt th:text="#{cashback.dashboard.redeemed}"></dt>
+                    <dd th:text="${item.currency + ' ' + #numbers.formatDecimal(item.redeemed, 1, item.fractionDigits())}"></dd>
+                </div>
+                <div th:with="rate=${item.rate()}">
+                    <dt th:text="#{cashback.dashboard.rate}"></dt>
+                    <dd th:text="${rate == null} ? #{cashback.dashboard.rateUnavailable} : ${#numbers.formatDecimal(rate, 1, 1) + '%'}"></dd>
+                </div>
+            </dl>
+        </div>
+        <p th:unless="${cashbackDashboard.metrics.isEmpty()}" th:text="#{cashback.dashboard.method}"></p>
     </section>
 </main>
 <th:block th:replace="~{fragments/merchant-shell :: footer}"></th:block>

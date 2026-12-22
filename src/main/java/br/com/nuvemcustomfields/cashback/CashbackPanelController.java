@@ -7,23 +7,34 @@ import br.com.nuvemcustomfields.i18n.StoreLocale;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import java.util.UUID;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpStatus;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.servlet.view.RedirectView;
 
 @Controller
 @ConditionalOnProperty(name = {"cashback.oauth.enabled", "cashback.panel.enabled"}, havingValue = "true")
 class CashbackPanelController {
+    private static final String ACTION_TOKEN = "cashbackWidgetActionToken";
+    private final CashbackDashboard dashboard;
     private final CashbackPanelAccess access;
     private final StoreRepository stores;
     private final CashbackOAuth oauth;
 
-    CashbackPanelController(CashbackPanelAccess access, StoreRepository stores, CashbackOAuth oauth) {
+    CashbackPanelController(CashbackPanelAccess access, StoreRepository stores, CashbackOAuth oauth, CashbackDashboard dashboard) {
         this.access = access;
         this.stores = stores;
         this.oauth = oauth;
+        this.dashboard = dashboard;
     }
 
     @GetMapping(CashbackPanelAccess.PATH)
@@ -37,7 +48,7 @@ class CashbackPanelController {
             return unavailable(response, model, decision);
         }
         model.addAttribute("store", store);
-        return panelView(model);
+        return panelView(session, access.installation(store.getStoreId()), response, model);
     }
 
     @GetMapping(CashbackPanelAccess.OWN_PATH)
@@ -45,16 +56,80 @@ class CashbackPanelController {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         request.setAttribute(AppLocaleResolver.REQUEST_KEY, StoreLocale.forLanguageHeader(request.getLocale()));
         model.addAttribute("cashbackStandalone", true);
-        var decision = oauth.matchesOrigin(request.isSecure(), request.getServerName(), request.getServerPort())
-                ? access.checkOwnSession(request.getSession(false)) : CashbackPanelAccess.Decision.DENIED;
-        return decision == CashbackPanelAccess.Decision.ALLOWED ? panelView(model) : unavailable(response, model, decision);
+        var session = request.getSession(false);
+        var decision = ownAccess(request);
+        return decision == CashbackPanelAccess.Decision.ALLOWED
+                ? panelView(session, ownInstallation(session), response, model) : unavailable(response, model, decision);
     }
 
-    private String panelView(Model model) {
+    @PostMapping(CashbackPanelAccess.PATH + "/widget")
+    Object widget(HttpServletRequest request, HttpServletResponse response, Model model, RedirectAttributes redirect,
+                  @RequestParam(required = false) String csrf, @RequestParam boolean paused) {
+        return updateWidget(request, response, model, redirect, csrf, paused, false);
+    }
+
+    @PostMapping(CashbackPanelAccess.OWN_PATH + "/widget")
+    Object ownWidget(HttpServletRequest request, HttpServletResponse response, Model model, RedirectAttributes redirect,
+                     @RequestParam(required = false) String csrf, @RequestParam boolean paused) {
+        return updateWidget(request, response, model, redirect, csrf, paused, true);
+    }
+
+    private Object updateWidget(HttpServletRequest request, HttpServletResponse response, Model model,
+                                RedirectAttributes redirect, String csrf, boolean paused, boolean own) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        var session = request.getSession(false);
+        var decision = own ? ownAccess(request) : access.check(session);
+        if (own) {
+            request.setAttribute(AppLocaleResolver.REQUEST_KEY, StoreLocale.forLanguageHeader(request.getLocale()));
+            model.addAttribute("cashbackStandalone", true);
+        }
+        if (decision != CashbackPanelAccess.Decision.ALLOWED) {
+            return unavailable(response, model, decision);
+        }
+        var scope = own ? ownInstallation(session) : access.installation(MerchantUiModelInterceptor.storeId(session));
+        if (!(session.getAttribute(ACTION_TOKEN) instanceof WidgetToken token)
+                || !token.scope().equals(scope) || !token.value().equals(csrf)
+                || (!own && stores.findActiveByStoreId(scope.storeId()).isEmpty())) {
+            return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
+        }
+        try {
+            if (!dashboard.setPaused(scope, paused)) {
+                return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
+            }
+        } catch (DataAccessException ex) {
+            return unavailable(response, model, CashbackPanelAccess.Decision.UNAVAILABLE);
+        }
+        redirect.addFlashAttribute("cashbackWidgetSaved", true);
+        var view = new RedirectView(own ? CashbackPanelAccess.OWN_PATH : CashbackPanelAccess.PATH, true);
+        view.setStatusCode(HttpStatus.SEE_OTHER);
+        return view;
+    }
+
+    private CashbackPanelAccess.Decision ownAccess(HttpServletRequest request) {
+        return oauth.matchesOrigin(request.isSecure(), request.getServerName(), request.getServerPort())
+                ? access.checkOwnSession(request.getSession(false)) : CashbackPanelAccess.Decision.DENIED;
+    }
+
+    private CashbackOAuth.Installation ownInstallation(HttpSession session) {
+        return (CashbackOAuth.Installation) session.getAttribute(CashbackPanelAccess.SESSION_KEY);
+    }
+
+    private String panelView(HttpSession session, CashbackOAuth.Installation scope, HttpServletResponse response, Model model) {
+        try {
+            model.addAttribute("cashbackDashboard", dashboard.load(scope));
+        } catch (DataAccessException ex) {
+            return unavailable(response, model, CashbackPanelAccess.Decision.UNAVAILABLE);
+        }
+        var token = session.getAttribute(ACTION_TOKEN) instanceof WidgetToken current && current.scope().equals(scope)
+                ? current : new WidgetToken(scope, UUID.randomUUID().toString());
+        session.setAttribute(ACTION_TOKEN, token);
+        model.addAttribute("cashbackWidgetCsrf", token.value());
         model.addAttribute("newMerchantUi", true);
         model.addAttribute("cashbackPanelVisible", true);
         return "cashback/panel";
     }
+
+    private record WidgetToken(CashbackOAuth.Installation scope, String value) {}
 
     private String unavailable(HttpServletResponse response, Model model, CashbackPanelAccess.Decision decision) {
         boolean temporary = decision == CashbackPanelAccess.Decision.UNAVAILABLE;

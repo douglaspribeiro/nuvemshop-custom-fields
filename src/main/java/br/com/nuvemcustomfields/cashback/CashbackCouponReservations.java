@@ -62,6 +62,9 @@ final class CashbackCouponReservations {
                 applicable = BigDecimal.ZERO.setScale(applicable.scale());
             }
         }
+        if (platform.store().widgetPaused(cart.intent().key())) {
+            return Optional.empty();
+        }
         return Optional.of(new CartQuote(cart.revision(), cart.intent().currency(),
                 cart.availableAfterReplacement(), applicable));
     }
@@ -83,18 +86,26 @@ final class CashbackCouponReservations {
         var intent = cart.intent();
         var applicable = cart.applicable();
         boolean approved = applicable.signum() > 0 && intent.requested().compareTo(applicable) == 0;
+        ReservationPreparation preparation = () -> platform.store().prepare(intent);
         if (cart.previous() != null) {
             var previous = previousReservation(platform, cart);
             if (previous.isEmpty()) {
                 return Result.of(Status.CHANGED);
             }
-            boolean invalid = incompatible(cart, previous.get(), applicable);
-            if ((invalid || approved) && !retirePrevious(platform, cart, previous.get())) {
-                return Result.of(Status.PENDING);
-            }
-            if (invalid && !previous.get().closed()) {
-                // Removing the old coupon changed the checkout. Obtain a new quote before issuing.
-                return Result.of(Status.CHANGED);
+            if (!previous.get().closed()) {
+                if (incompatible(cart, previous.get(), applicable)) {
+                    return Result.of(retirePrevious(platform, cart, previous.get()) ? Status.CHANGED : Status.PENDING);
+                }
+                if (approved) {
+                    var admitted = platform.store().admitReplacement(intent);
+                    if (admitted.isEmpty()) {
+                        return Result.of(Status.CHANGED);
+                    }
+                    if (!retirePrevious(platform, cart, previous.get())) {
+                        return Result.of(Status.PENDING);
+                    }
+                    preparation = admitted.get();
+                }
             }
         }
         if (!approved) {
@@ -102,7 +113,7 @@ final class CashbackCouponReservations {
         }
 
         try {
-            var reserved = platform.store().prepare(intent);
+            var reserved = preparation.prepare();
             if (reserved.isEmpty()) {
                 return Result.of(Status.CHANGED);
             }
@@ -318,8 +329,17 @@ final class CashbackCouponReservations {
                 && reference.getBytes(StandardCharsets.UTF_8).length <= 512;
     }
 
+    @FunctionalInterface
+    interface ReservationPreparation {
+        Optional<Reservation> prepare();
+    }
+
     interface Store {
+        default boolean widgetPaused(Key key) { return false; }
         Optional<Reservation> prepare(Intent intent);
+
+        // Admit before retiring an existing compatible coupon. Execute only after confirmed retirement.
+        Optional<ReservationPreparation> admitReplacement(Intent intent);
         Optional<Current> get(Key key);
         boolean attach(Key key, String coupon);
         void close(Key key);

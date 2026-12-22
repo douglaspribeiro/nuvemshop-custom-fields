@@ -5,6 +5,7 @@ import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Current;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Intent;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Key;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Reservation;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.ReservationPreparation;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Store;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Terms;
 import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
@@ -54,10 +55,23 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
 
     @Override
     public Optional<Reservation> prepare(Intent intent) {
-        return inScope(intent.key(), () -> prepare(intent, installation(intent.key())));
+        return inScope(intent.key(), () -> prepare(intent, installation(intent.key()), false));
     }
 
-    private Optional<Reservation> prepare(Intent intent, Installation installation) {
+    @Override
+    public Optional<ReservationPreparation> admitReplacement(Intent intent) {
+        var key = intent.key();
+        return inScope(key, () -> {
+            var scope = installation(key);
+            // The widget toggle updates this same installation row. Release the lock before calling the provider.
+            if (!lockInstallation(scope) || widgetPaused(key)) {
+                return Optional.empty();
+            }
+            return Optional.of(() -> inScope(key, () -> prepare(intent, scope, true)));
+        });
+    }
+
+    private Optional<Reservation> prepare(Intent intent, Installation installation, boolean replacementAdmitted) {
         if (!lockInstallation(installation)) {
             return Optional.empty();
         }
@@ -67,7 +81,7 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
         }
 
         long buyer = NuvemshopCashbackOrders.legacyId(intent.buyer());
-        if (cartHeld(installation, intent.cart())) {
+        if ((!replacementAdmitted && widgetPaused(intent.key())) || cartHeld(installation, intent.cart())) {
             return Optional.empty();
         }
         var policy = rules.effectiveAt(installation, now()).map(CashbackRules.Version::settings);
@@ -113,6 +127,19 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
             }
             return new Reservation(intent.key(), terms, null, false);
         });
+    }
+
+    @Override
+    public boolean widgetPaused(Key key) {
+        if (key.shop().platform() != Kind.NUVEMSHOP || !app.equals(key.shop().appId())) {
+            return true;
+        }
+        var scope = installation(key);
+        return db.query("""
+                SELECT 1 FROM cashback_installations
+                WHERE client_id = ? AND store_id = ? AND generation = ? AND revoked_at IS NULL
+                    AND widget_paused_generation = generation
+                """, (row, index) -> true, app, scope.storeId(), scope.generation()).stream().anyMatch(Boolean.TRUE::equals);
     }
 
     private boolean cartHeld(Installation installation, String cart) {
