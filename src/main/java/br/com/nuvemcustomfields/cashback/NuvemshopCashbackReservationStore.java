@@ -6,6 +6,7 @@ import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Intent;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Key;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Quote;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Reservation;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.ReservationPreparation;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Retirement;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Store;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Terms;
@@ -80,10 +81,23 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
 
     @Override
     public Optional<Reservation> prepare(Intent intent) {
-        return inScope(intent.key(), () -> prepare(intent, installation(intent.key())));
+        return inScope(intent.key(), () -> prepare(intent, installation(intent.key()), false));
     }
 
-    private Optional<Reservation> prepare(Intent intent, Installation installation) {
+    @Override
+    public Optional<ReservationPreparation> admitReplacement(Intent intent) {
+        var key = intent.key();
+        return inScope(key, () -> {
+            var scope = installation(key);
+            // The widget toggle updates this same installation row. Release the lock before calling the provider.
+            if (eligibleBuyer(intent, scope).isEmpty() || widgetPaused(key)) {
+                return Optional.empty();
+            }
+            return Optional.of(() -> inScope(key, () -> prepare(intent, scope, true)));
+        });
+    }
+
+    private Optional<Reservation> prepare(Intent intent, Installation installation, boolean replacementAdmitted) {
         var eligible = eligibleBuyer(intent, installation);
         if (eligible.isEmpty()) {
             return Optional.empty();
@@ -94,7 +108,7 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
             return existing.map(Current::reservation).filter(intent::matches);
         }
 
-        if (widgetPaused(intent.key()) || cartHeld(installation, intent.cart())) {
+        if ((!replacementAdmitted && widgetPaused(intent.key())) || cartHeld(installation, intent.cart())) {
             return Optional.empty();
         }
         var policy = effectiveRule(intent, installation);

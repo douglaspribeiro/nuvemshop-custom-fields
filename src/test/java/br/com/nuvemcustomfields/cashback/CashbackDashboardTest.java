@@ -28,10 +28,11 @@ class CashbackDashboardTest {
                     """);
             db.update("""
                     INSERT INTO cashback_credits VALUES
-                    ('app',1,2,1,'BRL',100,'2026-12-01 00:00:00'), ('app',1,2,2,'BRL',50,'2026-12-11 00:00:00'),
+                    ('app',1,2,1,'BRL',100,'2026-11-25 06:00:00'), ('app',1,2,2,'BRL',50,'2026-12-11 00:00:00'),
                     ('app',1,2,3,'ARS',200,'2026-12-11 00:00:00'), ('app',1,1,4,'BRL',500,'2026-12-11 00:00:00'),
                     ('app',2,2,5,'BRL',500,'2026-12-11 00:00:00'), ('other',1,2,6,'BRL',500,'2026-12-11 00:00:00'),
-                    ('app',1,2,7,'BRL',500,'2027-01-01 00:00:00')
+                    ('app',1,2,7,'BRL',500,'2026-12-25 06:00:00'),
+                    ('app',1,2,8,'BRL',500,'2026-11-25 05:59:59')
                     """);
             db.update("""
                     INSERT INTO cashback_redemptions VALUES
@@ -39,7 +40,8 @@ class CashbackDashboardTest {
                     ('app',1,2,'b',12,'BRL','CONSUMED',50,'2026-12-12 00:00:00'),
                     ('app',1,2,'c',13,'BRL','RESERVED',500,'2026-12-12 00:00:00'),
                     ('app',1,2,'d',14,'CLP','CONSUMED',200,'2026-12-12 00:00:00'),
-                    ('app',1,1,'a',15,'BRL','CONSUMED',900,'2026-12-12 00:00:00')
+                    ('app',1,1,'a',15,'BRL','CONSUMED',900,'2026-12-12 00:00:00'),
+                    ('app',1,2,'e',16,'BRL','CONSUMED',400,'2026-12-25 06:00:00')
                     """);
             db.update("""
                     INSERT INTO cashback_redemption_allocations VALUES
@@ -53,10 +55,12 @@ class CashbackDashboardTest {
                     ('app',1,2,12,2,'RESTORATION',50,10), ('app',1,1,1,1,'REVERSAL',100,80)
                     """);
 
-            var cycle = new TestCycle("app", 2, Instant.parse("2026-12-01T00:00:00Z"),
-                    Instant.parse("2027-01-01T00:00:00Z"), 2L);
+            var cycle = new TestCycle("app", 2, Instant.parse("2026-11-25T06:00:00Z"),
+                    Instant.parse("2026-12-25T06:00:00Z"), 2L);
             var dashboard = dashboard(db, Map.of(1L, cycle));
             var snapshot = dashboard.load(SCOPE);
+            assertThat(snapshot.start()).isEqualTo("2026-11-25T06:00:00");
+            assertThat(snapshot.end()).isEqualTo("2026-12-25T06:00:00");
             assertThat(snapshot.used()).isEqualTo(3);
             assertThat(snapshot.creditLimit()).isEqualTo(2);
             assertThat(snapshot.metrics()).extracting(CashbackDashboard.Metrics::currency)
@@ -70,6 +74,9 @@ class CashbackDashboardTest {
             assertThat(snapshot.metrics().get(2).rate()).isNull();
             assertThat(dashboard.load(new Installation("app", 2, 2)).creditLimit()).isNull();
             assertThat(dashboard.load(new Installation("app", 2, 2)).metrics()).hasSize(1);
+            var calendarMonth = dashboard(db, Map.of()).load(SCOPE);
+            assertThat(calendarMonth.metrics().get(1).granted()).isEqualByComparingTo("550");
+            assertThat(calendarMonth.metrics().get(1).observed()).isEqualByComparingTo("800");
         } finally {
             source.shutdown();
         }
