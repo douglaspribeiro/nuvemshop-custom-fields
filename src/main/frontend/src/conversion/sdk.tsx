@@ -74,11 +74,11 @@ export function App(nube: NubeSDK) {
     }
 
     function render() {
-        if (!hasAccess()) return;
         if (!offers.length) {
             nube.clearSlot(SLOT);
             return;
         }
+        if (!hasAccess()) return;
         const report = measure;
         nube.render(SLOT, {
             type: "col", id: "wzhub-conversion-offers", gap: 8, children: offers.map(offer => {
@@ -194,7 +194,7 @@ export function App(nube: NubeSDK) {
             const header = response.headers?.get(ACCESS_REMAINING);
             const remaining = header == null ? Infinity : Number(header);
             if (request !== generation) return;
-            // The duration was computed during this request. Counting from its start is a safe upper limit.
+            // Use the request start to account for elapsed time before the response is processed.
             replaceOffers(loaded, Number.isNaN(remaining) ? 0 : startedAt + remaining);
         } catch {
             if (request !== generation) return;

@@ -195,3 +195,27 @@ it("keeps native navigation and eligible additions available when the measuremen
     expect(app.navigation).toHaveBeenCalledExactlyOnceWith(product.productPath);
     app.emit("cart:add:success", {eventPayload: {id: 0}});
 });
+
+it("clears the visible offer if a refresh returns with its conservative deadline already passed", async () => {
+    vi.useFakeTimers({toFake: ["performance", "setTimeout", "clearTimeout"]});
+    const payload = (ms: string) => ({
+        ...loaded({...product, chooseVariant: false}), headers: new Headers({"X-Conversion-Access-Ms": ms}),
+    } as unknown as Response);
+    let reads = 0;
+    vi.mocked(fetch).mockImplementation(async (_url, options) => {
+        if (options?.method === "POST") return {ok: true} as Response;
+        if (++reads === 1) return payload("15500");
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return payload("200");
+    });
+    const app = harness();
+    await flush();
+    const oldAction = app.action("button")!.onClick as () => void;
+    await vi.advanceTimersByTimeAsync(15_300);
+    expect(reads).toBe(2);
+    expect(app.slot()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(201);
+    oldAction();
+    expect(app.sends).not.toHaveBeenCalled();
+    expect(app.slot()).toBeUndefined();
+});
