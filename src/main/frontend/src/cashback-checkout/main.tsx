@@ -11,7 +11,7 @@ const LOCALES: Readonly<Record<string, string>> = {
   BRL: "pt-BR", ARS: "es-AR", MXN: "es-MX", COP: "es-CO", CLP: "es-CL",
 };
 
-type Checkout = { context: CheckoutContext; coupon: string | null; locale: string };
+type Checkout = { context: CheckoutContext; buyer: number | null; coupon: string | null; locale: string };
 type Quote = { id: string; amounts: QuoteAmounts };
 
 function checkoutFrom(state: NubeSDKState | null): Checkout | undefined {
@@ -26,14 +26,17 @@ function checkoutFrom(state: NubeSDKState | null): Checkout | undefined {
   const code = state?.cart?.coupon?.code;
   const coupon = typeof code === "string" ? code.trim() || null : null;
   if (coupon === null && state?.cart?.prices?.discount_coupon) return;
-  return { context: { storeId, cartId, sessionId, currency }, coupon, locale: LOCALES[currency] };
+  // The SDK buyer ID only invalidates stale UI. The provider never receives it.
+  return { context: { storeId, cartId, sessionId, currency }, buyer: state?.customer?.id ?? null,
+    coupon, locale: LOCALES[currency] };
 }
 
 function sameCheckout(first: Checkout, second: Checkout | undefined) {
   if (!second) return false;
   const a = first.context;
   const b = second.context;
-  return a.storeId === b.storeId && a.cartId === b.cartId && a.sessionId === b.sessionId && a.currency === b.currency;
+  return a.storeId === b.storeId && a.cartId === b.cartId && a.sessionId === b.sessionId
+    && a.currency === b.currency && first.buyer === second.buyer;
 }
 
 function verifyQuote(quote: CheckoutQuote, currency: string): Quote {
@@ -81,7 +84,9 @@ function mount(nube: NubeSDK, provider: CashbackCheckoutProvider) {
         amounts={quote?.amounts}
         onUse={() => { if (quote) void useCashback(checkout, quote, view); }}
         onKeep={() => {
-          if (activeQuote === quote && phase === "confirm") render(checkout, "ready", quote);
+          if (activeQuote === quote && phase === "confirm" && inCurrentCheckout(checkout, true)) {
+            render(checkout, "ready", quote);
+          }
         }}
         onRetry={() => { if (phase === "error") void refresh(safeState(nube)); }}
       />
@@ -107,9 +112,21 @@ function mount(nube: NubeSDK, provider: CashbackCheckoutProvider) {
     return currentRequest;
   }
 
-  async function refresh(state: NubeSDKState | null, buyerChanged = false) {
+  function inCurrentCheckout(checkout: Checkout, checkCoupon: boolean) {
+    const state = safeState(nube);
+    const latest = checkoutFrom(state);
+    if (latest && sameCheckout(checkout, latest) && (!checkCoupon || checkout.coupon === latest.coupon)) return true;
+    void refresh(state, true);
+    return false;
+  }
+
+  function responseIsCurrent(request: AbortController, checkout: Checkout, checkCoupon: boolean) {
+    return currentRequest === request && inCurrentCheckout(checkout, checkCoupon);
+  }
+
+  async function refresh(state: NubeSDKState | null, forceRefresh = false) {
     const checkout = checkoutFrom(state);
-    if (checkout && active && phase === "applying" && sameCheckout(active, checkout) && !buyerChanged) return;
+    if (checkout && active && phase === "applying" && sameCheckout(active, checkout) && !forceRefresh) return;
     clear();
     if (!checkout) return;
     active = checkout;
@@ -117,27 +134,22 @@ function mount(nube: NubeSDK, provider: CashbackCheckoutProvider) {
     render(checkout, "loading");
     try {
       const quote = await withDeadline(request, signal => provider.quote(checkout.context, signal));
-      if (currentRequest !== request) return;
+      if (!responseIsCurrent(request, checkout, true)) return;
       if (!quote) {
         clear();
         return;
       }
       render(checkout, "ready", verifyQuote(quote, checkout.context.currency));
     } catch {
-      if (currentRequest === request) render(checkout, "error");
+      if (responseIsCurrent(request, checkout, true)) render(checkout, "error");
     }
   }
 
   async function useCashback(checkout: Checkout, quote: Quote, from: CheckoutView) {
     if (activeQuote !== quote || phase !== from || (from !== "ready" && from !== "confirm")
         || quote.amounts.applicable === 0n) return;
-    const state = safeState(nube);
-    const latest = checkoutFrom(state);
-    if (!latest || !sameCheckout(checkout, latest) || checkout.coupon !== latest.coupon) {
-      await refresh(state);
-      return;
-    }
-    if (from === "ready" && latest.coupon !== null) {
+    if (!inCurrentCheckout(checkout, true)) return;
+    if (from === "ready" && checkout.coupon !== null) {
       render(checkout, "confirm", quote);
       return;
     }
@@ -147,11 +159,12 @@ function mount(nube: NubeSDK, provider: CashbackCheckoutProvider) {
       const result = await withDeadline(request, signal => provider.apply(
         checkout.context, quote.id, checkout.coupon, signal,
       ));
-      if (currentRequest !== request) return;
+      // A confirmed application can itself change the active coupon.
+      if (!responseIsCurrent(request, checkout, false)) return;
       if (result === "applied") render(checkout, "applied", quote);
       else await refresh(safeState(nube), true);
     } catch {
-      if (currentRequest === request) render(checkout, "error");
+      if (responseIsCurrent(request, checkout, false)) render(checkout, "error");
     }
   }
 

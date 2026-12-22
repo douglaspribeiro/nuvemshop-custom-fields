@@ -23,13 +23,13 @@ function buttons(node: Rendered | string): Rendered[] {
   return node.type === "button" ? [node] : [node.children ?? []].flat().flatMap(buttons);
 }
 
-function state(coupon?: string, currency = "BRL", session = "session-a"): NubeSDKState {
+function state(coupon?: string, currency = "BRL", session = "session-a", buyer = 12): NubeSDKState {
   return {
     location: { page: { type: "checkout", data: { step: "payment" } } },
     cart: { id: "cart-1", coupon: { code: coupon } },
     store: { id: 991, currency },
     session: { id: session },
-    customer: { id: 12, contact: { email: "private@example.test" } },
+    customer: { id: buyer, contact: { email: "private@example.test" } },
   } as unknown as NubeSDKState;
 }
 
@@ -64,8 +64,9 @@ function fixture(initial = state()) {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
-  return { promise, resolve };
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
 }
 
 beforeEach(() => vi.stubGlobal("self", { __APP_DATA__: { id: "test-cashback" } }));
@@ -105,6 +106,7 @@ describe("Checkout Cashback", () => {
     expect(f.apply).toHaveBeenCalledTimes(1);
     expect(f.apply).toHaveBeenCalledWith(expect.objectContaining({ storeId: 991 }),
       "quote-1", null, expect.any(AbortSignal));
+    f.change(state("CASH-1"), "coupon:add:success");
     await vi.waitFor(() => expect(f.text()).toContain("Cashback aplicado ao pedido."));
     expect(f.ui.get("corner_bottom_right")?.type).toBe("toastRoot");
     expect(f.send).not.toHaveBeenCalled();
@@ -165,6 +167,53 @@ describe("Checkout Cashback", () => {
     previous.resolve("applied");
     await vi.waitFor(() => expect(f.ui.has(CHECKOUT)).toBe(false));
     expect(f.ui.has("corner_bottom_right")).toBe(false);
+  });
+
+  it("rechecks the session before displaying a quote when the SDK event arrives late", async () => {
+    const f = fixture();
+    const previous = deferred<CheckoutQuote>();
+    f.quote.mockReturnValueOnce(previous.promise).mockResolvedValue(null);
+    f.start();
+    const next = state(undefined, "BRL", "session-b");
+    f.change(next);
+    previous.resolve(QUOTE);
+
+    await vi.waitFor(() => expect(f.ui.has(CHECKOUT)).toBe(false));
+    expect(f.render.mock.calls.map(([, node]) => content(node)).join()).not.toContain("Saldo disponível");
+    f.change(next, "customer:update");
+    await vi.waitFor(() => expect(f.ui.has(CHECKOUT)).toBe(false));
+    expect(f.quote).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: "session-b" }), expect.any(AbortSignal));
+  });
+
+  it("rechecks the session before announcing a successful application when the SDK event arrives late", async () => {
+    const f = fixture();
+    const previous = deferred<"applied">();
+    f.apply.mockReturnValueOnce(previous.promise);
+    f.quote.mockResolvedValueOnce(QUOTE).mockResolvedValue(null);
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    const next = state(undefined, "BRL", "session-b");
+    f.change(next);
+    previous.resolve("applied");
+
+    await vi.waitFor(() => expect(f.ui.has(CHECKOUT)).toBe(false));
+    expect(f.render.mock.calls.some(([slot]) => slot === "corner_bottom_right")).toBe(false);
+    f.change(next, "customer:update");
+    await vi.waitFor(() => expect(f.ui.has(CHECKOUT)).toBe(false));
+    expect(f.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("suppresses a late failure when the buyer changes without changing the cart or session ID", async () => {
+    const f = fixture();
+    const previous = deferred<CheckoutQuote>();
+    f.quote.mockReturnValueOnce(previous.promise).mockResolvedValue(null);
+    f.start();
+    f.change(state(undefined, "BRL", "session-a", 99));
+    previous.reject(new Error("Falha da sessão anterior"));
+
+    await vi.waitFor(() => expect(f.ui.has(CHECKOUT)).toBe(false));
+    expect(f.render.mock.calls.some(([slot]) => slot === "corner_bottom_right")).toBe(false);
   });
 
   it("shows the empty state in Spanish and respects a zero-decimal currency", async () => {
