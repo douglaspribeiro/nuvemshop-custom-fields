@@ -1,0 +1,20 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="#{cashback.panel.unavailable}">Cashback indisponível</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+    <link rel="stylesheet" th:href="@{/styles/merchant-app-theme.css(v=${assetVersion})}">
+    <link rel="stylesheet" th:href="@{/styles/merchant.css(v=${assetVersion})}">
+</head>
+<body class="merchant-page" data-app-theme="cashback">
+<main class="shell cashback-panel">
+    <section class="panel">
+        <h1 th:text="#{cashback.panel.unavailable}">Cashback indisponível</h1>
+        <p th:text="${cashbackPanelTemporary} ? #{cashback.panel.temporary} : #{cashback.panel.denied}"></p>
+        <a class="button primary" th:href="@{/admin}" th:text="#{cashback.panel.back}">Voltar ao painel da loja</a>
+    </section>
+</main>
+</body>
+</html>

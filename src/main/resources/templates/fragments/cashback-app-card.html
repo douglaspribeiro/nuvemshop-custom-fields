@@ -1,0 +1,12 @@
+<section class="panel apps-home-card cashback-directory-card" data-app-theme="cashback"
+         th:fragment="card" th:if="${cashbackPanelVisible == true}" xmlns:th="http://www.thymeleaf.org">
+    <div>
+        <h2 id="app-cashback-title">
+            <span class="cashback-icon" aria-hidden="true"></span> <span th:text="#{cashback.panel.name}">Nuvem Cashback</span>
+        </h2>
+        <p th:text="#{cashback.panel.directory}">Consulte a instalação do Cashback da loja.</p>
+    </div>
+    <a class="button" th:href="@{/admin/apps/cashback}" aria-labelledby="app-cashback-open app-cashback-title">
+        <span id="app-cashback-open" th:text="#{complements.open}">Abrir</span>
+    </a>
+</section>

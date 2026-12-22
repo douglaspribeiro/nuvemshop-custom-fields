@@ -1,0 +1,23 @@
+<!doctype html>
+<html th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="#{cashback.panel.name}">Nuvem Cashback</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+    <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
+</head>
+<body class="merchant-page">
+<th:block th:replace="~{fragments/merchant-shell :: homeNavigation('cashback')}"></th:block>
+<main id="merchant-home-main" class="shell cashback-panel" tabindex="-1">
+    <section class="page-header">
+        <div><h1 th:text="#{cashback.panel.name}">Nuvem Cashback</h1></div>
+    </section>
+    <section class="panel" aria-labelledby="cashback-installation-title">
+        <h2 id="cashback-installation-title" th:text="#{cashback.panel.connected}">Instalação conectada</h2>
+        <p th:text="#{cashback.panel.redemptionOff}">O resgate está desativado neste ambiente.</p>
+    </section>
+</main>
+<th:block th:replace="~{fragments/merchant-shell :: footer}"></th:block>
+</body>
+</html>

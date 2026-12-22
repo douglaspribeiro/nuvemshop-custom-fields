@@ -22,6 +22,9 @@
             <a th:href="@{/admin/billing}" th:classappend="${active == 'billing'} ? ' is-active'" th:aria-current="${active == 'billing'} ? 'page'" th:text="#{merchant.nav.billing}">Planos e cobrança</a>
             <a th:if="${restockVisible == true}" href="/avise-me/painel" th:text="#{complements.restock}">Avise-me</a>
             <a th:if="${appsMenuVisible and productComplementsVisible}" th:href="@{/admin/apps}" th:classappend="${active == 'apps'} ? ' is-active'" th:aria-current="${active == 'apps'} ? 'page'" th:text="#{complements.apps}">Aplicativos</a>
+            <a th:if="${cashbackPanelVisible == true}" th:href="@{/admin/apps/cashback}" data-app-theme="cashback">
+                <span class="cashback-icon" aria-hidden="true"></span> <span th:text="#{cashback.panel.name}">Nuvem Cashback</span>
+            </a>
             <a th:href="@{/admin/help}" th:classappend="${active == 'help'} ? ' is-active'" th:aria-current="${active == 'help'} ? 'page'" th:text="#{merchant.nav.help}">Ajuda</a>
         </div>
     </nav>
