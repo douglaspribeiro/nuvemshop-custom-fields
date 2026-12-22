@@ -386,6 +386,29 @@ class CashbackCouponReservationsTest {
     }
 
     @Test
+    void pauseAfterAdmissionAndBeforeRetirementAllowsExactlyTheReplacementAlreadyInProgress() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        var replacement = change(NUVEM, "150", "30", original.key(), issued.coupon(), true);
+        nuvem.cartProofs.put("replacement", replacement);
+        nuvem.beforeRetirement = () -> nuvem.paused = true;
+
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(APPLIED);
+        assertThat(nuvem.paused).isTrue();
+        assertThat(nuvem.rows.get(original.key()).closed()).isTrue();
+        assertThat(nuvem.coupons.keySet()).containsExactly(replacement.intent().key());
+        assertThat(nuvem.rows.values().stream().filter(reservation -> !reservation.closed()).map(Reservation::key))
+                .containsExactly(replacement.intent().key());
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(APPLIED);
+
+        nuvem.proofs.put("new", intent(NUVEM, UUID.randomUUID(), "another-cart", BRL, "10"));
+        assertThat(service.reserve(NUVEM, "new").status()).isEqualTo(DENIED);
+        assertThat(nuvem.issueCalls).hasValue(2);
+    }
+
+    @Test
     void replacesThePriorDiscountAndReservationAfterAnIncreaseWithoutDuplicatingOnRetry() {
         var original = intent(NUVEM, REQUEST, CART, BRL, "20");
         nuvem.proofs.put("original", original);
@@ -526,6 +549,7 @@ class CashbackCouponReservationsTest {
         private boolean decline;
         private boolean canRetire = true;
         private Runnable onIssue = () -> {};
+        private Runnable beforeRetirement = () -> {};
         private Runnable afterGet = () -> {};
         private Runnable afterAttach = () -> {};
 
@@ -553,6 +577,7 @@ class CashbackCouponReservationsTest {
 
         @Override
         public synchronized boolean retireForCart(CartChange cart) {
+            beforeRetirement.run();
             if (!cartRevision.equals(cart.revision()) || !Objects.equals(cartCoupon, cart.expectedCoupon())
                     || !retire(cart.previous())) {
                 return false;
@@ -609,6 +634,15 @@ class CashbackCouponReservationsTest {
 
         @Override
         public synchronized Optional<Reservation> prepare(Intent intent) {
+            return prepare(intent, false);
+        }
+
+        @Override
+        public Optional<ReservationPreparation> admitReplacement(Intent intent) {
+            return paused ? Optional.empty() : Optional.of(() -> prepare(intent, true));
+        }
+
+        private synchronized Optional<Reservation> prepare(Intent intent, boolean admitted) {
             if (!active) {
                 return Optional.empty();
             }
@@ -616,7 +650,7 @@ class CashbackCouponReservationsTest {
             if (current != null) {
                 return Optional.of(current).filter(intent::matches);
             }
-            if (paused || rows.values().stream().anyMatch(row -> !row.closed() && row.terms().cart().equals(intent.cart()))) {
+            if ((paused && !admitted) || rows.values().stream().anyMatch(row -> !row.closed() && row.terms().cart().equals(intent.cart()))) {
                 return Optional.empty();
             }
             BigDecimal reserved = rows.values().stream().filter(row -> !row.closed())
