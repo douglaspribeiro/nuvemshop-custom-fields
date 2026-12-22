@@ -3,6 +3,7 @@ package br.com.nuvemcustomfields.cashback;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -25,18 +26,27 @@ import br.com.nuvemcustomfields.cashback.CashbackRules.Policy;
 import br.com.nuvemcustomfields.cashback.CashbackRules.Settings;
 import br.com.nuvemcustomfields.cashback.CashbackRules.Version;
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 class CashbackLedgerTest {
     private static final String APP = "721";
@@ -61,9 +71,26 @@ class CashbackLedgerTest {
         writes.verify(db).query(contains("FROM cashback_credits"), anyMapper(), eq(APP), eq(991L), eq(81L));
         writes.verify(db).update(contains("'PENDING'"), eq(APP), eq(991L), eq(81L), eq(2L), eq(321L), eq(4L),
                 eq("BRL"), eq(decimal("90.00")), eq(decimal("4.50")), eq(decimal("4.50")),
-                eq(utc(PAID.paidAt())), eq(utc(PAID.version())), eq(utc(NOW)));
-        writes.verify(db).update(contains("'GRANT'"), eq(APP), eq(991L), eq(81L), eq("81"), eq("BRL"),
+                eq(utc(PAID.paidAt())), eq(utc(PAID.version())), eq(utc(NOW)),
+                eq(utc(PAID.paidAt()).plusDays(7)), eq(utc(PAID.paidAt()).plusDays(37)));
+        writes.verify(db).update(contains("INSERT INTO cashback_credit_movements"), eq(APP), eq(991L), eq(81L),
+                eq("GRANT"), eq("81"), eq("BRL"),
                 eq(decimal("4.50")), eq(utc(NOW)));
+    }
+
+    @Test
+    void freezesTheDeadlinesInUtcEvenAcrossAnOffsetChangeAndALateWebhook() {
+        var paidAt = OffsetDateTime.parse("2026-03-08T01:59:59.123456-05:00").toInstant();
+        var payment = new Snapshot(NOW.minusSeconds(30), "open", "paid", paidAt);
+        ruleGrants(JOB, payment);
+
+        assertThat(ledger.grant(JOB, payment, BUYER, NOW)).isEmpty();
+
+        verify(db).update(contains("'PENDING'"), eq(APP), eq(991L), eq(81L), eq(2L), eq(321L), eq(4L),
+                eq("BRL"), eq(decimal("90.00")), eq(decimal("4.50")), eq(decimal("4.50")),
+                eq(LocalDateTime.parse("2026-03-08T06:59:59.123456")), eq(utc(payment.version())), eq(utc(NOW)),
+                eq(LocalDateTime.parse("2026-03-15T06:59:59.123456")),
+                eq(LocalDateTime.parse("2026-04-14T06:59:59.123456")));
     }
 
     @Test
@@ -85,7 +112,8 @@ class CashbackLedgerTest {
         var other = new Claim(8, 992, 2, 81, 1, 1, "other-store");
         ruleGrants(other, PAID);
         assertThat(ledger.grant(other, PAID, BUYER, NOW)).isEmpty();
-        verify(db).update(contains("'GRANT'"), eq(APP), eq(992L), eq(81L), eq("81"), eq("BRL"),
+        verify(db).update(contains("INSERT INTO cashback_credit_movements"), eq(APP), eq(992L), eq(81L),
+                eq("GRANT"), eq("81"), eq("BRL"),
                 eq(decimal("4.50")), eq(utc(NOW)));
     }
 
@@ -118,7 +146,8 @@ class CashbackLedgerTest {
     @Test
     void propagatesFailedMovementAndRequiresTheQueueTransaction() throws Exception {
         ruleGrants(JOB, PAID);
-        when(db.update(contains("'GRANT'"), eq(APP), eq(991L), eq(81L), eq("81"), eq("BRL"),
+        when(db.update(contains("INSERT INTO cashback_credit_movements"), eq(APP), eq(991L), eq(81L),
+                eq("GRANT"), eq("81"), eq("BRL"),
                 eq(decimal("4.50")), eq(utc(NOW)))).thenThrow(new DataAccessResourceFailureException("mock"));
 
         assertThatThrownBy(() -> ledger.grant(JOB, PAID, BUYER, NOW))
@@ -126,6 +155,108 @@ class CashbackLedgerTest {
         var mutation = CashbackLedger.class.getMethod("grant", Claim.class, Snapshot.class,
                 CashbackPaidOrder.Evidence.class, Instant.class);
         assertThat(mutation.getAnnotation(Transactional.class).propagation()).isEqualTo(Propagation.MANDATORY);
+    }
+
+    @Test
+    void leavesFutureCreditsPendingAndRecordsJustOneReleaseAtTheBoundary() throws Exception {
+        Instant before = NOW.minusNanos(1000);
+        when(db.query(contains("FOR UPDATE SKIP LOCKED"), anyMapper(), eq(APP), eq(utc(before))))
+                .thenReturn(List.of());
+        var row = dueRow("PENDING", NOW.plusSeconds(60), "4.50");
+        when(db.query(contains("FOR UPDATE SKIP LOCKED"), anyMapper(), eq(APP), eq(utc(NOW))))
+                .thenAnswer(call -> List.of(call.<RowMapper<?>>getArgument(1).mapRow(row, 0)))
+                .thenReturn(List.of());
+        when(db.update(contains("UPDATE cashback_credits"), eq("AVAILABLE"), eq(decimal("4.50")),
+                eq(APP), eq(991L), eq(81L), eq(2L), eq("PENDING"))).thenReturn(1);
+
+        assertThat(ledger.advanceNext(before)).isFalse();
+        assertThat(ledger.advanceNext(NOW)).isTrue();
+        assertThat(ledger.advanceNext(NOW)).isFalse();
+
+        verify(db).query(argThat(sql -> sql.contains("c.lifecycle_due_at <= ?")
+                && sql.contains("i.client_id = c.client_id") && sql.contains("i.store_id = c.store_id")
+                && sql.contains("i.generation = c.generation") && sql.contains("i.revoked_at IS NULL")
+                && sql.contains("FOR UPDATE SKIP LOCKED")), anyMapper(), eq(APP), eq(utc(before)));
+        var writes = inOrder(db);
+        writes.verify(db).update(contains("UPDATE cashback_credits"), eq("AVAILABLE"), eq(decimal("4.50")),
+                eq(APP), eq(991L), eq(81L), eq(2L), eq("PENDING"));
+        writes.verify(db).update(contains("INSERT INTO cashback_credit_movements"), eq(APP), eq(991L), eq(81L),
+                eq("RELEASE"), eq("81"), eq("BRL"), eq(BigDecimal.ZERO), eq(utc(NOW)));
+    }
+
+    @Test
+    void expiresOnlyTheRemainingAmountAtTheExclusiveDeadline() throws Exception {
+        dueAtNow(dueRow("AVAILABLE", NOW, "1.28"));
+        expectExpiration("AVAILABLE");
+
+        assertThat(ledger.advanceNext(NOW)).isTrue();
+
+        verifyExpiration("AVAILABLE", "1.28");
+    }
+
+    @Test
+    void expiresAnOverduePendingCreditWithoutALateRelease() throws Exception {
+        dueAtNow(dueRow("PENDING", NOW.minusSeconds(1), "4.50"));
+        expectExpiration("PENDING");
+
+        assertThat(ledger.advanceNext(NOW)).isTrue();
+
+        verifyExpiration("PENDING", "4.50");
+        verify(db, never()).update(contains("INSERT INTO cashback_credit_movements"), eq(APP), eq(991L), eq(81L),
+                eq("RELEASE"), eq("81"), eq("BRL"), eq(BigDecimal.ZERO), eq(utc(NOW)));
+    }
+
+    @Test
+    void rollsBackWhenTheAuditWriteFailsAndRetriesTheSameCredit() throws Exception {
+        dueAtNow(dueRow("AVAILABLE", NOW, "1.28"));
+        expectExpiration("AVAILABLE");
+        when(db.update(contains("INSERT INTO cashback_credit_movements"), eq(APP), eq(991L), eq(81L),
+                eq("EXPIRATION"), eq("81"), eq("BRL"), eq(decimal("-1.28")), eq(utc(NOW))))
+                .thenThrow(new DataAccessResourceFailureException("mock")).thenReturn(1);
+        var manager = mock(PlatformTransactionManager.class);
+        var failed = new SimpleTransactionStatus();
+        var recovered = new SimpleTransactionStatus();
+        when(manager.getTransaction(any(TransactionDefinition.class))).thenReturn(failed, recovered);
+        var proxy = new ProxyFactory(ledger);
+        proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
+        var transactional = (CashbackLedger) proxy.getProxy();
+
+        assertThatThrownBy(() -> transactional.advanceNext(NOW)).isInstanceOf(DataAccessResourceFailureException.class);
+        assertThat(transactional.advanceNext(NOW)).isTrue();
+
+        var transactions = inOrder(manager);
+        transactions.verify(manager).rollback(failed);
+        transactions.verify(manager).commit(recovered);
+    }
+
+    private void dueAtNow(ResultSet row) {
+        when(db.query(contains("FOR UPDATE SKIP LOCKED"), anyMapper(), eq(APP), eq(utc(NOW))))
+                .thenAnswer(call -> List.of(call.<RowMapper<?>>getArgument(1).mapRow(row, 0)));
+    }
+
+    private static ResultSet dueRow(String state, Instant expiresAt, String remaining) throws SQLException {
+        var row = mock(ResultSet.class);
+        when(row.getLong("store_id")).thenReturn(991L);
+        when(row.getLong("order_id")).thenReturn(81L);
+        when(row.getLong("generation")).thenReturn(2L);
+        when(row.getString("state")).thenReturn(state);
+        when(row.getString("currency")).thenReturn("BRL");
+        when(row.getBigDecimal("remaining_amount")).thenReturn(decimal(remaining));
+        when(row.getObject("expires_at", LocalDateTime.class)).thenReturn(utc(expiresAt));
+        return row;
+    }
+
+    private void expectExpiration(String from) {
+        when(db.update(contains("UPDATE cashback_credits"), eq("EXPIRED"), eq(BigDecimal.ZERO),
+                eq(APP), eq(991L), eq(81L), eq(2L), eq(from))).thenReturn(1);
+    }
+
+    private void verifyExpiration(String from, String remaining) {
+        var writes = inOrder(db);
+        writes.verify(db).update(contains("UPDATE cashback_credits"), eq("EXPIRED"), eq(BigDecimal.ZERO),
+                eq(APP), eq(991L), eq(81L), eq(2L), eq(from));
+        writes.verify(db).update(contains("INSERT INTO cashback_credit_movements"), eq(APP), eq(991L), eq(81L),
+                eq("EXPIRATION"), eq("81"), eq("BRL"), eq(decimal(remaining).negate()), eq(utc(NOW)));
     }
 
     private void ruleGrants(Claim job, Snapshot order) {
