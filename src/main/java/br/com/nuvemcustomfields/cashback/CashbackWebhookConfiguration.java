@@ -18,6 +18,12 @@ class CashbackWebhookConfiguration {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "cashback.credits.enabled", havingValue = "true")
+    CashbackCreditLifecycleWorker cashbackCreditLifecycleWorker(CashbackLedger ledger) {
+        return new CashbackCreditLifecycleWorker(ledger, Clock.systemUTC());
+    }
+
+    @Bean
     CashbackOrderQueue cashbackOrderQueue(JdbcTemplate db, CashbackOAuth oauth, CashbackLedger ledger) {
         return new CashbackOrderQueue(db, Clock.systemUTC(), oauth.clientId(), ledger);
     }

@@ -7,6 +7,7 @@ import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Snapshot;
 import br.com.nuvemcustomfields.cashback.CashbackPaidOrder.Evidence;
 import br.com.nuvemcustomfields.cashback.CashbackPaidOrder.Merchandise;
 import br.com.nuvemcustomfields.cashback.CashbackPaidOrder.Review;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -60,23 +61,72 @@ public class CashbackLedger {
 
     private void insertGrant(Claim job, Snapshot order, Instant now, long buyer, Grant decision) {
         var registeredAt = utc(now);
+        var paidAt = utc(order.paidAt());
+        var settings = decision.rule().settings();
+        var availableAt = paidAt.plusDays(settings.waitingDays());
+        var expiresAt = availableAt.plusDays(settings.validityDays());
         String currency = decision.currency().getCurrencyCode();
         db.update("""
                 INSERT INTO cashback_credits
                     (client_id, store_id, order_id, generation, customer_id, rule_version, currency,
-                     eligible_base, granted_amount, remaining_amount, state, paid_at, order_version, granted_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)
+                     eligible_base, granted_amount, remaining_amount, state, paid_at, order_version, granted_at,
+                     available_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)
                 """, app, job.store(), job.order(), job.generation(), buyer, decision.rule().number(), currency,
-                decision.eligibleBase(), decision.credit(), decision.credit(), utc(order.paidAt()),
-                utc(order.version()), registeredAt);
+                decision.eligibleBase(), decision.credit(), decision.credit(), paidAt, utc(order.version()),
+                registeredAt, availableAt, expiresAt);
+        recordMovement(job.store(), job.order(), "GRANT", currency, decision.credit(), registeredAt);
+    }
+
+    @Transactional(timeout = 3)
+    public boolean advanceNext(Instant at) {
+        var now = utc(at);
+        var candidate = db.query("""
+                SELECT c.store_id, c.order_id, c.generation, c.state, c.currency, c.remaining_amount, c.expires_at
+                FROM cashback_credits c
+                JOIN cashback_installations i ON i.client_id = c.client_id AND i.store_id = c.store_id
+                    AND i.generation = c.generation AND i.revoked_at IS NULL
+                WHERE c.client_id = ? AND c.lifecycle_due_at <= ?
+                ORDER BY c.lifecycle_due_at, c.store_id, c.order_id
+                LIMIT 1 FOR UPDATE SKIP LOCKED
+                """, (row, index) -> new DueCredit(row.getLong("store_id"), row.getLong("order_id"),
+                        row.getLong("generation"), row.getString("state"), row.getString("currency"),
+                        row.getBigDecimal("remaining_amount"), row.getObject("expires_at", LocalDateTime.class)),
+                app, now).stream().findFirst();
+        if (candidate.isEmpty()) {
+            return false;
+        }
+
+        var credit = candidate.get();
+        // A delayed job expires an overdue pending credit directly.
+        boolean expired = !now.isBefore(credit.expiresAt());
+        int updated = db.update("""
+                UPDATE cashback_credits
+                SET state = ?, remaining_amount = ?
+                WHERE client_id = ? AND store_id = ? AND order_id = ? AND generation = ? AND state = ?
+                """, expired ? "EXPIRED" : "AVAILABLE", expired ? BigDecimal.ZERO : credit.remaining(),
+                app, credit.store(), credit.order(), credit.generation(), credit.state());
+        if (updated != 1) {
+            throw new IllegalStateException("Crédito Cashback mudou durante a transição");
+        }
+        recordMovement(credit.store(), credit.order(), expired ? "EXPIRATION" : "RELEASE",
+                credit.currency(), expired ? credit.remaining().negate() : BigDecimal.ZERO, now);
+        return true;
+    }
+
+    private void recordMovement(long store, long order, String kind, String currency, BigDecimal amount,
+            LocalDateTime recordedAt) {
         db.update("""
                 INSERT INTO cashback_credit_movements
                     (client_id, store_id, order_id, kind, source_ref, currency, amount, recorded_at)
-                VALUES (?, ?, ?, 'GRANT', ?, ?, ?, ?)
-                """, app, job.store(), job.order(), Long.toString(job.order()), currency, decision.credit(), registeredAt);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, app, store, order, kind, Long.toString(order), currency, amount, recordedAt);
     }
 
     private static LocalDateTime utc(Instant value) {
         return LocalDateTime.ofInstant(value.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
     }
+
+    private record DueCredit(long store, long order, long generation, String state, String currency,
+            BigDecimal remaining, LocalDateTime expiresAt) {}
 }
