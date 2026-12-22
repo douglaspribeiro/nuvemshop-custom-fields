@@ -4,6 +4,8 @@ import br.com.nuvemcustomfields.conversion.InformationContent.Kind;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -118,15 +120,33 @@ class ConversionInformationTest {
 
     @Test
     void limitsReviewToSourceAndRequiresCaptureTerms() {
-        var review = new InformationContent("Avaliações", "Inventado", "https://example.test/avaliacoes", "Código");
+        var review = new InformationContent("Compra verificada", "Inventado", "https://example.test/avaliacoes", "Código");
         assertThat(InformationContent.validated(Kind.REVIEW, review))
-                .isEqualTo(new InformationContent("Avaliações", "", review.url(), null));
+                .isEqualTo(new InformationContent("", "", review.url(), null));
         assertThatThrownBy(() -> InformationContent.validated(Kind.POLICY,
                 new InformationContent("Política", "Regras", "javascript:alert(1)", null)))
                 .hasMessage("conversion.info.error.url");
         assertThatThrownBy(() -> InformationContent.validated(Kind.COUPON,
                 new InformationContent("Cupom", "Enviar ofertas", "https://example.test/dados", "")))
                 .hasMessage("conversion.info.error.benefit");
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"javascript:alert(1)", "http://example.test/reviews", "https://user@example.test/reviews"})
+    void refusesMissingOrInvalidReviewSourceDuringSaveAndPublication(String url) {
+        var content = new InformationContent("Compra verificada", "", url, null);
+        when(campaigns.pilotPlan(SESSION)).thenReturn(new ConversionInstallation.PilotPlan(ConversionInstallation.PilotPhase.PREVIEW, null));
+        assertThatThrownBy(() -> information.save(SESSION, PRODUCT, Kind.REVIEW, 0, content))
+                .hasMessage("conversion.info.error.url");
+        var row = new ConversionInformation.Component(Kind.REVIEW, 1, content, content, true);
+        assertThat(row.visible()).isFalse();
+        row(Kind.REVIEW, row);
+        assertThatThrownBy(() -> information.change(SESSION, PRODUCT, Kind.REVIEW, 1, true))
+                .hasMessage("conversion.info.error.url");
+        verify(jdbc, times(2)).query(contains("AND kind = ?"), ArgumentMatchers.<RowMapper<ConversionInformation.Component>>any(),
+                eq("installation"), eq(PRODUCT), eq("REVIEW"));
+        verifyNoMoreInteractions(jdbc);
     }
 
     private void row(Kind kind, ConversionInformation.Component component) {

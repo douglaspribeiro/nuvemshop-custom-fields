@@ -1,6 +1,6 @@
 <th:block xmlns:th="http://www.thymeleaf.org" th:fragment="component(kind, content, present)">
     <article class="conversion-information-preview" th:if="${present}" th:switch="${kind.name()}">
-        <h3 th:unless="${kind.name() == 'SIZE'}" th:text="${content.title()}"></h3>
+        <h3 th:if="${kind.needsTitle() and kind.name() != 'SIZE'}" th:text="${content.title()}"></h3>
         <th:block th:case="'FAQ'">
             <details th:each="row : ${content.rows()}">
                 <summary th:text="${row.get(0)}"></summary>
@@ -21,8 +21,12 @@
             </tr></tbody>
         </table>
         <th:block th:case="'REVIEW'">
-            <p th:text="#{conversion.info.review.origin}"></p>
-            <a th:href="${content.url()}" th:text="#{conversion.info.review.link}"></a>
+            <h3 th:text="#{conversion.info.kind.review}"></h3>
+            <th:block th:if="${content.hasValidSource()}">
+                <p th:text="#{conversion.info.review.origin}"></p>
+                <a th:href="${content.url()}" th:text="#{conversion.info.review.link}"></a>
+            </th:block>
+            <p th:unless="${content.hasValidSource()}" th:text="#{conversion.info.review.missing}"></p>
         </th:block>
         <th:block th:case="*">
             <p th:text="${content.body()}"></p>

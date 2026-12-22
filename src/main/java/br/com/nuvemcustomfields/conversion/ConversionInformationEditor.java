@@ -41,7 +41,7 @@ class ConversionInformationEditor {
 
     @PostMapping("/{productId}/{kind}/save")
     public String save(@PathVariable long productId, @PathVariable Kind kind, @RequestParam long revision,
-                       @RequestParam String title, @RequestParam(required = false) String body,
+                       @RequestParam(required = false) String title, @RequestParam(required = false) String body,
                        @RequestParam(required = false) String url, @RequestParam(required = false) String benefit,
                        @RequestParam(required = false) String csrf,
                        HttpServletRequest request, HttpServletResponse response, Model model, RedirectAttributes flash) {

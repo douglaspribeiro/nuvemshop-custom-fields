@@ -49,9 +49,11 @@
                           th:action="@{/conversion/campaigns/information/{id}/{kind}/save(id=${productId},kind=${kind.name()})}">
                         <input type="hidden" name="csrf" th:value="${csrf}">
                         <input type="hidden" name="revision" th:value="${item.revision()}">
-                        <label th:for="${prefix + '-title'}" th:text="#{conversion.title}"></label>
-                        <input type="text" name="title" required maxlength="80" th:id="${prefix + '-title'}"
-                               th:value="${form.title()}">
+                        <th:block th:if="${kind.needsTitle()}">
+                            <label th:for="${prefix + '-title'}" th:text="#{conversion.title}"></label>
+                            <input type="text" name="title" required maxlength="80" th:id="${prefix + '-title'}"
+                                   th:value="${form.title()}">
+                        </th:block>
                         <th:block th:if="${kind.needsBody()}">
                             <label th:for="${prefix + '-body'}" th:text="#{${'conversion.info.body.' + key}}"></label>
                             <textarea name="body" rows="4" required maxlength="2000" th:id="${prefix + '-body'}"

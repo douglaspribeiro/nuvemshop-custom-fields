@@ -2,6 +2,8 @@ package br.com.nuvemcustomfields.conversion;
 
 import br.com.nuvemcustomfields.conversion.InformationContent.Kind;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.ui.ExtendedModelMap;
 import org.springframework.web.server.ResponseStatusException;
@@ -38,7 +40,7 @@ class ConversionInformationEditorTest {
                         "scope=\"row\">P", "name=\"product\"", "type=\"email\" disabled")
                 .doesNotContain("Novo <script>", "/COUPON/publish", "name=\"email\"", "Compra verificada");
         var buyer = html.substring(html.indexOf("id=\"info-buyer-title\""));
-        assertThat(buyer).contains("Posso trocar?", "Avaliações do produto").doesNotContain("Outra resposta.", "Cupom");
+        assertThat(buyer).contains("Posso trocar?", "Fonte de avaliações").doesNotContain("Outra resposta.", "Cupom");
     }
 
     @Test
@@ -54,6 +56,37 @@ class ConversionInformationEditorTest {
         assertThat(html).contains("Tabla de medidas", "Fuente de reseñas", "Captación con ruleta",
                 "Ningún componente visible en este producto.", "Visible only while active");
         assertThat(html.substring(html.indexOf("id=\"info-buyer-title\""))).doesNotContain("Visible only while active");
+    }
+
+    @ParameterizedTest
+    @EnumSource(ConversionFixture.class)
+    void declaresOnlyReviewSourceEvenIfSavedTitleClaimsVerifiedPurchase(ConversionFixture fixture) {
+        var request = request(fixture);
+        String untrusted = fixture == ConversionFixture.BR ? "Compra verificada" : "Compra confirmada";
+        String label = fixture == ConversionFixture.BR ? "Fonte de avaliações" : "Fuente de reseñas";
+        var review = new InformationContent(untrusted, "", "https://example.test/reviews", null);
+        prepare(request, fixture, List.of(new ConversionInformation.Component(Kind.REVIEW, 2, review, review, true)), true);
+
+        var model = new ExtendedModelMap();
+        var html = ConversionEditorTest.render(editor.edit(null, request, model), request, model);
+        assertThat(html).doesNotContain(untrusted, "name=\"title\"");
+        assertThat(html.substring(html.indexOf("id=\"info-buyer-title\"")))
+                .contains("<h3>" + label + "</h3>", "https://example.test/reviews");
+    }
+
+    @ParameterizedTest
+    @EnumSource(ConversionFixture.class)
+    void hidesReviewWithAnInvalidSavedSourceFromBuyerPreview(ConversionFixture fixture) {
+        var request = request(fixture);
+        var review = new InformationContent("Compra verificada", "", "javascript:alert(1)", null);
+        var component = new ConversionInformation.Component(Kind.REVIEW, 2, review, review, true);
+        prepare(request, fixture, List.of(component), true);
+        var model = new ExtendedModelMap();
+        var html = ConversionEditorTest.render(editor.edit(null, request, model), request, model);
+        String guidance = fixture == ConversionFixture.BR ? "Informe um endereço HTTPS válido" : "Indica una dirección HTTPS válida";
+        assertThat(html).contains(guidance).doesNotContain("href=\"javascript:", "Compra verificada");
+        assertThat(html.substring(html.indexOf("id=\"info-buyer-title\"")))
+                .doesNotContain("href=", "<h3>");
     }
 
     @Test

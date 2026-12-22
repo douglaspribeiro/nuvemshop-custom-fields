@@ -122,6 +122,9 @@ class ConversionInformation {
         static Component empty(Kind kind) { return new Component(kind, 0, InformationContent.EMPTY, null, false); }
         public boolean configured() { return revision > 0; }
         public boolean pending() { return enabled && !draft.equals(published); }
-        public boolean visible() { return !kind.capture() && enabled && published != null; }
+        public boolean visible() {
+            return !kind.capture() && enabled && published != null
+                    && (kind != Kind.REVIEW || published.hasValidSource());
+        }
     }
 }

@@ -17,15 +17,16 @@ record InformationContent(String title, String body, String url, String benefit)
         public String key() { return name().toLowerCase(Locale.ROOT); }
         public boolean needsUrl() { return this != FAQ && this != SIZE; }
         public boolean capture() { return this == COUPON || this == WHEEL; }
+        public boolean needsTitle() { return this != REVIEW; }
         public boolean needsBody() { return this != REVIEW; }
     }
 
     static InformationContent validated(Kind kind, InformationContent input) {
-        var title = clean(input.title());
+        var title = kind.needsTitle() ? clean(input.title()) : "";
         var body = kind.needsBody() ? clean(input.body()).replace("\r\n", "\n") : "";
         var url = kind.needsUrl() ? clean(input.url()) : null;
         var benefit = kind.capture() ? clean(input.benefit()) : null;
-        if (title.isEmpty() || title.length() > 80 || body.length() > 2000
+        if (kind.needsTitle() && title.isEmpty() || title.length() > 80 || body.length() > 2000
                 || kind.needsBody() && body.isEmpty()) {
             throw new CampaignCopy.Invalid("conversion.info.error.content");
         }
@@ -58,6 +59,10 @@ record InformationContent(String title, String body, String url, String benefit)
     public List<List<String>> rows() {
         return body.lines().filter(line -> !line.isBlank())
                 .map(line -> Arrays.stream(line.split("\\|", -1)).map(String::strip).toList()).toList();
+    }
+
+    public boolean hasValidSource() {
+        return url != null && CampaignBanner.validLink(url);
     }
 
     private static boolean validMeasurement(String value) {
