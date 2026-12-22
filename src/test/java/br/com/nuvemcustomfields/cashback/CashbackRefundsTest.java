@@ -215,6 +215,23 @@ class CashbackRefundsTest {
     }
 
     @Test
+    void refundRestorationDoesNotUndoAManualBalanceReduction() throws Exception {
+        redemption(true, allocation(42, "4.00", "0.00"));
+        var row = creditRow("AVAILABLE", "100.00", "100.00", "5.00", "0.00", NOW.plusDays(1));
+        when(row.getBigDecimal("manual_delta")).thenReturn(amount("-0.50"));
+        credit(42, row);
+        progress(81, "RESTORATION", "0", "0", "0", "0");
+        progress(42, "REVERSAL", "40.00", "2.00", "-1.00", "1.00");
+        consumed(42, "4.00");
+        var evidence = new CashbackRefundEvidence("BRL", List.of(paid("8000", 0), paid("-4000", 30)));
+
+        assertThat(refunds.reconcile(JOB, PARTIAL, evidence, NOW)).contains(Review.REFUND_REDEMPTION_REVIEW);
+        verify(db).update(contains("UPDATE cashback_credits"), eq("AVAILABLE"), eq(amount("0.50")),
+                eq(APP), eq(991L), eq(2L), eq(42L));
+        adjustment(42, "RESTORATION", "40.00", "2.00", "0.50", "0");
+    }
+
+    @Test
     void calculatesCumulativeCentReversalsWithNoLiabilityAboveTheGrant() {
         var currency = Currency.getInstance("BRL");
         var granted = amount("0.05");
@@ -288,6 +305,7 @@ class CashbackRefundsTest {
         when(row.getString("currency")).thenReturn("BRL");
         when(row.getBigDecimal("eligible_base")).thenReturn(amount(base));
         when(row.getBigDecimal("captured_amount")).thenReturn(amount(captured));
+        when(row.getBigDecimal("manual_delta")).thenReturn(BigDecimal.ZERO);
         when(row.getBigDecimal("granted_amount")).thenReturn(amount(granted));
         when(row.getBigDecimal("remaining_amount")).thenReturn(amount(remaining));
         when(row.getString("state")).thenReturn(state);

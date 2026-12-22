@@ -59,6 +59,7 @@
         </div>
         <p th:unless="${cashbackDashboard.metrics.isEmpty()}" th:text="#{cashback.dashboard.method}"></p>
     </section>
+    <th:block th:replace="~{cashback/management :: management}"></th:block>
 </main>
 <th:block th:replace="~{fragments/merchant-shell :: footer}"></th:block>
 </body>

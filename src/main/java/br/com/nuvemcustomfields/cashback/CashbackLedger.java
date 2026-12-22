@@ -80,11 +80,11 @@ public class CashbackLedger {
                 INSERT INTO cashback_credits
                     (client_id, store_id, order_id, generation, customer_id, rule_version, currency,
                      eligible_base, granted_amount, remaining_amount, state, paid_at, order_version, granted_at,
-                     available_at, expires_at, captured_amount)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)
+                     available_at, expires_at, captured_amount, customer_email)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?)
                 """, app, job.store(), job.order(), job.generation(), buyer.customerId(), decision.rule().number(), currency,
                 decision.eligibleBase(), decision.credit(), decision.credit(), paidAt, utc(order.version()),
-                registeredAt, availableAt, expiresAt, captured);
+                registeredAt, availableAt, expiresAt, captured, buyer.email());
         recordMovement(job.store(), job.order(), "GRANT", currency, decision.credit(), registeredAt);
     }
 
