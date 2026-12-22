@@ -200,3 +200,21 @@
     border-radius: .5rem;
     object-fit: cover;
 }
+
+.conversion-banner-fields:not([hidden]) {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.conversion-banner-fields input:not([type="checkbox"]),
+.conversion-banner-fields textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+}
+
+.conversion-preview-link {
+    text-decoration: underline;
+}

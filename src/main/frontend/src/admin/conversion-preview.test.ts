@@ -85,3 +85,27 @@ it('previews the selected complement with localized price and stock status', () 
     select.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
     expect(offer.hidden).toBe(true);
 });
+
+it('previews the contextual banner with its link label, end and declared shipping condition', () => {
+    const { form, preview } = openPreview();
+    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+    field('bannerEnabled').checked = true;
+    field('bannerCountdown').checked = true;
+    field('bannerEnds').value = '2030-01-01T10:00';
+    field('bannerUrl').value = 'https://shop.example/regras';
+    field('bannerLabel').value = 'Ver regras';
+    field('shippingCondition').value = 'Compras acima de R$ 100';
+    form.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+
+    const banner = preview.querySelector<HTMLElement>('[data-preview-banner]')!;
+    expect(banner.hidden).toBe(false);
+    expect(banner.textContent).toContain('Ver regras');
+    expect(banner.textContent).toContain('2030-01-01 10:00');
+    expect(banner.textContent).toContain('Compras acima de R$ 100');
+    expect(banner.querySelector('a')).toBeNull();
+
+    field('bannerEnabled').checked = false;
+    form.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    expect(banner.hidden).toBe(true);
+    expect(field('bannerEnds').disabled).toBe(true);
+});

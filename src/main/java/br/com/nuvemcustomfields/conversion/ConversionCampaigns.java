@@ -41,25 +41,42 @@ class ConversionCampaigns {
     }
 
     @Transactional
-    public void save(ConversionSession session, Long id, long revision, CampaignCopy copy, Set<Long> products, Long complementId) {
+    public void save(ConversionSession session, Long id, long revision, CampaignCopy copy, Set<Long> products,
+                     Long complementId, CampaignBanner banner) {
         requireOwner(session, true);
         if (products.isEmpty() || products.size() > 100 || products.stream().anyMatch(product -> product <= 0)) {
             throw new CampaignCopy.Invalid("conversion.error.products");
+        }
+        if (complementId != null && banner != null) {
+            throw new CampaignCopy.Invalid("conversion.error.banner.complement");
         }
         if (complementId != null && (complementId <= 0 || products.contains(complementId))) {
             throw new CampaignCopy.Invalid("conversion.error.complement");
         }
         if (id == null) {
-            campaigns.save(new ConversionCampaign(session.installationId(), copy, products, complementId));
+            campaigns.save(new ConversionCampaign(session.installationId(), copy, products, complementId, banner));
         } else {
-            campaign(session, id).edit(revision, copy, products, complementId);
+            campaign(session, id).edit(revision, copy, products, complementId, banner);
         }
     }
 
     @Transactional
     public void publish(ConversionSession session, long id, long revision) {
         requireOwner(session, true);
-        campaign(session, id).publish(revision, Instant.now());
+        var campaign = campaign(session, id);
+        campaign.requireRevision(revision);
+        var banner = campaign.draftBanner();
+        var now = Instant.now();
+        if (banner != null) {
+            if (!now.isBefore(banner.endsAt())) {
+                throw new CampaignCopy.Invalid("conversion.error.banner.expired");
+            }
+            if (!campaigns.findOverlappingBanners(session.installationId(), id, campaign.draftProducts(),
+                    banner.startsAt(), banner.endsAt()).isEmpty()) {
+                throw new CampaignCopy.Invalid("conversion.error.banner.duplicate");
+            }
+        }
+        campaign.publish(revision, now);
     }
 
     @Transactional
@@ -79,13 +96,30 @@ class ConversionCampaigns {
 
     @Transactional(readOnly = true)
     public List<PublishedCampaign> published(long storeId, long productId) {
-        if (storeId <= 0 || productId <= 0 || stores.findByStoreId(storeId).filter(ConversionCampaigns::accessible).isEmpty()) {
-            return List.of();
-        }
-        return installations.findByStoreId(storeId).filter(ConversionInstallation::active)
+        return publishedInstallation(storeId, productId)
                 .map(installation -> campaigns.findPublishedByProduct(installation.id(), productId)
-                        .stream().map(PublishedCampaign::of).toList())
+                        .stream().filter(candidate -> candidate.publishedBanner() == null).map(PublishedCampaign::of).toList())
                 .orElseGet(List::of);
+    }
+
+    @Transactional(readOnly = true)
+    public BannerWindow banner(long storeId, long productId, Instant now) {
+        return publishedInstallation(storeId, productId).map(installation -> {
+            var published = campaigns.findPublishedByProduct(installation.id(), productId).stream()
+                    .filter(candidate -> candidate.publishedBanner() != null).toList();
+            var active = published.stream().filter(candidate -> candidate.publishedBanner().activeAt(now))
+                    .findFirst().map(PublishedBanner::of).orElse(null);
+            var next = published.stream().map(candidate -> candidate.publishedBanner().startsAt())
+                    .filter(start -> start.isAfter(now)).min(Instant::compareTo).orElse(null);
+            return new BannerWindow(now, next, active, installation.zone().getId());
+        }).orElseGet(() -> new BannerWindow(now, null, null, null));
+    }
+
+    private Optional<ConversionInstallation> publishedInstallation(long storeId, long productId) {
+        if (storeId <= 0 || productId <= 0 || stores.findByStoreId(storeId).filter(ConversionCampaigns::accessible).isEmpty()) {
+            return Optional.empty();
+        }
+        return installations.findByStoreId(storeId).filter(ConversionInstallation::active);
     }
 
     private Owner requireOwner(ConversionSession session, boolean write) {
@@ -115,11 +149,24 @@ class ConversionCampaigns {
     record Owner(String name, String country, ZoneId zone) {}
     record Panel(Owner owner, List<CampaignView> entries) {}
 
-    record CampaignView(long id, long revision, CampaignCopy draft, Set<Long> products, Long complementId,
+    record CampaignView(long id, long revision, CampaignCopy draft, Set<Long> products, Long complementId, CampaignBanner banner,
                         boolean enabled, boolean pendingChanges, Instant publishedAt) {
         static CampaignView of(ConversionCampaign campaign) {
-            return new CampaignView(campaign.id(), campaign.draftRevision(), campaign.draft(), campaign.draftProducts(), campaign.draftComplementId(),
+            return new CampaignView(campaign.id(), campaign.draftRevision(), campaign.draft(), campaign.draftProducts(), campaign.draftComplementId(), campaign.draftBanner(),
                     campaign.enabled(), campaign.pendingChanges(), campaign.publishedAt());
+        }
+    }
+
+    record BannerWindow(Instant serverNow, Instant nextStartsAt, PublishedBanner active, String zone) {}
+
+    record PublishedBanner(long id, String title, String message, String background, String foreground,
+                           Instant endsAt, String linkUrl, String linkLabel, boolean countdown, String shippingCondition) {
+        static PublishedBanner of(ConversionCampaign campaign) {
+            var copy = campaign.published();
+            var banner = campaign.publishedBanner();
+            return new PublishedBanner(campaign.id(), copy.title(), copy.message(), copy.background(), copy.foreground(),
+                    banner.endsAt(), banner.linkUrl(), banner.linkLabel(), Boolean.TRUE.equals(banner.countdown()),
+                    banner.shippingCondition());
         }
     }
 
