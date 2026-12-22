@@ -24,7 +24,6 @@ final class CashbackRefunds {
     }
 
     Optional<Review> reconcile(Claim job, Snapshot order, CashbackRefundEvidence evidence, LocalDateTime now) {
-        invalidateReservations(job, now);
         var original = credit(job, job.order());
         var redemption = db.query("""
                 SELECT reservation_id, customer_id, currency, captured_amount, merchandise_only
@@ -35,9 +34,19 @@ final class CashbackRefunds {
                         Currency.getInstance(row.getString("currency")), row.getBigDecimal("captured_amount"),
                         row.getBoolean("merchandise_only")), app, job.store(), job.generation(), job.order())
                 .stream().findFirst();
+        if (original.isEmpty() && redemption.isEmpty() && isUnpaidCancellation(order)) {
+            invalidateOrderReservation(job, now);
+        }
         var reversal = original.flatMap(value -> reverse(job, order, evidence, value, now));
         var restoration = redemption.flatMap(value -> restore(job, order, evidence, value, now));
         return reversal.or(() -> restoration);
+    }
+
+    private static boolean isUnpaidCancellation(Snapshot order) {
+        return "cancelled".equals(order.status()) && order.paidAt() == null && switch (order.paymentStatus()) {
+            case "authorized", "pending", "abandoned", "voided" -> true;
+            default -> false;
+        };
     }
 
     private Optional<Review> reverse(Claim job, Snapshot order, CashbackRefundEvidence evidence, Credit credit,
@@ -55,6 +64,7 @@ final class CashbackRefunds {
             return before.consumed().signum() > 0 ? Optional.of(Review.REFUND_CONSUMED_REVIEW) : Optional.empty();
         }
 
+        var availableBefore = "AVAILABLE".equals(credit.state()) ? credit.remaining() : ZERO;
         credit = expireIfDue(job, credit, now);
         var target = proportional(credit.granted(), cash, credit.captured(), credit.currency());
         var change = target.subtract(before.requested());
@@ -65,8 +75,12 @@ final class CashbackRefunds {
         var consumed = newOverlap.subtract(oldOverlap).min(change.subtract(removed));
         String state = target.compareTo(credit.granted()) == 0 && !"EXPIRED".equals(credit.state())
                 ? "REVOKED" : credit.state();
+        var remaining = credit.remaining().subtract(removed);
         if (removed.signum() != 0 || !state.equals(credit.state())) {
-            updateCredit(job, job.order(), state, credit.remaining().subtract(removed));
+            updateCredit(job, job.order(), state, remaining);
+        }
+        if (change.signum() > 0 && availableBefore.compareTo(remaining) > 0) {
+            invalidateUnderfundedReservations(job, remaining, now);
         }
         record(job, job.order(), "REVERSAL", cash, change, removed.negate(), consumed, credit.currency(), now);
         return consumed.add(before.consumed()).signum() > 0
@@ -157,17 +171,37 @@ final class CashbackRefunds {
         return unresolved.signum() > 0 ? Optional.of(Review.REFUND_REDEMPTION_REVIEW) : Optional.empty();
     }
 
-    private void invalidateReservations(Claim job, LocalDateTime now) {
+    private void invalidateOrderReservation(Claim job, LocalDateTime now) {
         db.update("""
                 UPDATE cashback_redemptions r
                 SET r.state = 'INVALIDATED', r.invalidated_at = ?, r.invalidated_by_order_id = ?
                 WHERE r.client_id = ? AND r.store_id = ? AND r.generation = ? AND r.state = 'RESERVED'
-                    AND (r.order_id = ? OR EXISTS (
+                    AND r.order_id = ?
+                """, now, job.order(), app, job.store(), job.generation(), job.order());
+    }
+
+    private void invalidateUnderfundedReservations(Claim job, BigDecimal remaining, LocalDateTime now) {
+        var reserved = db.queryForObject("""
+                SELECT COALESCE(SUM(a.amount), 0)
+                FROM cashback_redemption_allocations a
+                JOIN cashback_redemptions r ON r.client_id = a.client_id AND r.store_id = a.store_id
+                    AND r.generation = a.generation AND r.reservation_id = a.reservation_id
+                    AND r.state = 'RESERVED'
+                WHERE a.client_id = ? AND a.store_id = ? AND a.generation = ? AND a.credit_order_id = ?
+                """, BigDecimal.class, app, job.store(), job.generation(), job.order());
+        if (reserved.compareTo(remaining) <= 0) {
+            return;
+        }
+        db.update("""
+                UPDATE cashback_redemptions r
+                SET r.state = 'INVALIDATED', r.invalidated_at = ?, r.invalidated_by_order_id = ?
+                WHERE r.client_id = ? AND r.store_id = ? AND r.generation = ? AND r.state = 'RESERVED'
+                    AND EXISTS (
                         SELECT 1 FROM cashback_redemption_allocations a
                         WHERE a.client_id = r.client_id AND a.store_id = r.store_id AND a.generation = r.generation
                             AND a.reservation_id = r.reservation_id AND a.credit_order_id = ?
-                    ))
-                """, now, job.order(), app, job.store(), job.generation(), job.order(), job.order());
+                    )
+                """, now, job.order(), app, job.store(), job.generation(), job.order());
     }
 
     private Optional<Credit> credit(Claim job, long order) {

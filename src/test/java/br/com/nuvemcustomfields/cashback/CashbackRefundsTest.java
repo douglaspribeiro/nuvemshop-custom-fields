@@ -51,8 +51,8 @@ class CashbackRefundsTest {
 
         assertThat(refunds.reconcile(JOB, cancelled, new CashbackRefundEvidence("BRL", List.of()), NOW)).isEmpty();
 
-        verify(db).update(contains("SET r.state = 'INVALIDATED'"), eq(NOW), eq(81L), eq(APP), eq(991L), eq(2L),
-                eq(81L), eq(81L));
+        verify(db).update(contains("AND r.order_id = ?"), eq(NOW), eq(81L), eq(APP), eq(991L), eq(2L), eq(81L));
+        verify(db, never()).update(contains("a.credit_order_id = ?"), any(Object[].class));
         verify(db, never()).update(contains("UPDATE cashback_credits"), any(Object[].class));
         verify(db, never()).update(contains("INSERT INTO cashback_refund_adjustments"), any(Object[].class));
     }
@@ -72,10 +72,12 @@ class CashbackRefundsTest {
 
         credit(81, creditRow("AVAILABLE", "100.00", "100.00", "5.00", "3.00", NOW.plusDays(30)));
         progress(81, "REVERSAL", "40.00", "2.00", "-2.00", "0.00");
+        reserved(81, "1.00");
 
         assertThat(refunds.reconcile(JOB, FULL, second, NOW)).isEmpty();
         verify(db).update(contains("UPDATE cashback_credits"), eq("REVOKED"), eq(amount("0.00")),
                 eq(APP), eq(991L), eq(2L), eq(81L));
+        verify(db).update(contains("a.credit_order_id = ?"), eq(NOW), eq(81L), eq(APP), eq(991L), eq(2L), eq(81L));
         adjustment(81, "REVERSAL", "100.00", "3.00", "-3.00", "0.00");
 
         progress(81, "REVERSAL", "100.00", "5.00", "-5.00", "0.00");
@@ -85,15 +87,58 @@ class CashbackRefundsTest {
     }
 
     @Test
-    void reportsRatherThanDebitsARefundThatCannotBeAllocatedToMerchandise() throws Exception {
+    void aPartialRefundWithAmbiguousAttributionLeavesTheCreditAndReservationsIntact() throws Exception {
         var evidence = new CashbackRefundEvidence("BRL", List.of(paid("11500", 0), paid("-4000", 30)));
         credit(81, creditRow("AVAILABLE", "100.00", "115.00", "5.00", "5.00", NOW.plusDays(30)));
         progress(81, "REVERSAL", "0", "0", "0", "0");
 
         assertThat(refunds.reconcile(JOB, PARTIAL, evidence, NOW)).contains(Review.REFUND_ALLOCATION_UNCERTAIN);
-        assertThat(refunds.reconcile(JOB, FULL, new CashbackRefundEvidence("BRL", List.of()), NOW))
+        verify(db, never()).update(anyString(), any(Object[].class));
+    }
+
+    @Test
+    void aPaidCancellationWithoutHistoryLeavesTheCreditAndReservationsIntact() throws Exception {
+        var cancelled = new Snapshot(VERSION, "cancelled", "paid", PAID);
+        credit(81, creditRow("AVAILABLE", "100.00", "100.00", "5.00", "5.00", NOW.plusDays(30)));
+        progress(81, "REVERSAL", "0", "0", "0", "0");
+
+        assertThat(refunds.reconcile(JOB, cancelled, new CashbackRefundEvidence("BRL", List.of()), NOW))
                 .contains(Review.REFUND_EVIDENCE_INCOMPLETE);
-        verify(db, never()).update(contains("UPDATE cashback_credits"), any(Object[].class));
+        verify(db, never()).update(anyString(), any(Object[].class));
+    }
+
+    @Test
+    void aRepeatedPartialRefundPreservesNewReservationsAgainstTheRemainingCredit() throws Exception {
+        var evidence = new CashbackRefundEvidence("BRL", List.of(paid("100", 0), paid("-40", 30)));
+        credit(81, creditRow("AVAILABLE", "100.00", "100.00", "5.00", "5.00", NOW.plusDays(30)));
+        progress(81, "REVERSAL", "0", "0", "0", "0");
+        consumed(81, "0");
+        reserved(81, "4.00");
+
+        assertThat(refunds.reconcile(JOB, PARTIAL, evidence, NOW)).isEmpty();
+        verify(db).update(contains("a.credit_order_id = ?"), eq(NOW), eq(81L), eq(APP), eq(991L), eq(2L), eq(81L));
+
+        credit(81, creditRow("AVAILABLE", "100.00", "100.00", "5.00", "3.00", NOW.plusDays(30)));
+        progress(81, "REVERSAL", "40.00", "2.00", "-2.00", "0.00");
+        reserved(81, "3.00");
+
+        var later = NOW.plusMinutes(1);
+        assertThat(refunds.reconcile(JOB, PARTIAL, evidence, later)).isEmpty();
+        verify(db, times(1)).update(contains("SET r.state = 'INVALIDATED'"), any(Object[].class));
+        verify(db, times(1)).update(contains("INSERT INTO cashback_refund_adjustments"), any(Object[].class));
+    }
+
+    @Test
+    void aNewConfirmedRefundKeepsReservationsThatStillFitWithinTheRemainingCredit() throws Exception {
+        var evidence = new CashbackRefundEvidence("BRL", List.of(paid("100", 0), paid("-40", 30)));
+        credit(81, creditRow("AVAILABLE", "100.00", "100.00", "5.00", "5.00", NOW.plusDays(30)));
+        progress(81, "REVERSAL", "0", "0", "0", "0");
+        consumed(81, "0");
+        reserved(81, "3.00");
+
+        assertThat(refunds.reconcile(JOB, PARTIAL, evidence, NOW)).isEmpty();
+        adjustment(81, "REVERSAL", "40.00", "2.00", "-2.00", "0.00");
+        verify(db, never()).update(contains("SET r.state = 'INVALIDATED'"), any(Object[].class));
     }
 
     @Test
@@ -101,6 +146,7 @@ class CashbackRefundsTest {
         credit(81, creditRow("AVAILABLE", "100.00", "100.00", "5.00", "1.00", NOW.plusDays(30)));
         progress(81, "REVERSAL", "0", "0.00", "0.00", "0.00");
         consumed(81, "4.00");
+        reserved(81, "0.00");
         var evidence = new CashbackRefundEvidence("BRL", List.of(paid("100", 0), paid("-40", 30)));
 
         assertThat(refunds.reconcile(JOB, PARTIAL, evidence, NOW)).contains(Review.REFUND_CONSUMED_REVIEW);
@@ -116,6 +162,7 @@ class CashbackRefundsTest {
         credit(81, creditRow("AVAILABLE", "100.00", "100.00", "5.00", "5.00", NOW));
         progress(81, "REVERSAL", "0", "0", "0", "0");
         consumed(81, "0");
+        reserved(81, "1.00");
         var evidence = new CashbackRefundEvidence("BRL", List.of(paid("100", 0), paid("-100", 30)));
 
         assertThat(refunds.reconcile(JOB, FULL, evidence, NOW)).isEmpty();
@@ -205,6 +252,11 @@ class CashbackRefundsTest {
 
     private void consumed(long order, String value) {
         when(db.queryForObject(contains("SUM(a.amount - a.refund_accounted)"), eq(BigDecimal.class), eq(APP),
+                eq(991L), eq(2L), eq(order))).thenReturn(amount(value));
+    }
+
+    private void reserved(long order, String value) {
+        when(db.queryForObject(contains("SUM(a.amount)"), eq(BigDecimal.class), eq(APP),
                 eq(991L), eq(2L), eq(order))).thenReturn(amount(value));
     }
 
