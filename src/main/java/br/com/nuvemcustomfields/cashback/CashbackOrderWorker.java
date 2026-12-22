@@ -44,14 +44,20 @@ final class CashbackOrderWorker {
     }
 
     private void process(Claim job) {
-        var encrypted = queue.credential(job);
-        if (encrypted.isEmpty()) {
+        var credential = queue.credential(job);
+        if (credential.isEmpty()) {
             queue.finish(job, null, new Failure("OLD_INSTALLATION", false, null));
+            return;
+        }
+        var access = credential.get();
+        Instant resume = access.pauseUntil(clock.instant());
+        if (resume != null) {
+            queue.defer(job, resume);
             return;
         }
         String token;
         try {
-            token = oauth.orderCredential(job.store(), encrypted.get());
+            token = oauth.orderCredential(job.store(), access.ciphertext());
         } catch (IllegalStateException ex) {
             queue.finish(job, null, new Failure("TOKEN_UNAVAILABLE", false, null));
             return;

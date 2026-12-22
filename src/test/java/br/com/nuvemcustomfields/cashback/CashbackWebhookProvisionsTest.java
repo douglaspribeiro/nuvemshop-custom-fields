@@ -14,6 +14,8 @@ import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Failure;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.ReplayReason;
 import br.com.nuvemcustomfields.cashback.CashbackWebhookProvisions.Progress;
 import br.com.nuvemcustomfields.cashback.CashbackWebhookProvisions.Provision;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -50,6 +52,23 @@ class CashbackWebhookProvisionsTest {
                 eq("721"), eq(991L), eq(2L), eq("lease"), eq(TIME))).thenReturn(1);
         provisions.finish(WORK, new Failure("RATE_LIMIT", true, due.toInstant()));
         verify(db).update(contains("SET orders_retry_after"), eq(due), eq(due), eq("721"), eq(991L), eq(2L));
+    }
+
+    @Test
+    void readsTheSharedPauseAndDefersOnlyTheCurrentLeaseWithoutSpendingAnAttempt() throws SQLException {
+        Timestamp due = Timestamp.from(NOW.plusSeconds(70));
+        var row = mock(ResultSet.class);
+        when(row.getString("token_ciphertext")).thenReturn("protected");
+        when(row.getString("scopes")).thenReturn("read_orders");
+        when(row.getTimestamp("orders_retry_after")).thenReturn(due);
+        when(db.query(contains("p.claim_until > ?"), mapper(), eq("721"), eq(991L), eq(2L), eq("lease"), eq(TIME)))
+                .thenAnswer(call -> List.of(call.<RowMapper<?>>getArgument(1).mapRow(row, 0)));
+        assertThat(provisions.credential(WORK)).hasValueSatisfying(access ->
+                assertThat(access.pauseUntil(NOW)).isEqualTo(due.toInstant()));
+
+        provisions.defer(WORK, due.toInstant());
+        verify(db).update(contains("attempts = attempts - 1"), eq(due), eq("721"), eq(991L), eq(2L),
+                eq("lease"), eq(TIME));
     }
 
     @Test

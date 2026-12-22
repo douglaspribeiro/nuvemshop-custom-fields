@@ -89,12 +89,26 @@ public class CashbackOrderQueue {
         return Optional.of(job);
     }
 
-    Optional<String> credential(Claim job) {
+    Optional<Credential> credential(Claim job) {
         return db.query("""
-                SELECT token_ciphertext, scopes FROM cashback_installations
-                WHERE client_id = ? AND store_id = ? AND generation = ? AND revoked_at IS NULL
-                """, (row, index) -> canReadOrders(row.getString("scopes")) ? row.getString("token_ciphertext") : null,
-                app, job.store(), job.generation()).stream().filter(Objects::nonNull).findFirst();
+                SELECT i.token_ciphertext, i.scopes, i.orders_retry_after FROM cashback_installations i
+                JOIN cashback_order_jobs j ON i.client_id = j.client_id AND i.store_id = j.store_id
+                    AND i.generation = j.generation
+                WHERE i.client_id = ? AND i.store_id = ? AND i.generation = ? AND i.revoked_at IS NULL
+                    AND j.id = ? AND j.state = 'RUNNING' AND j.claim_token = ? AND j.claim_until > ?
+                """, (row, index) -> readCredential(row), app, job.store(), job.generation(), job.id(), job.token(),
+                Timestamp.from(clock.instant())).stream().findFirst().filter(value -> canReadOrders(value.scopes()));
+    }
+
+    void defer(Claim job, Instant resume) {
+        db.update("""
+                UPDATE cashback_order_jobs
+                SET state = 'PENDING', next_attempt = ?, attempts = attempts - 1,
+                    claim_token = NULL, claim_until = NULL
+                WHERE id = ? AND client_id = ? AND store_id = ? AND generation = ?
+                    AND state = 'RUNNING' AND claim_token = ? AND claim_until > ?
+                """, Timestamp.from(resume), job.id(), app, job.store(), job.generation(), job.token(),
+                Timestamp.from(clock.instant()));
     }
 
     @Transactional(timeout = 3)
@@ -219,6 +233,12 @@ public class CashbackOrderQueue {
                 paid == null ? null : paid.toInstant());
     }
 
+    static Credential readCredential(ResultSet row) throws SQLException {
+        Timestamp retryAfter = row.getTimestamp("orders_retry_after");
+        return new Credential(row.getString("token_ciphertext"), row.getString("scopes"),
+                retryAfter == null ? null : retryAfter.toInstant());
+    }
+
     static Instant retryAt(Instant now, int attempt, Instant providerDelay) {
         Instant local = now.plusSeconds(10L << (attempt - 1));
         return providerDelay != null && providerDelay.isAfter(local) ? providerDelay : local;
@@ -235,6 +255,11 @@ public class CashbackOrderQueue {
 
     enum ReplayReason { PROVIDER_RECOVERED, CONFIGURATION_CORRECTED, OPERATOR_REVIEW }
     record Claim(long id, long store, long generation, long order, long signals, int attempt, String token) {}
+    record Credential(String ciphertext, String scopes, Instant retryAfter) {
+        Instant pauseUntil(Instant now) {
+            return retryAfter != null && retryAfter.isAfter(now) ? retryAfter : null;
+        }
+    }
     record Snapshot(Instant version, String status, String paymentStatus, Instant paidAt) {}
     record Failure(String reason, boolean retryable, Instant providerDelay) {}
     record FailedJob(long id, long order, int attempts, String lastError) {}

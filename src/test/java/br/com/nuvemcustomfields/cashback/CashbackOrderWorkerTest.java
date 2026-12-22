@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Claim;
+import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Credential;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Failure;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Snapshot;
 import java.time.Clock;
@@ -66,6 +68,19 @@ class CashbackOrderWorkerTest {
     }
 
     @Test
+    void defersAnAlreadyClaimedOrderWhenProvisioningSetsThePause() {
+        Instant resume = NOW.plusSeconds(90);
+        when(queue.credential(CLAIM)).thenReturn(Optional.of(new Credential("protected", "read_orders", resume)));
+        worker.processNext();
+        verify(queue).claim();
+        verify(queue).credential(CLAIM);
+        verify(queue).defer(CLAIM, resume);
+        verifyNoMoreInteractions(queue);
+        verifyNoInteractions(oauth);
+        server.verify();
+    }
+
+    @Test
     void refusesResponseForAnotherStore() {
         credential();
         server.expect(requestTo(ORDER_URL)).andRespond(withSuccess("""
@@ -110,7 +125,7 @@ class CashbackOrderWorkerTest {
     }
 
     private void credential() {
-        when(queue.credential(CLAIM)).thenReturn(Optional.of("protected"));
+        when(queue.credential(CLAIM)).thenReturn(Optional.of(new Credential("protected", "read_orders", NOW)));
         when(oauth.orderCredential(991, "protected")).thenReturn("order-token");
     }
 }

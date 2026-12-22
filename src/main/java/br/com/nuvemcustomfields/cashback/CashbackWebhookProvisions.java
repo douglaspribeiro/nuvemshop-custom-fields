@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.cashback;
 
+import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Credential;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Failure;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.ReplayReason;
 import java.sql.Timestamp;
@@ -63,13 +64,24 @@ public class CashbackWebhookProvisions {
 
     Optional<Credential> credential(Provision work) {
         return db.query("""
-                SELECT i.token_ciphertext, i.scopes FROM cashback_installations i
+                SELECT i.token_ciphertext, i.scopes, i.orders_retry_after FROM cashback_installations i
                 JOIN cashback_webhook_provisions p ON i.client_id = p.client_id AND i.store_id = p.store_id
                     AND i.generation = p.generation
                 WHERE i.client_id = ? AND i.store_id = ? AND i.generation = ? AND i.revoked_at IS NULL
                     AND p.state = 'RUNNING' AND p.claim_token = ? AND p.claim_until > ?
-                """, (row, index) -> new Credential(row.getString("token_ciphertext"), row.getString("scopes")),
+                """, (row, index) -> CashbackOrderQueue.readCredential(row),
                 app, work.store(), work.generation(), work.lease(), Timestamp.from(clock.instant())).stream().findFirst();
+    }
+
+    void defer(Provision work, Instant resume) {
+        db.update("""
+                UPDATE cashback_webhook_provisions
+                SET state = 'PENDING', next_attempt = ?, attempts = attempts - 1,
+                    claim_token = NULL, claim_until = NULL
+                WHERE client_id = ? AND store_id = ? AND generation = ?
+                    AND state = 'RUNNING' AND claim_token = ? AND claim_until > ?
+                """, Timestamp.from(resume), app, work.store(), work.generation(), work.lease(),
+                Timestamp.from(clock.instant()));
     }
 
     List<String> previousRoutes(Provision work) {
@@ -148,6 +160,5 @@ public class CashbackWebhookProvisions {
     }
 
     record Provision(long store, long generation, String callback, int attempt, String lease) {}
-    record Credential(String ciphertext, String scopes) {}
     record Progress(String state, int attempts, String lastError) {}
 }

@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Claim;
+import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Credential;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Failure;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.ReplayReason;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Snapshot;
@@ -59,13 +60,28 @@ class CashbackOrderQueueTest {
     }
 
     @Test
-    void keepsAppStoreAndGenerationInTheCredentialLookup() {
-        when(db.query(contains("SELECT token_ciphertext"), anyMapper(), eq(APP), eq(991L), eq(2L)))
-                .thenReturn(List.of("protected"));
-        assertThat(queue.credential(JOB)).contains("protected");
+    void readsTheSharedPauseOnlyForTheClaimedAppStoreAndGeneration() throws SQLException {
+        Instant resume = NOW.plusSeconds(90);
+        var row = mock(ResultSet.class);
+        when(row.getString("token_ciphertext")).thenReturn("protected");
+        when(row.getString("scopes")).thenReturn("read_orders");
+        when(row.getTimestamp("orders_retry_after")).thenReturn(Timestamp.from(resume));
+        when(db.query(contains("j.claim_until > ?"), anyMapper(), eq(APP), eq(991L), eq(2L),
+                eq(JOB.id()), eq(JOB.token()), eq(TIME)))
+                .thenAnswer(call -> List.of(call.<RowMapper<?>>getArgument(1).mapRow(row, 0)));
+        assertThat(queue.credential(JOB)).contains(new Credential("protected", "read_orders", resume));
         assertThat(queue.credential(new Claim(7, 991, 1, 81, 1, 1, "old"))).isEmpty();
         assertThat(queue.credential(new Claim(7, 992, 2, 81, 1, 1, "other"))).isEmpty();
+        assertThat(queue.credential(new Claim(7, 991, 2, 81, 1, 1, "expired"))).isEmpty();
         assertThat(new CashbackOrderQueue(db, Clock.fixed(NOW, ZoneOffset.UTC), "722").credential(JOB)).isEmpty();
+    }
+
+    @Test
+    void deferralReleasesOnlyTheCurrentLeaseWithoutSpendingAnAttempt() {
+        Instant resume = NOW.plusSeconds(90);
+        queue.defer(JOB, resume);
+        verify(db).update(contains("attempts = attempts - 1"), eq(Timestamp.from(resume)), eq(JOB.id()),
+                eq(APP), eq(JOB.store()), eq(JOB.generation()), eq(JOB.token()), eq(TIME));
     }
 
     @Test

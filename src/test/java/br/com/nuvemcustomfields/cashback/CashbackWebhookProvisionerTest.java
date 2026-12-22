@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.cashback;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -11,8 +13,8 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Credential;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Failure;
-import br.com.nuvemcustomfields.cashback.CashbackWebhookProvisions.Credential;
 import br.com.nuvemcustomfields.cashback.CashbackWebhookProvisions.Provision;
 import java.time.Clock;
 import java.time.Instant;
@@ -34,7 +36,7 @@ class CashbackWebhookProvisionerTest {
     private static final String OLD = "https://cashback.test/cashback/webhooks/orders/old";
     private static final Instant NOW = Instant.parse("2026-12-22T12:00:00Z");
     private static final Provision WORK = new Provision(991, 2, CURRENT, 1, "lease");
-    private static final Credential CREDENTIAL = new Credential("protected", "read_orders");
+    private static final Credential CREDENTIAL = new Credential("protected", "read_orders", null);
     private final CashbackWebhookProvisions provisions = mock(CashbackWebhookProvisions.class);
     private final CashbackOAuth oauth = mock(CashbackOAuth.class);
     private final RestClient.Builder client = RestClient.builder();
@@ -82,7 +84,7 @@ class CashbackWebhookProvisionerTest {
 
     @Test
     void stopsWritingAfterGenerationChanges() {
-        when(provisions.credential(WORK)).thenReturn(Optional.of(CREDENTIAL), Optional.empty());
+        when(provisions.credential(WORK)).thenReturn(Optional.of(CREDENTIAL), Optional.of(CREDENTIAL), Optional.empty());
         list(1, "[]");
         worker.provisionNext();
         verify(provisions, never()).finish(WORK, null);
@@ -107,8 +109,34 @@ class CashbackWebhookProvisionerTest {
     }
 
     @Test
+    void defersBeforeCreatingTopicsWhenAnOrderReadSetsThePauseAfterListing() {
+        pauseAfterListing();
+        list(1, "[]");
+        worker.provisionNext();
+        verifyDeferral();
+    }
+
+    @Test
+    void defersBeforeRemovingTopicsWhenAnOrderReadSetsThePauseAfterListing() {
+        pauseAfterListing();
+        String current = currentList();
+        list(1, current.substring(0, current.length() - 1) + "," + entry(8, "order/paid", OLD) + "]");
+        worker.provisionNext();
+        verifyDeferral();
+    }
+
+    @Test
+    void defersBeforeReadingTheNextPageWhenAnOrderReadSetsThePause() {
+        pauseAfterListing();
+        server.expect(requestTo(URL + "?page=1&per_page=100"))
+                .andRespond(withSuccess(currentList(), MediaType.APPLICATION_JSON).header("Link", "<next>; rel=\"next\""));
+        worker.provisionNext();
+        verifyDeferral();
+    }
+
+    @Test
     void aMissingOrderScopeDoesNotCallProvider() {
-        when(provisions.credential(WORK)).thenReturn(Optional.of(new Credential("protected", "read_products")));
+        when(provisions.credential(WORK)).thenReturn(Optional.of(new Credential("protected", "read_products", null)));
         worker.provisionNext();
         verify(provisions).finish(WORK, new Failure("MISSING_ORDER_SCOPE", false, null));
         server.verify();
@@ -128,6 +156,17 @@ class CashbackWebhookProvisionerTest {
         return CashbackWebhookProvisioner.ORDER_EVENTS.stream()
                 .map(event -> entry(CashbackWebhookProvisioner.ORDER_EVENTS.indexOf(event) + 1, event, CURRENT))
                 .collect(Collectors.joining(",", "[", "]"));
+    }
+
+    private void pauseAfterListing() {
+        var paused = new Credential("protected", "read_orders", NOW.plusSeconds(45));
+        when(provisions.credential(WORK)).thenReturn(Optional.of(CREDENTIAL), Optional.of(CREDENTIAL), Optional.of(paused));
+    }
+
+    private void verifyDeferral() {
+        verify(provisions).defer(WORK, NOW.plusSeconds(45));
+        verify(provisions, never()).finish(eq(WORK), any());
+        server.verify();
     }
 
     private void list(int page, String body) {

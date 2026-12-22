@@ -1,10 +1,11 @@
 package br.com.nuvemcustomfields.cashback;
 
+import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Credential;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Failure;
-import br.com.nuvemcustomfields.cashback.CashbackWebhookProvisions.Credential;
 import br.com.nuvemcustomfields.cashback.CashbackWebhookProvisions.Provision;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,19 +46,28 @@ final class CashbackWebhookProvisioner {
         if (credential.isEmpty()) {
             return;
         }
-        if (!CashbackOrderQueue.canReadOrders(credential.get().scopes())) {
+        var access = credential.get();
+        Instant resume = access.pauseUntil(clock.instant());
+        if (resume != null) {
+            provisions.defer(work, resume);
+            return;
+        }
+        if (!CashbackOrderQueue.canReadOrders(access.scopes())) {
             provisions.finish(work, new Failure("MISSING_ORDER_SCOPE", false, null));
             return;
         }
         String token;
         try {
-            token = oauth.orderCredential(work.store(), credential.get().ciphertext());
+            token = oauth.orderCredential(work.store(), access.ciphertext());
         } catch (IllegalStateException ex) {
             provisions.finish(work, new Failure("TOKEN_UNAVAILABLE", false, null));
             return;
         }
         try {
-            reconcile(work, credential.get(), token);
+            reconcile(work, access, token);
+        } catch (InstallationPaused ex) {
+            provisions.defer(work, ex.resume);
+            return;
         } catch (RetiredGeneration ignored) {
             return;
         } catch (RestClientResponseException ex) {
@@ -81,7 +91,7 @@ final class CashbackWebhookProvisioner {
     }
 
     private void reconcile(Provision work, Credential credential, String token) {
-        List<Subscription> existing = list(work.store(), token);
+        List<Subscription> existing = list(work, credential, token);
         Set<String> prior = Set.copyOf(provisions.previousRoutes(work));
         var current = new LinkedHashMap<String, Long>();
         var removals = new ArrayList<Long>();
@@ -124,10 +134,11 @@ final class CashbackWebhookProvisioner {
         }
     }
 
-    private List<Subscription> list(long store, String token) {
+    private List<Subscription> list(Provision work, Credential credential, String token) {
         var unique = new LinkedHashMap<Long, Subscription>();
         for (int page = 1; page <= MAX_PAGES; page++) {
-            var response = api.get().uri(WEBHOOKS + "?page={page}&per_page={pageSize}", store, page, PAGE_SIZE)
+            requireCurrent(work, credential);
+            var response = api.get().uri(WEBHOOKS + "?page={page}&per_page={pageSize}", work.store(), page, PAGE_SIZE)
                     .header("Authentication", "bearer " + token).retrieve()
                     .onStatus(status -> status.is3xxRedirection(), (request, upstream) -> {
                         throw new IllegalArgumentException("Redirecionamento ao listar inscrições");
@@ -155,8 +166,14 @@ final class CashbackWebhookProvisioner {
     }
 
     private void requireCurrent(Provision work, Credential credential) {
-        if (provisions.credential(work).filter(credential::equals).isEmpty()) {
+        var current = provisions.credential(work).filter(value -> value.ciphertext().equals(credential.ciphertext())
+                && value.scopes().equals(credential.scopes()));
+        if (current.isEmpty()) {
             throw new RetiredGeneration();
+        }
+        Instant resume = current.get().pauseUntil(clock.instant());
+        if (resume != null) {
+            throw new InstallationPaused(resume);
         }
     }
 
@@ -164,4 +181,11 @@ final class CashbackWebhookProvisioner {
     private record Subscription(Long id, String event, String url) {}
     private record SubscriptionRequest(String event, String url) {}
     private static final class RetiredGeneration extends RuntimeException {}
+    private static final class InstallationPaused extends RuntimeException {
+        private final Instant resume;
+
+        private InstallationPaused(Instant resume) {
+            this.resume = resume;
+        }
+    }
 }
