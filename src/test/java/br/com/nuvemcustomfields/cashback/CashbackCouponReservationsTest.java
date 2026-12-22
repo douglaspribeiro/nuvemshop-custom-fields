@@ -13,9 +13,12 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -284,6 +287,184 @@ class CashbackCouponReservationsTest {
         assertThat(nuvem.issueCalls).hasValue(0);
     }
 
+    @Test
+    void rejectsAnOldAmountAfterSubtotalFallsAndRequotesWithTheCurrentCeiling() {
+        var stale = change(NUVEM, "80", "20", null, null, true);
+        nuvem.cartProofs.put("stale-quote", stale);
+
+        assertThat(service.requote(NUVEM, "stale-quote").orElseThrow())
+                .isEqualTo(new CartQuote("cart-revision", BRL, money("30"), money("16")));
+        assertThat(service.applyCart(NUVEM, "stale-quote").status()).isEqualTo(CHANGED);
+        assertThat(nuvem.rows).isEmpty();
+        assertThat(nuvem.coupons).isEmpty();
+    }
+
+    @Test
+    void blocksBelowTheMinimumAndWhenDiscountsRemainIncompatible() {
+        nuvem.cartProofs.put("minimum", change(NUVEM, "49.99", "8", null, null, true));
+        nuvem.cartProofs.put("promotion", change(NUVEM, "150", "30", null, null, false));
+        for (String proof : List.of("minimum", "promotion")) {
+            assertThat(service.requote(NUVEM, proof).orElseThrow().applicable()).isZero();
+            assertThat(service.applyCart(NUVEM, proof).status()).isEqualTo(CHANGED);
+        }
+        assertThat(nuvem.rows).isEmpty();
+    }
+
+    @Test
+    void requoteRemovesAnAppliedCashbackCouponWhenAPromotionMakesItIncompatible() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        nuvem.cartProofs.put("incompatible",
+                change(NUVEM, "150", "0", original.key(), issued.coupon(), false));
+
+        var quote = service.requote(NUVEM, "incompatible").orElseThrow();
+
+        assertThat(quote.applicable()).isZero();
+        assertThat(nuvem.cartCoupon).isNull();
+        assertThat(nuvem.coupons).isEmpty();
+        assertThat(nuvem.rows.get(original.key()).closed()).isTrue();
+        assertThat(nuvem.issueCalls).hasValue(1);
+    }
+
+    @Test
+    void keepsAnIncompatibleCouponHoldWhenRetirementIsUncertainAndRetriesSafely() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        nuvem.canRetire = false;
+        nuvem.cartProofs.put("reduced", change(NUVEM, "40", "20", original.key(), issued.coupon(), true));
+
+        assertThat(service.requote(NUVEM, "reduced").orElseThrow().applicable()).isZero();
+        assertThat(service.applyCart(NUVEM, "reduced").status()).isEqualTo(PENDING);
+        assertThat(nuvem.rows.get(original.key()).closed()).isFalse();
+        assertThat(nuvem.coupons.keySet()).containsExactly(original.key());
+
+        nuvem.canRetire = true;
+        assertThat(service.applyCart(NUVEM, "reduced").status()).isEqualTo(CHANGED);
+        assertThat(nuvem.rows.get(original.key()).closed()).isTrue();
+        assertThat(nuvem.cartCoupon).isNull();
+        assertThat(nuvem.coupons).isEmpty();
+        assertThat(nuvem.issueCalls).hasValue(1);
+    }
+
+    @Test
+    void doesNotRetireAnUnrelatedCouponDuringRequoteEvenIfCashbackIsIncompatible() {
+        nuvem.cartCoupon = "external-coupon";
+        nuvem.cartProofs.put("incompatible",
+                change(NUVEM, "150", "0", null, nuvem.cartCoupon, false));
+
+        assertThat(service.requote(NUVEM, "incompatible").orElseThrow().applicable()).isZero();
+        assertThat(service.applyCart(NUVEM, "incompatible").status()).isEqualTo(CHANGED);
+        assertThat(nuvem.cartCoupon).isEqualTo("external-coupon");
+        assertThat(nuvem.rows).isEmpty();
+    }
+
+    @Test
+    void replacesThePriorDiscountAndReservationAfterAnIncreaseWithoutDuplicatingOnRetry() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+
+        var updated = change(NUVEM, "150", "30", original.key(), issued.coupon(), true);
+        nuvem.cartProofs.put("replacement", updated);
+        assertThat(service.requote(NUVEM, "replacement").orElseThrow().applicable()).isEqualByComparingTo("30");
+        assertThat(nuvem.coupons.keySet()).containsExactly(original.key());
+
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(APPLIED);
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(APPLIED);
+        assertThat(nuvem.rows.values().stream().filter(row -> !row.closed()).map(Reservation::key))
+                .containsExactly(updated.intent().key());
+        assertThat(nuvem.coupons.keySet()).containsExactly(updated.intent().key());
+        assertThat(nuvem.applied).containsExactly(updated.intent().key());
+        assertThat(nuvem.issueCalls).hasValue(2);
+    }
+
+    @Test
+    void permitsOnlyOneReplacementWhenTwoApprovalsCompeteForTheSameCart() throws Exception {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        var first = change(NUVEM, "150", "30", original.key(), issued.coupon(), true);
+        var second = change(NUVEM, "150", "30", original.key(), issued.coupon(), true);
+        nuvem.cartProofs.put("first", first);
+        nuvem.cartProofs.put("second", second);
+        var issuing = new CountDownLatch(1);
+        var continueIssuing = new CountDownLatch(1);
+        nuvem.onIssue = () -> {
+            issuing.countDown();
+            await(continueIssuing);
+        };
+
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var pending = workers.submit(() -> service.applyCart(NUVEM, "first"));
+            try {
+                await(issuing);
+                assertThat(workers.submit(() -> service.applyCart(NUVEM, "second")).get(5, TimeUnit.SECONDS)
+                        .status()).isEqualTo(CHANGED);
+            } finally {
+                continueIssuing.countDown();
+            }
+            assertThat(pending.get(5, TimeUnit.SECONDS).status()).isEqualTo(APPLIED);
+        }
+        assertThat(nuvem.coupons.keySet()).containsExactly(first.intent().key());
+        assertThat(nuvem.applied).containsExactly(first.intent().key());
+        assertThat(nuvem.cartCoupon).isNotEqualTo(issued.coupon());
+    }
+
+    @Test
+    void doesNotReleaseThePriorHoldWhenRetirementIsUncertain() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        nuvem.canRetire = false;
+        nuvem.cartProofs.put("replacement", change(NUVEM, "150", "30", original.key(), issued.coupon(), true));
+
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(PENDING);
+        assertThat(nuvem.rows.get(original.key()).closed()).isFalse();
+        assertThat(nuvem.coupons.keySet()).containsExactly(original.key());
+        assertThat(nuvem.issueCalls).hasValue(1);
+    }
+
+    @Test
+    void rejectsAChangedRevisionDuringIssuanceAndReleasesOnlyTheUnappliedHold() {
+        var cart = change(NUVEM, "150", "30", null, null, true);
+        nuvem.cartProofs.put("quote", cart);
+        nuvem.onIssue = () -> nuvem.cartRevision = "another-revision";
+
+        assertThat(service.applyCart(NUVEM, "quote").status()).isEqualTo(CHANGED);
+        assertThat(nuvem.applied).isEmpty();
+        assertThat(nuvem.rows.get(cart.intent().key()).closed()).isTrue();
+        assertThat(nuvem.coupons).isEmpty();
+    }
+
+    @Test
+    void disablesRecalculationWithTheFeatureOffAndKeepsTheSyntheticShopifyIsolated() {
+        var cart = change(SHOPIFY, "150", "30", null, null, true);
+        shopify.cartProofs.put("quote", cart);
+        var disabled = new CashbackCouponReservations(false, clock, Map.of(Kind.SHOPIFY, shopify));
+        assertThat(disabled.requote(SHOPIFY, "quote")).isEmpty();
+        assertThat(disabled.applyCart(SHOPIFY, "quote").status()).isEqualTo(DISABLED);
+        assertThat(service.applyCart(NUVEM, "quote").status()).isEqualTo(CHANGED);
+        assertThat(service.applyCart(SHOPIFY, "quote").status()).isEqualTo(APPLIED);
+        assertThat(nuvem.rows).isEmpty();
+        assertThat(shopify.applied).containsExactly(cart.intent().key());
+    }
+
+    private static CartChange change(Shop shop, String subtotal, String amount, Key previous,
+            String coupon, boolean compatible) {
+        var intent = new Intent(new Key(shop, 7, UUID.randomUUID()), "buyer", CART, "session", BRL,
+                money(subtotal), money(amount));
+        var amounts = new CashbackCalculation.Amounts(BRL, money(subtotal).add(money("9")), money("9"),
+                money("15"), money("2"), CashbackCalculation.Redemption.NONE_CONFIRMED);
+        return new CartChange(intent, "cart-revision", coupon, previous, amounts, RULE, money("30"), compatible);
+    }
+
     private static Intent intent(Shop shop, UUID request, String cart, Currency currency, String discount) {
         return new Intent(new Key(shop, 7, request), "buyer", cart, "session", currency, money("100"), money(discount));
     }
@@ -301,9 +482,13 @@ class CashbackCouponReservationsTest {
         }
     }
 
-    private static final class FakePlatform implements Platform, Store {
+    private static final class FakePlatform implements CartPlatform, Store {
         private final Shop shop;
         private final Map<String, Intent> proofs = new HashMap<>();
+        private final Map<String, CartChange> cartProofs = new HashMap<>();
+        private final Set<Key> applied = new HashSet<>();
+        private String cartRevision = "cart-revision";
+        private String cartCoupon;
         private final Map<Key, Reservation> rows = new HashMap<>();
         private final Map<Key, Issued> coupons = new HashMap<>();
         private final AtomicInteger issueCalls = new AtomicInteger();
@@ -336,6 +521,37 @@ class CashbackCouponReservationsTest {
         }
 
         @Override
+        public Optional<CartChange> verifyCart(Shop shop, String proof) {
+            return Optional.ofNullable(cartProofs.get(proof))
+                    .filter(cart -> cartRevision.equals(cart.revision()));
+        }
+
+        @Override
+        public synchronized boolean retireForCart(CartChange cart) {
+            if (!cartRevision.equals(cart.revision()) || !Objects.equals(cartCoupon, cart.expectedCoupon())
+                    || !retire(cart.previous())) {
+                return false;
+            }
+            cartCoupon = null;
+            return true;
+        }
+
+        @Override
+        public synchronized CartApplication applyCurrent(CartChange cart, String coupon, Terms terms) {
+            if (applied.contains(cart.intent().key())) {
+                return CartApplication.APPLIED;
+            }
+            String expected = cart.previous() == null ? cart.expectedCoupon() : null;
+            if (!cartRevision.equals(cart.revision()) || !Objects.equals(cartCoupon, expected)
+                    || cart.intent().eligibleBase().compareTo(terms.minimumBase()) < 0) {
+                return CartApplication.CHANGED;
+            }
+            cartCoupon = coupon;
+            applied.add(cart.intent().key());
+            return CartApplication.APPLIED;
+        }
+
+        @Override
         public Issue issue(Key key, Terms terms) {
             issueCalls.incrementAndGet();
             onIssue.run();
@@ -344,7 +560,7 @@ class CashbackCouponReservationsTest {
             }
             Issued issued;
             synchronized (coupons) {
-                issued = coupons.computeIfAbsent(key, ignored -> new Issued(shop.platform().name(), terms));
+                issued = coupons.computeIfAbsent(key, ignored -> new Issued(shop.platform().name() + "-" + key.request(), terms));
             }
             if (timeout) {
                 timeout = false;
