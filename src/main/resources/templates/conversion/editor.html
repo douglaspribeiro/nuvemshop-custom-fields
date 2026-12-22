@@ -86,6 +86,22 @@
                     <p id="banner-shipping-help" class="muted" th:text="#{conversion.banner.shipping.detail}"></p>
                 </div>
             </fieldset>
+            <fieldset disabled aria-describedby="conversion-discounts-help">
+                <legend th:text="#{conversion.discounts}"></legend>
+                <p id="conversion-discounts-help" th:text="#{conversion.discounts.unavailable}"></p>
+                <label class="conversion-product">
+                    <input type="checkbox" disabled>
+                    <span th:text="#{conversion.discounts.fixedKit}"></span>
+                </label>
+                <label class="conversion-product">
+                    <input type="checkbox" disabled>
+                    <span th:text="#{conversion.discounts.mixedCombo}"></span>
+                </label>
+                <label class="conversion-product">
+                    <input type="checkbox" disabled>
+                    <span th:text="#{conversion.discounts.quantity}"></span>
+                </label>
+            </fieldset>
             <div class="conversion-actions">
                 <button class="button primary" type="submit" th:text="#{conversion.save}"></button>
                 <a class="button" th:href="@{/conversion/campaigns}" th:text="#{conversion.cancel}"></a>
