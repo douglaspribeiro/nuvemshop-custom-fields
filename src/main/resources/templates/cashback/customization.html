@@ -1,7 +1,7 @@
 <th:block xmlns:th="http://www.thymeleaf.org" th:fragment="customization"
           th:with="manageUrl=${cashbackStandalone == true} ? @{/cashback/panel/manage} : @{/admin/apps/cashback/manage}">
     <section class="panel" aria-labelledby="cashback-appearance-title" data-cashback-editor
-             th:attr="data-locale=${#locale.language},data-currency=${cashbackRule != null ? cashbackRule.settings().currency() : store?.storeCurrency}">
+             th:attr="data-locale=${#locale.language},data-currency=${cashbackPreviewCurrency}">
         <h2 id="cashback-appearance-title" th:text="#{cashback.custom.appearance}"></h2>
         <div class="cashback-management-fields">
             <form method="post" th:action="${manageUrl}">
@@ -15,6 +15,7 @@
             </form>
             <div data-cashback-preview hidden>
                 <h3 th:text="#{cashback.custom.preview}"></h3>
+                <p data-cashback-preview-generic hidden th:text="#{cashback.custom.previewGeneric}"></p>
                 <div class="cashback-widget-preview">
                     <strong>Cashback</strong>
                     <div class="cashback-widget-preview-balances">
