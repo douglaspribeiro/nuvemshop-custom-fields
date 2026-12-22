@@ -43,22 +43,13 @@ public abstract class DodoCheckoutService {
     public String start(Long storeId, PlanType plan) { return start(storeId,plan,null,null,null); }
     public String start(Long storeId, PlanType plan, String couponCode, java.math.BigDecimal quotedFirst, java.math.BigDecimal quotedRegular) {
         String normalized=couponCode==null || couponCode.isBlank()?null:couponCode.strip().toUpperCase(Locale.ROOT);
-        // An existing hosted checkout cannot safely be replaced with another discount.
-        PaymentSubscription pending=subscriptions.findByStoreId(storeId).orElse(null);
-        if (coupons!=null && pending!=null && pending.getStatus()==PaymentSubscriptionStatus.PENDING) {
-            var owner=stores.findByStoreId(storeId).orElseThrow();
-            if (!owner.isActive() || owner.isErasurePending() || owner.getAccessBlockedAt()!=null
-                    || router.requireForStore(owner).provider()!=gateway.provider() || !gateway.planAvailable(owner,plan))
-                throw new IllegalArgumentException("O checkout anterior não está disponível para esta loja.");
-        }
-        if (coupons!=null && pending!=null && pending.getStatus()==PaymentSubscriptionStatus.PENDING) {
-            String reserved=coupons.reservedCode(pending.getExternalReference());
-            if (reserved!=null || normalized!=null) {
-                if (pending.getPlan()!=plan || pending.getProvider()!=gateway.provider()
-                        || !Objects.equals(reserved,normalized))
-                    throw new IllegalArgumentException("Já existe um checkout aberto. Retome o pagamento anterior antes de alterar o plano ou o cupom.");
-                if (pending.getCheckoutUrl()!=null && !pending.getCheckoutUrl().isBlank()) return pending.getCheckoutUrl();
-            }
+        var pending = subscriptions.findByStoreId(storeId).orElse(null);
+        String previousReference = pending == null ? null : pending.getExternalReference();
+        if (coupons != null && pending != null && pending.getStatus() == PaymentSubscriptionStatus.PENDING) {
+            var owner = stores.findByStoreId(storeId).orElseThrow();
+            if (!owner.isActive() || owner.isErasurePending() || owner.getAccessBlockedAt() != null
+                    || router.requireForStore(owner).provider() != gateway.provider() || !gateway.planAvailable(owner, plan))
+                throw new IllegalArgumentException("Checkout indisponível para esta loja.");
         }
         DodoCouponService.Quote quote=null;
         if (normalized!=null) {
@@ -70,8 +61,7 @@ public abstract class DodoCheckoutService {
         }
         final DodoCouponService.Quote promotion=quote;
         if (subscriptionService != null) subscriptionService.getObject().preparePendingCheckout(storeId, plan);
-        Reservation reservation = transaction.execute(status -> reserve(storeId, plan,promotion,normalized));
-        if (reservation.checkoutUrl() != null) return reservation.checkoutUrl();
+        Reservation reservation = transaction.execute(status -> reserve(storeId, plan, promotion, previousReference));
         try {
             GatewayCheckout checkout = promotion==null
                     ? gateway.createCheckout(reservation.store(),plan,reservation.reference(),properties.appBaseUrl()+"/admin/billing/return")
@@ -107,7 +97,7 @@ public abstract class DodoCheckoutService {
             throw ex;
         }
     }
-    private Reservation reserve(Long storeId, PlanType plan,DodoCouponService.Quote promotion,String code) {
+    private Reservation reserve(Long storeId, PlanType plan,DodoCouponService.Quote promotion, String previousReference) {
         Store store = stores.findActiveByStoreIdForUpdate(storeId).orElseThrow(() -> new IllegalArgumentException("Loja ativa não encontrada."));
         if (router.requireForStore(store).provider() != gateway.provider() || !gateway.planAvailable(store, plan))
             throw new IllegalArgumentException("Plano Dodo indisponível para esta loja.");
@@ -119,12 +109,12 @@ public abstract class DodoCheckoutService {
                 EnumSet.of(PaymentAttemptStatus.CREATING, PaymentAttemptStatus.UNKNOWN)).isPresent())
             throw new IllegalArgumentException("A tentativa anterior ainda precisa ser conciliada. Contate o suporte.");
         if (local != null && local.getStatus() == PaymentSubscriptionStatus.PENDING) {
-            if (coupons!=null && !Objects.equals(coupons.reservedCode(local.getExternalReference()),code))
-                throw new IllegalArgumentException("Já existe um checkout aberto com outro cupom. Retome o pagamento anterior.");
-            if (local.getPlan() == plan && local.getProvider() == gateway.provider()
-                    && local.getProviderEnvironment() == gateway.environment()
-                    && local.getCheckoutUrl() != null && !local.getCheckoutUrl().isBlank())
-                return new Reservation(store, local.getExternalReference(), local.getCheckoutUrl());
+            if (!Objects.equals(previousReference, local.getExternalReference()))
+                throw new IllegalArgumentException("Outra tentativa foi iniciada. Atualize a página.");
+            if (local.getProviderSubscriptionId() != null || (local.getProvider().isDodo() && local.getLastPaymentId() != null))
+                throw new PaymentGatewayException("Pagamento em confirmação. Aguarde antes de tentar novamente.");
+            if (coupons != null && local.getProvider().isDodo())
+                coupons.releasePending(storeId, previousReference);
             PendingCheckoutReplacement.record(local, attempts);
         }
         if (local != null && local.getProviderSubscriptionId() != null && local.getStatus() != PaymentSubscriptionStatus.CANCELED)
@@ -152,7 +142,7 @@ public abstract class DodoCheckoutService {
         attempt.setAmountValue(local.getAmountValue()); attempt.setExternalReference(reference);
         attempt.setCheckoutTokenHash(hash(reference)); attempt.setStatus(PaymentAttemptStatus.CREATING);
         attempt.setExpiresAt(Instant.now().plus(24, ChronoUnit.HOURS)); attempts.saveAndFlush(attempt);
-        return new Reservation(store, reference, null);
+        return new Reservation(store, reference);
     }
     private PaymentSubscription current(Long storeId, String reference) {
         stores.findActiveByStoreIdForUpdate(storeId).orElseThrow();
@@ -161,5 +151,5 @@ public abstract class DodoCheckoutService {
         return local;
     }
     private static String hash(String value) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); } catch (Exception ex) { throw new IllegalStateException(ex); } }
-    private record Reservation(Store store, String reference, String checkoutUrl) { }
+    private record Reservation(Store store, String reference) { }
 }

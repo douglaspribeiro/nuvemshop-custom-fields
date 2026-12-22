@@ -39,17 +39,22 @@ class DodoTestCheckoutServiceTest {
         var properties = mock(NuvemshopProperties.class); when(properties.appBaseUrl()).thenReturn("https://app.test");
         service = new DodoTestCheckoutService(stores,subscriptions,attempts,router,gateway,properties,manager);
     }
-    @Test void commitsReservationBeforeRemoteCallAndReusesTheSameCheckout() {
+    @Test void commitsReservationBeforeRemoteCallAndReplacesTheSamePlanCheckout() {
         when(gateway.createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString())).thenAnswer(i -> {
             assertThat(local.getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
             assertThat(attempt.getStatus()).isEqualTo(PaymentAttemptStatus.CREATING);
-            verify(manager).commit(any());
+            verify(manager,atLeastOnce()).commit(any());
             return new GatewayCheckout(null,"ch_1","https://test.checkout.dodopayments.com/ch_1","pending");
         });
         assertThat(service.start(42L,PlanType.PREMIUM)).isEqualTo("https://test.checkout.dodopayments.com/ch_1");
         assertThat(attempt.getStatus()).isEqualTo(PaymentAttemptStatus.OPEN);
-        assertThat(service.start(42L,PlanType.PREMIUM)).isEqualTo("https://test.checkout.dodopayments.com/ch_1");
-        verify(gateway,times(1)).createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString());
+        var old = attempt;
+        doReturn(new GatewayCheckout(null,"ch_2","https://checkout.test/new","pending"))
+                .when(gateway).createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString());
+        assertThat(service.start(42L,PlanType.PREMIUM)).isEqualTo("https://checkout.test/new");
+        assertThat(old.getStatus()).isEqualTo(PaymentAttemptStatus.REPLACED);
+        assertThat(attempt.getExternalReference()).isNotEqualTo(old.getExternalReference());
+        verify(gateway,times(2)).createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString());
     }
     @Test void unknownResponseKeepsReservationAndBlocksAnotherCharge() {
         when(gateway.createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString())).thenThrow(new PaymentGatewayException("timeout"));

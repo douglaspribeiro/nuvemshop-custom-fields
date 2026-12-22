@@ -711,12 +711,14 @@ public class PaymentSubscriptionService {
             local = reconcile(storeId);
         }
         if (local == null || local.getStatus() != PaymentSubscriptionStatus.PENDING || local.isAccessActive()
-                || local.getPlan() == requestedPlan) return;
+                || (local.getPlan() == requestedPlan && !local.getProvider().isDodo())) return;
         // A checkout may already have created an unpaid subscription. Reconcile it before closing it.
         if (hasText(local.getProviderSubscriptionId())) {
             local = reconcile(storeId);
             if (local.isAccessActive() || local.getStatus() != PaymentSubscriptionStatus.PENDING) return;
             PaymentGateway previous = router.require(local.getProvider());
+            if (local.getProvider().isDodo() && !canCancelUnpaidDodoSubscription(local,
+                    previous.getSubscription(local.getProviderSubscriptionId()), previous)) return;
             previous.cancelImmediately(local.getProviderSubscriptionId());
             reconcile(storeId);
             return;
@@ -810,7 +812,20 @@ public class PaymentSubscriptionService {
     private PaymentSubscription synchronizeDodoCheckout(PaymentSubscription local) {
         var gateway = (br.com.nuvemcustomfields.payment.DodoGateway) router.require(local.getProvider());
         requireProvider(local, local.getProvider());
-        var checkout = gateway.getCheckout(local.getProviderCheckoutId());
+        com.fasterxml.jackson.databind.JsonNode checkout;
+        try {
+            checkout = gateway.getCheckout(local.getProviderCheckoutId());
+        } catch (PaymentGatewayException ex) {
+            if (ex.getCause() instanceof org.springframework.web.client.RestClientResponseException http
+                    && http.getStatusCode().value() == 404 && !hasText(local.getProviderSubscriptionId())
+                    && !hasText(local.getLastPaymentId()) && !local.isAccessActive()
+                    && local.getStatus() == PaymentSubscriptionStatus.PENDING) {
+                if (dodoCoupons != null) dodoCoupons.releasePending(local.getStoreId(), local.getExternalReference());
+                markExpiredCheckout(local, "not_found", "Checkout Dodo não encontrado.");
+                return local;
+            }
+            throw ex;
+        }
         if (!Objects.equals(local.getProviderCheckoutId(), br.com.nuvemcustomfields.payment.DodoGateway.text(checkout, "id")))
             throw new IllegalArgumentException("Checkout Dodo divergente da tentativa local.");
         // The redirect/session status never grants access. Payment + subscription are fetched server-side.

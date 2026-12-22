@@ -39,17 +39,22 @@ class DodoLiveCheckoutServiceTest {
         var properties = mock(NuvemshopProperties.class); when(properties.appBaseUrl()).thenReturn("https://app.test");
         service = new DodoLiveCheckoutService(stores,subscriptions,attempts,router,gateway,properties,manager);
     }
-    @Test void commitsReservationBeforeRemoteCallAndReusesTheSameCheckout() {
+    @Test void commitsReservationBeforeRemoteCallAndReplacesTheSamePlanCheckout() {
         when(gateway.createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString())).thenAnswer(i -> {
             assertThat(local.getStatus()).isEqualTo(PaymentSubscriptionStatus.PENDING);
             assertThat(attempt.getStatus()).isEqualTo(PaymentAttemptStatus.CREATING);
-            verify(manager).commit(any());
+            verify(manager,atLeastOnce()).commit(any());
             return new GatewayCheckout(null,"ch_1","https://checkout.dodopayments.com/ch_1","pending");
         });
         assertThat(service.start(42L,PlanType.PREMIUM)).isEqualTo("https://checkout.dodopayments.com/ch_1");
         assertThat(attempt.getStatus()).isEqualTo(PaymentAttemptStatus.OPEN);
-        assertThat(service.start(42L,PlanType.PREMIUM)).isEqualTo("https://checkout.dodopayments.com/ch_1");
-        verify(gateway,times(1)).createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString());
+        var old = attempt;
+        doReturn(new GatewayCheckout(null,"ch_2","https://checkout.test/new","pending"))
+                .when(gateway).createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString());
+        assertThat(service.start(42L,PlanType.PREMIUM)).isEqualTo("https://checkout.test/new");
+        assertThat(old.getStatus()).isEqualTo(PaymentAttemptStatus.REPLACED);
+        assertThat(attempt.getExternalReference()).isNotEqualTo(old.getExternalReference());
+        verify(gateway,times(2)).createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString());
     }
     @Test void unknownResponseKeepsReservationAndBlocksAnotherCharge() {
         when(gateway.createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString())).thenThrow(new PaymentGatewayException("timeout"));
@@ -177,7 +182,7 @@ class DodoLiveCheckoutServiceTest {
         when(coupons.quote(store,PlanType.PREMIUM,"FIRST30")).thenReturn(quote);
         when(coupons.reservedCode(anyString())).thenReturn("FIRST30");return coupons;
     }
-    @Test void couponReservationCommitsBeforeCreatingCheckoutAndRetriesReuseTheSameUrl() {
+    @Test void couponReservationCommitsBeforeCreatingCheckoutAndRetriesReplaceReservation() {
         var coupons=couponService();
         when(gateway.createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString(),eq("FIRST30"))).thenAnswer(i->{
             verify(coupons).reserve(any(),eq(store),anyString());verify(manager).commit(any());
@@ -185,11 +190,13 @@ class DodoLiveCheckoutServiceTest {
         });
         String url=service.start(42L,PlanType.PREMIUM,"FIRST30",new BigDecimal("6.99"),new BigDecimal("9.99"));
         assertThat(url).isEqualTo("https://checkout.dodopayments.com/cks_first");
-        assertThat(service.start(42L,PlanType.PREMIUM,"FIRST30",new BigDecimal("6.99"),new BigDecimal("9.99"))).isEqualTo(url);
-        verify(gateway,times(1)).createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString(),eq("FIRST30"));
-        verify(coupons,times(1)).reserve(any(),eq(store),anyString());
-        assertThatThrownBy(()->service.start(42L,PlanType.PREMIUM,"OTHER30",BigDecimal.ONE,BigDecimal.TEN))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("checkout aberto");
+        String old = local.getExternalReference();
+        doReturn(new GatewayCheckout(null,"cks_new","https://checkout.test/new","pending"))
+                .when(gateway).createCheckout(eq(store),eq(PlanType.PREMIUM),anyString(),anyString(),eq("FIRST30"));
+        assertThat(service.start(42L,PlanType.PREMIUM,"FIRST30",new BigDecimal("6.99"),new BigDecimal("9.99")))
+                .isEqualTo("https://checkout.test/new");
+        verify(coupons).releasePending(42L, old);
+        verify(coupons,times(2)).reserve(any(),eq(store),anyString());
     }
     @Test void changedQuotedAmountDoesNotReserveACouponOrCreateACheckout() {
         var coupons=couponService();

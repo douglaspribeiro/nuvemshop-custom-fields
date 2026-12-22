@@ -28,12 +28,15 @@ public class UpgradeCouponService {
         return c;
     }
     private void validate(UpgradeCoupon c,Long storeId,PaymentEnvironment environment,PlanType target){
+        validate(c, storeId, environment, target, 0);
+    }
+    private void validate(UpgradeCoupon c, Long storeId, PaymentEnvironment environment, PlanType target, int replacing) {
         Instant now=Instant.now();
         if(!c.isEnabled() || c.getEnvironment()!=environment || !c.appliesToPlan(target)
                 || (c.getStartsAt()!=null && now.isBefore(c.getStartsAt()))
                 || (c.getEndsAt()!=null && !now.isBefore(c.getEndsAt()))
-                || (c.getMaxUses()!=null && c.getUsedCount()>=c.getMaxUses())
-                || uses.countByCouponIdAndStoreIdAndStatusNot(c.getId(),storeId,UpgradeCouponUse.Status.RELEASED)>=c.getMaxUsesPerStore())
+                || (c.getMaxUses()!=null && c.getUsedCount()-replacing>=c.getMaxUses())
+                || uses.countByCouponIdAndStoreIdAndStatusNot(c.getId(),storeId,UpgradeCouponUse.Status.RELEASED)-replacing>=c.getMaxUsesPerStore())
             throw unavailable();
     }
     public UpgradeCoupon firstPaymentEligible(String code, Long storeId, PaymentEnvironment environment, PlanType plan, boolean hasPaidHistory) {
@@ -62,7 +65,10 @@ public class UpgradeCouponService {
         var coupon = coupons.findByCode(normalize(code)).orElseThrow(UpgradeCouponService::firstPaymentUnavailable);
         if (coupon.getProvider() != PaymentProviderType.DODO || !coupon.getPurpose().appliesToSubscription()
                 || coupon.getNativeDiscountId() == null) throw firstPaymentUnavailable();
-        validateSubscriptionCoupon(coupon, storeId, environment, plan, hasPaidHistory);
+        // Preview only. The reservation rechecks both limits under lock after releasing the old use.
+        int replacing = uses.existsByCouponIdAndStoreIdAndStatusAndNativeDiscountIdAndSubscriptionIdIsNull(
+                coupon.getId(), storeId, UpgradeCouponUse.Status.RESERVED, coupon.getNativeDiscountId()) ? 1 : 0;
+        validateSubscriptionCoupon(coupon, storeId, environment, plan, hasPaidHistory, replacing);
         return coupon;
     }
 
@@ -108,9 +114,14 @@ public class UpgradeCouponService {
 
     private void validateSubscriptionCoupon(UpgradeCoupon coupon, Long storeId, PaymentEnvironment environment,
             PlanType plan, boolean hasPaidHistory) {
+        validateSubscriptionCoupon(coupon, storeId, environment, plan, hasPaidHistory, 0);
+    }
+
+    private void validateSubscriptionCoupon(UpgradeCoupon coupon, Long storeId, PaymentEnvironment environment,
+            PlanType plan, boolean hasPaidHistory, int replacing) {
         if (coupon.getPurpose() == UpgradeCoupon.Purpose.FIRST_PAYMENT && hasPaidHistory)
             throw new IllegalArgumentException("Este cupom está disponível somente no primeiro pagamento da loja.");
-        try { validate(coupon, storeId, environment, plan); }
+        try { validate(coupon, storeId, environment, plan, replacing); }
         catch (IllegalArgumentException ex) { throw firstPaymentUnavailable(); }
     }
 

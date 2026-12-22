@@ -27,12 +27,6 @@ public class DodoPaymentController {
         var store=stores.requireCurrentStore(session);
         try {
             coupons.gateway(store);
-            var pending=payments.find(store.getStoreId()).orElse(null);
-            if (pending!=null && pending.getProvider().isDodo() && pending.getStatus()==PaymentSubscriptionStatus.PENDING) {
-                model.addAttribute("pending",true);model.addAttribute("resumeUrl",pending.getCheckoutUrl());
-                model.addAttribute("plan",pending.getPlan());
-                return "admin/billing-dodo-payment";
-            }
             var quote=coupons.quote(store,plan,null);
             if (couponCode!=null && !couponCode.isBlank()) {
                 try {quote=coupons.quote(store,plan,couponCode);}

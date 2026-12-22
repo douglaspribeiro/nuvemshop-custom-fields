@@ -111,6 +111,14 @@ class DodoCouponServiceTest {
         when(gateway.discountByCode("FIRST30")).thenReturn(Optional.of(remote));
         assertThatThrownBy(()->service.quote(store,PlanType.PREMIUM,"FIRST30")).isInstanceOf(IllegalArgumentException.class);
     }
+    @Test void retryCanPreviewThenReplaceTheReservedCouponWithoutCountingTwice() {
+        service.reserve(service.quote(store,PlanType.PREMIUM,"FIRST30"),store,"old-reference");
+        var retry = service.quote(store,PlanType.PREMIUM,"FIRST30");
+        service.releasePending(ID,"old-reference");
+        service.reserve(retry,store,"new-reference");
+        assertThat(uses.findByPaymentReference("old-reference").orElseThrow().getStatus()).isEqualTo(UpgradeCouponUse.Status.RELEASED);
+        assertThat(coupon.getUsedCount()).isEqualTo(1);
+    }
     @Test void confirmedPaymentConsumesExactlyOneUseAndRenewalsDoNotConsumeAnother() {
         var quote=service.quote(store,PlanType.PREMIUM,"FIRST30");service.reserve(quote,store,"first-reference");
         var local=new PaymentSubscription();local.setStoreId(ID);local.setProvider(PaymentProviderType.DODO_TEST);local.setExternalReference("first-reference");
@@ -203,14 +211,13 @@ class DodoCouponServiceTest {
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
         var saved=coupons.findByCode("FAIL30").orElseThrow();assertThat(saved.isEnabled()).isFalse();assertThat(saved.getNativeDiscountId()).isNull();
     }
-    @Test void pendingCheckoutOffersResumeWithoutRevalidatingOrCreatingAnotherCoupon() throws Exception {
+    @Test void pendingCheckoutShowsFreshQuoteWithoutOldLink() throws Exception {
         var pending=new PaymentSubscription();pending.setStoreId(ID);pending.setProvider(PaymentProviderType.DODO_TEST);
         pending.setPlan(PlanType.PREMIUM);pending.setStatus(PaymentSubscriptionStatus.PENDING);
         pending.setCheckoutUrl("https://test.checkout.dodopayments.com/cks_existing");
         when(payments.find(ID)).thenReturn(Optional.of(pending));
         var html=mvc.perform(get("/admin/billing/pay/dodo").session(merchant()).param("plan","PREMIUM").param("couponCode","FIRST30"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("Retomar el pago","cks_existing").doesNotContain("name=\"couponCode\"");
-        verify(gateway,never()).discountByCode(anyString());
+        assertThat(html).contains("Continuar en Dodo","FIRST30").doesNotContain("Retomar el pago","cks_existing");
     }
 }
