@@ -1,10 +1,12 @@
 package br.com.nuvemcustomfields.cashback;
 
+import br.com.nuvemcustomfields.cashback.CashbackPaidOrder.Evidence;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -17,11 +19,13 @@ public class CashbackOrderQueue {
     private final JdbcTemplate db;
     private final Clock clock;
     private final String app;
+    private final CashbackLedger ledger;
 
-    CashbackOrderQueue(JdbcTemplate db, Clock clock, String app) {
+    CashbackOrderQueue(JdbcTemplate db, Clock clock, String app, CashbackLedger ledger) {
         this.db = db;
         this.clock = clock;
         this.app = app;
+        this.ledger = ledger;
     }
 
     @Transactional(timeout = 2)
@@ -113,6 +117,15 @@ public class CashbackOrderQueue {
 
     @Transactional(timeout = 3)
     public void finish(Claim job, Snapshot snapshot, Failure failure) {
+        finish(job, snapshot, failure, null, false);
+    }
+
+    @Transactional(timeout = 3)
+    public void finish(Claim job, Snapshot snapshot, Failure failure, Evidence credit) {
+        finish(job, snapshot, failure, credit, true);
+    }
+
+    private void finish(Claim job, Snapshot snapshot, Failure failure, Evidence credit, boolean assessCredit) {
         Instant now = clock.instant();
         // Na entrada, na conclusão e no reprocessamento, a instalação é bloqueada antes do pedido.
         boolean current = currentInstallation(job.store(), job.generation());
@@ -132,13 +145,13 @@ public class CashbackOrderQueue {
 
         Observation existing = locked.get();
         if (failure == null) {
-            Failure conflict = observe(job.id(), existing.snapshot(), snapshot);
-            if (conflict == null) {
-                boolean moreSignals = existing.signals() > job.signals();
+            boolean moreSignals = existing.signals() > job.signals();
+            failure = observe(job, existing.snapshot(), snapshot, moreSignals ? null : credit, now, assessCredit);
+            // A resposta só encerra o lote de sinais coberto pela reserva.
+            if (moreSignals || failure == null) {
                 setState(job.id(), moreSignals ? "PENDING" : "DONE", Timestamp.from(now), null, true);
                 return;
             }
-            failure = conflict;
         }
         Instant due = retryAt(now, job.attempt(), failure.providerDelay());
         if ("RATE_LIMIT".equals(failure.reason())) {
@@ -153,20 +166,29 @@ public class CashbackOrderQueue {
         setState(job.id(), retry ? "PENDING" : "FAILED", Timestamp.from(due), failure.reason(), false);
     }
 
-    private Failure observe(long id, Snapshot previous, Snapshot incoming) {
-        if (previous != null && !incoming.version().isAfter(previous.version())) {
-            if (incoming.version().equals(previous.version()) && !incoming.equals(previous)) {
+    private Failure observe(Claim job, Snapshot previous, Snapshot incoming, Evidence credit, Instant now,
+            boolean assessCredit) {
+        if (previous != null && incoming.version().isBefore(previous.version())) {
+            return assessCredit && CashbackCalculation.confirmedPayment(previous)
+                    ? new Failure("CREDIT_ORDER_REVISION_STALE", true, null) : null;
+        }
+        if (previous != null && incoming.version().equals(previous.version())) {
+            if (!incoming.equals(previous)) {
                 return new Failure("VERSION_CONFLICT", true, null);
             }
+        } else {
+            db.update("""
+                    UPDATE cashback_order_jobs
+                    SET observed_version = ?, order_status = ?, payment_status = ?, paid_at = ?
+                    WHERE id = ? AND client_id = ?
+                    """, Timestamp.from(incoming.version()), incoming.status(), incoming.paymentStatus(),
+                    incoming.paidAt() == null ? null : Timestamp.from(incoming.paidAt()), job.id(), app);
+        }
+        if (credit == null) {
             return null;
         }
-        db.update("""
-                UPDATE cashback_order_jobs
-                SET observed_version = ?, order_status = ?, payment_status = ?, paid_at = ?
-                WHERE id = ? AND client_id = ?
-                """, Timestamp.from(incoming.version()), incoming.status(), incoming.paymentStatus(),
-                incoming.paidAt() == null ? null : Timestamp.from(incoming.paidAt()), id, app);
-        return null;
+        return ledger.grant(job, incoming, credit, now)
+                .map(review -> new Failure(review.name(), false, null)).orElse(null);
     }
 
     private void setState(long id, String state, Timestamp due, String reason, boolean resetAttempts) {
@@ -256,6 +278,10 @@ public class CashbackOrderQueue {
     enum ReplayReason { PROVIDER_RECOVERED, CONFIGURATION_CORRECTED, OPERATOR_REVIEW }
     record Claim(long id, long store, long generation, long order, long signals, int attempt, String token) {}
     record Credential(String ciphertext, String scopes, Instant retryAfter) {
+        boolean canReadCustomers() {
+            return Arrays.asList(scopes.split(",")).contains("read_customers");
+        }
+
         Instant pauseUntil(Instant now) {
             return retryAfter != null && retryAfter.isAfter(now) ? retryAfter : null;
         }

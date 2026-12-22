@@ -85,6 +85,8 @@ cashback:
     token-key: ${CASHBACK_OAUTH_TOKEN_KEY:}
   webhooks:
     enabled: ${CASHBACK_WEBHOOKS_ENABLED:false}
+  credits:
+    enabled: ${CASHBACK_CREDITS_ENABLED:false}
   panel:
     enabled: ${CASHBACK_PANEL_ENABLED:false}
 

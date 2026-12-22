@@ -3,6 +3,10 @@ package br.com.nuvemcustomfields.cashback;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Claim;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Failure;
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Snapshot;
+import br.com.nuvemcustomfields.cashback.CashbackPaidOrder.Evidence;
+import br.com.nuvemcustomfields.cashback.CashbackPaidOrder.Item;
+import br.com.nuvemcustomfields.cashback.CashbackPaidOrder.Promotion;
+import br.com.nuvemcustomfields.cashback.CashbackPaidOrder.Review;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Clock;
@@ -11,6 +15,8 @@ import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Set;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.converter.HttpMessageConversionException;
@@ -22,6 +28,9 @@ import org.springframework.web.client.RestClientResponseException;
 final class CashbackOrderWorker {
     private static final String ORDER_URL = "https://api.nuvemshop.com.br/2025-03/{store}/orders/{order}"
             + "?fields=id,store_id,status,payment_status,updated_at,paid_at";
+    private static final String CREDIT_FIELDS = ",customer,currency,products,subtotal,total,total_paid_by_customer,"
+            + "total_paid_by_customer_including_fees,shipping_cost_customer,discount,discount_gateway,discount_coupon,"
+            + "coupon_id,coupon,promotional_discount";
     private static final Set<String> ORDER_STATUSES = Set.of("open", "closed", "cancelled");
     private static final Set<String> PAYMENT_STATUSES = Set.of("authorized", "pending", "paid", "partially_paid",
             "abandoned", "refunded", "partially_refunded", "voided");
@@ -30,12 +39,14 @@ final class CashbackOrderWorker {
     private final CashbackOAuth oauth;
     private final RestClient api;
     private final Clock clock;
+    private final boolean creditsEnabled;
 
-    CashbackOrderWorker(CashbackOrderQueue queue, CashbackOAuth oauth, RestClient api, Clock clock) {
+    CashbackOrderWorker(CashbackOrderQueue queue, CashbackOAuth oauth, RestClient api, Clock clock, boolean creditsEnabled) {
         this.queue = queue;
         this.oauth = oauth;
         this.api = api;
         this.clock = clock;
+        this.creditsEnabled = creditsEnabled;
     }
 
     @Scheduled(fixedDelay = 1000, initialDelay = 1000)
@@ -63,9 +74,9 @@ final class CashbackOrderWorker {
             return;
         }
 
-        Snapshot snapshot;
+        Reading reading;
         try {
-            snapshot = readOrder(job, token);
+            reading = readOrder(job, token, access.canReadCustomers());
         } catch (RestClientResponseException ex) {
             queue.finish(job, null, providerFailure(ex, clock.instant()));
             return;
@@ -76,11 +87,16 @@ final class CashbackOrderWorker {
             queue.finish(job, null, new Failure("INVALID_ORDER", true, null));
             return;
         }
-        queue.finish(job, snapshot, null);
+        if (creditsEnabled) {
+            queue.finish(job, reading.snapshot(), null, reading.credit());
+        } else {
+            queue.finish(job, reading.snapshot(), null);
+        }
     }
 
-    private Snapshot readOrder(Claim job, String token) {
-        var data = api.get().uri(ORDER_URL, job.store(), job.order())
+    private Reading readOrder(Claim job, String token, boolean canReadCustomers) {
+        String url = creditsEnabled && canReadCustomers ? ORDER_URL + CREDIT_FIELDS : ORDER_URL;
+        var data = api.get().uri(url, job.store(), job.order())
                 .header("Authentication", "bearer " + token)
                 .retrieve()
                 .onStatus(status -> status.is3xxRedirection(), (request, response) -> {
@@ -101,12 +117,17 @@ final class CashbackOrderWorker {
         if ("paid".equals(payment) && !hasPaidAt) {
             throw new IllegalArgumentException("Pagamento sem data");
         }
-        return new Snapshot(parseTimestamp(data.updatedAt()), status, payment,
+        var snapshot = new Snapshot(parseTimestamp(data.updatedAt()), status, payment,
                 hasPaidAt ? parseTimestamp(data.paidAt()) : null);
+        if (!creditsEnabled || !CashbackCalculation.confirmedPayment(snapshot)) {
+            return new Reading(snapshot, null);
+        }
+        return new Reading(snapshot, canReadCustomers ? data.credit() : Review.CREDIT_CUSTOMER_SCOPE_MISSING);
     }
 
     private static Instant parseTimestamp(String value) {
-        return OffsetDateTime.parse(value.replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2")).toInstant();
+        return OffsetDateTime.parse(value.replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2"))
+                .toInstant().truncatedTo(ChronoUnit.MICROS);
     }
 
     private static Failure providerFailure(RestClientResponseException ex, Instant now) {
@@ -147,8 +168,27 @@ final class CashbackOrderWorker {
         }
     }
 
+    private record Reading(Snapshot snapshot, Evidence credit) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record Customer(String id) {}
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record ProviderOrder(String id, @JsonProperty("store_id") String store, String status,
             @JsonProperty("payment_status") String paymentStatus,
-            @JsonProperty("updated_at") String updatedAt, @JsonProperty("paid_at") String paidAt) {}
+            @JsonProperty("updated_at") String updatedAt, @JsonProperty("paid_at") String paidAt,
+            Customer customer, String currency, List<Item> products, String subtotal, String total,
+            @JsonProperty("total_paid_by_customer") String paidTotal,
+            @JsonProperty("total_paid_by_customer_including_fees") String paidWithFees,
+            @JsonProperty("shipping_cost_customer") String shipping, String discount,
+            @JsonProperty("discount_gateway") String gatewayDiscount, @JsonProperty("discount_coupon") String couponDiscount,
+            @JsonProperty("coupon_id") String couponId, List<Object> coupon,
+            @JsonProperty("promotional_discount") Promotion promotion) {
+
+        Evidence credit() {
+            return CashbackPaidOrder.evidence(customer == null ? null : customer.id(), currency, products, subtotal,
+                    total, paidTotal, paidWithFees, shipping, discount, gatewayDiscount, couponDiscount, couponId,
+                    coupon, promotion);
+        }
+    }
 }
