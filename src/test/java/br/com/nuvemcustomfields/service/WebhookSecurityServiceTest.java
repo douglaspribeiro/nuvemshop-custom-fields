@@ -36,6 +36,19 @@ class WebhookSecurityServiceTest {
         assertThat(new WebhookSecurityService(properties).isValid(body, "invalid")).isFalse();
     }
 
+    @Test
+    void verifiesOriginalBytesAgainstTheMatchingAppSecret() throws Exception {
+        String body = "{ \"event\": \"pedido – teste\" }";
+        String signature = hmac(body, "cashback-fixture");
+
+        assertThat(WebhookSecurityService.isValidBytes(body.getBytes(StandardCharsets.UTF_8), signature,
+                "cashback-fixture")).isTrue();
+        assertThat(WebhookSecurityService.isValidBytes(body.getBytes(StandardCharsets.UTF_8), signature,
+                "other-fixture")).isFalse();
+        assertThat(WebhookSecurityService.isValidBytes((body + '\n').getBytes(StandardCharsets.UTF_8),
+                signature, "cashback-fixture")).isFalse();
+    }
+
     private String hmac(String body, String secret) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));

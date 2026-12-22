@@ -1,0 +1,148 @@
+package br.com.nuvemcustomfields.cashback;
+
+import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Claim;
+import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Failure;
+import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Snapshot;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.Set;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.converter.HttpMessageConversionException;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+
+final class CashbackOrderWorker {
+    private static final String ORDER_URL = "https://api.nuvemshop.com.br/2025-03/{store}/orders/{order}"
+            + "?fields=id,store_id,status,payment_status,updated_at,paid_at";
+    private static final Set<String> ORDER_STATUSES = Set.of("open", "closed", "cancelled");
+    private static final Set<String> PAYMENT_STATUSES = Set.of("authorized", "pending", "paid", "partially_paid",
+            "abandoned", "refunded", "partially_refunded", "voided");
+
+    private final CashbackOrderQueue queue;
+    private final CashbackOAuth oauth;
+    private final RestClient api;
+    private final Clock clock;
+
+    CashbackOrderWorker(CashbackOrderQueue queue, CashbackOAuth oauth, RestClient api, Clock clock) {
+        this.queue = queue;
+        this.oauth = oauth;
+        this.api = api;
+        this.clock = clock;
+    }
+
+    @Scheduled(fixedDelay = 1000, initialDelay = 1000)
+    public void processNext() {
+        queue.claim().ifPresent(this::process);
+    }
+
+    private void process(Claim job) {
+        var encrypted = queue.credential(job);
+        if (encrypted.isEmpty()) {
+            queue.finish(job, null, new Failure("OLD_INSTALLATION", false, null));
+            return;
+        }
+        String token;
+        try {
+            token = oauth.orderCredential(job.store(), encrypted.get());
+        } catch (IllegalStateException ex) {
+            queue.finish(job, null, new Failure("TOKEN_UNAVAILABLE", false, null));
+            return;
+        }
+
+        Snapshot snapshot;
+        try {
+            snapshot = readOrder(job, token);
+        } catch (RestClientResponseException ex) {
+            queue.finish(job, null, providerFailure(ex, clock.instant()));
+            return;
+        } catch (RestClientException ex) {
+            queue.finish(job, null, new Failure("ORDER_UNAVAILABLE", true, null));
+            return;
+        } catch (IllegalArgumentException | DateTimeParseException | HttpMessageConversionException ex) {
+            queue.finish(job, null, new Failure("INVALID_ORDER", true, null));
+            return;
+        }
+        queue.finish(job, snapshot, null);
+    }
+
+    private Snapshot readOrder(Claim job, String token) {
+        var data = api.get().uri(ORDER_URL, job.store(), job.order())
+                .header("Authentication", "bearer " + token)
+                .retrieve()
+                .onStatus(status -> status.is3xxRedirection(), (request, response) -> {
+                    throw new IllegalArgumentException("Redirecionamento na consulta de pedido");
+                })
+                .body(ProviderOrder.class);
+        if (data == null || !Long.toString(job.order()).equals(data.id())
+                || !Long.toString(job.store()).equals(data.store())) {
+            throw new IllegalArgumentException("Pedido divergente");
+        }
+        String status = data.status();
+        String payment = data.paymentStatus();
+        if (status == null || payment == null || data.updatedAt() == null
+                || !ORDER_STATUSES.contains(status) || !PAYMENT_STATUSES.contains(payment)) {
+            throw new IllegalArgumentException("Estado de pedido inválido");
+        }
+        boolean hasPaidAt = data.paidAt() != null && !data.paidAt().isEmpty();
+        if ("paid".equals(payment) && !hasPaidAt) {
+            throw new IllegalArgumentException("Pagamento sem data");
+        }
+        return new Snapshot(parseTimestamp(data.updatedAt()), status, payment,
+                hasPaidAt ? parseTimestamp(data.paidAt()) : null);
+    }
+
+    private static Instant parseTimestamp(String value) {
+        return OffsetDateTime.parse(value.replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2")).toInstant();
+    }
+
+    private static Failure providerFailure(RestClientResponseException ex, Instant now) {
+        int status = ex.getStatusCode().value();
+        if (status == 429) {
+            return new Failure("RATE_LIMIT", true, providerDelay(now, ex.getResponseHeaders()));
+        }
+        boolean retryable = status == 404 || status == 408 || status >= 500;
+        return new Failure(retryable ? "ORDER_UNAVAILABLE" : "ORDER_REJECTED", retryable, null);
+    }
+
+    static Instant providerDelay(Instant now, HttpHeaders headers) {
+        if (headers == null) {
+            return now;
+        }
+        Instant after = secondsOrDate(now, headers.getFirst(HttpHeaders.RETRY_AFTER));
+        String reset = headers.getFirst("x-rate-limit-reset");
+        if (reset != null && reset.strip().matches("[0-9]{1,10}")) {
+            Instant bucket = now.plusMillis(Long.parseLong(reset.strip()));
+            return bucket.isAfter(after) ? bucket : after;
+        }
+        return after;
+    }
+
+    private static Instant secondsOrDate(Instant now, String retryAfter) {
+        if (retryAfter == null) {
+            return now;
+        }
+        String value = retryAfter.strip();
+        if (value.matches("[0-9]{1,10}")) {
+            return now.plusSeconds(Long.parseLong(value));
+        }
+        try {
+            Instant date = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+            return date.isAfter(now) ? date : now;
+        } catch (DateTimeParseException ignored) {
+            return now;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record ProviderOrder(String id, @JsonProperty("store_id") String store, String status,
+            @JsonProperty("payment_status") String paymentStatus,
+            @JsonProperty("updated_at") String updatedAt, @JsonProperty("paid_at") String paidAt) {}
+}
