@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.cashback;
 
 import br.com.nuvemcustomfields.dto.NuvemshopTokenResponse;
+import br.com.nuvemcustomfields.service.WebhookSecurityService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -11,8 +12,10 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,6 +26,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 public class CashbackOAuth {
     static final Duration ATTEMPT_LIFETIME = Duration.ofMinutes(5);
+    static final String ORDER_WEBHOOK_PATH = "/cashback/webhooks/orders/";
     private static final String AUTHORIZE_URL = "https://www.nuvemshop.com.br/apps/{appId}/authorize";
     private static final String TOKEN_URL = "https://www.nuvemshop.com.br/apps/authorize/token";
     private static final Pattern NONCE = Pattern.compile("[A-Za-z0-9_-]{43}");
@@ -61,6 +65,25 @@ public class CashbackOAuth {
     boolean matchesOrigin(boolean secure, String host, int port) {
         return secure && origin.getHost().equalsIgnoreCase(host)
                 && (origin.getPort() == -1 ? 443 : origin.getPort()) == port;
+    }
+
+    String clientId() {
+        return clientId;
+    }
+
+    String webhookUrl(String route) {
+        int port = origin.getPort() == 443 ? -1 : origin.getPort();
+        return UriComponentsBuilder.newInstance().scheme("https")
+                .host(origin.getHost().toLowerCase(Locale.ROOT)).port(port)
+                .path(ORDER_WEBHOOK_PATH).pathSegment(route).build().toUriString();
+    }
+
+    boolean verifiesWebhook(byte[] body, String signature) {
+        return WebhookSecurityService.isValidBytes(body, signature, secret);
+    }
+
+    String orderCredential(long storeId, String protectedToken) {
+        return encryption.decrypt(clientId, storeId, protectedToken);
     }
 
     Attempt begin() {
@@ -109,12 +132,18 @@ public class CashbackOAuth {
         String protectedToken = encryption.encrypt(clientId, storeId, token.accessToken());
         String scopes = String.join(",", granted);
         var installedAt = Timestamp.from(clock.instant());
+        String route = UUID.randomUUID().toString();
         db.update("""
-                INSERT INTO cashback_installations (client_id, store_id, token_ciphertext, scopes, installed_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO cashback_installations (client_id, store_id, token_ciphertext, scopes, installed_at, webhook_route)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE token_ciphertext = ?, scopes = ?, installed_at = ?,
-                    generation = generation + 1
-                """, clientId, storeId, protectedToken, scopes, installedAt, protectedToken, scopes, installedAt);
+                    webhook_route = ?, orders_retry_after = NULL, revoked_at = NULL, generation = generation + 1
+                """, clientId, storeId, protectedToken, scopes, installedAt, route, protectedToken, scopes, installedAt, route);
+        db.update("""
+                INSERT INTO cashback_webhook_provisions (client_id, store_id, generation, callback_url, next_attempt)
+                SELECT client_id, store_id, generation, ?, installed_at
+                FROM cashback_installations WHERE client_id = ? AND store_id = ?
+                """, webhookUrl(route), clientId, storeId);
     }
 
     private NuvemshopTokenResponse exchange(String code) {

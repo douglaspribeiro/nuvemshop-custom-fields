@@ -23,13 +23,17 @@ public class WebhookSecurityService {
     }
 
     public static boolean isValid(String rawBody, String hmacHeader, String clientSecret) {
+        return rawBody != null && isValidBytes(rawBody.getBytes(StandardCharsets.UTF_8), hmacHeader, clientSecret);
+    }
+
+    public static boolean isValidBytes(byte[] rawBody, String hmacHeader, String clientSecret) {
         if (hmacHeader == null || hmacHeader.isBlank()) {
             return false;
         }
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(clientSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            String expected = HexFormat.of().formatHex(mac.doFinal(rawBody.getBytes(StandardCharsets.UTF_8)));
+            String expected = HexFormat.of().formatHex(mac.doFinal(rawBody));
             return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), hmacHeader.getBytes(StandardCharsets.UTF_8));
         } catch (Exception exception) {
             return false;

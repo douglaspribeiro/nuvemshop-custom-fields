@@ -24,6 +24,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -90,6 +91,8 @@ class CashbackOAuthTest {
         assertThat(oauth.matchesOrigin(false, "cashback.test", 80)).isFalse();
         assertThat(oauth.matchesOrigin(true, "other.test", 443)).isFalse();
         assertThat(oauth.matchesOrigin(true, "cashback.test", 8443)).isFalse();
+        assertThat(build(URI.create("HTTPS://Cashback.Test:443/")).webhookUrl("route"))
+                .isEqualTo("https://cashback.test/cashback/webhooks/orders/route");
         assertThatThrownBy(() -> build(URI.create("http://cashback.test")))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> build(URI.create("https://cashback.test/callback")))
@@ -123,11 +126,12 @@ class CashbackOAuthTest {
 
         var inOrder = inOrder(db);
         inOrder.verify(db).queryForObject(LOCK, Integer.class);
-        verifyWrite(inOrder, 991L, "first-ciphertext");
+        UUID initialRoute = verifyWrite(inOrder, 991L, "first-ciphertext");
         inOrder.verify(db).queryForObject(LOCK, Integer.class);
-        verifyWrite(inOrder, 991L, "second-ciphertext");
+        UUID replacementRoute = verifyWrite(inOrder, 991L, "second-ciphertext");
         inOrder.verify(db).queryForObject(LOCK, Integer.class);
-        verifyWrite(inOrder, 992L, "other-ciphertext");
+        UUID otherStoreRoute = verifyWrite(inOrder, 992L, "other-ciphertext");
+        assertThat(java.util.List.of(initialRoute, replacementRoute, otherStoreRoute)).doesNotHaveDuplicates();
         verifyNoMoreInteractions(db);
         server.verify();
     }
@@ -193,9 +197,14 @@ class CashbackOAuthTest {
                 """.formatted(token, scopes, store), MediaType.APPLICATION_JSON));
     }
 
-    private void verifyWrite(InOrder order, long store, String token) {
+    private UUID verifyWrite(InOrder order, long store, String token) {
+        var route = ArgumentCaptor.forClass(String.class);
         order.verify(db).update(startsWith("INSERT INTO cashback_installations"),
                 eq(CLIENT_ID), eq(store), eq(token), eq("read_orders,read_products"), eq(Timestamp.from(NOW)),
-                eq(token), eq("read_orders,read_products"), eq(Timestamp.from(NOW)));
+                route.capture(), eq(token), eq("read_orders,read_products"), eq(Timestamp.from(NOW)), route.capture());
+        assertThat(route.getAllValues()).containsExactly(route.getValue(), route.getValue());
+        order.verify(db).update(startsWith("INSERT INTO cashback_webhook_provisions"),
+                eq(ORIGIN + "/cashback/webhooks/orders/" + route.getValue()), eq(CLIENT_ID), eq(store));
+        return UUID.fromString(route.getValue());
     }
 }

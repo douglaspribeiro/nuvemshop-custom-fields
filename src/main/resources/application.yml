@@ -83,6 +83,8 @@ cashback:
     client-secret: ${CASHBACK_OAUTH_CLIENT_SECRET:}
     expected-scopes: ${CASHBACK_OAUTH_EXPECTED_SCOPES:}
     token-key: ${CASHBACK_OAUTH_TOKEN_KEY:}
+  webhooks:
+    enabled: ${CASHBACK_WEBHOOKS_ENABLED:false}
 
 nuvemshop:
   client-id: ${NUVEMSHOP_CLIENT_ID:change-me}

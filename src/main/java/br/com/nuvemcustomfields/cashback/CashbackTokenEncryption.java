@@ -33,7 +33,7 @@ final class CashbackTokenEncryption {
         try {
             var cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, nonce));
-            cipher.updateAAD(("cashback:v1:" + clientId + ":" + storeId).getBytes(StandardCharsets.UTF_8));
+            cipher.updateAAD(context(clientId, storeId));
             byte[] ciphertext = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));
             byte[] envelope = ByteBuffer.allocate(nonce.length + ciphertext.length)
                     .put(nonce).put(ciphertext).array();
@@ -41,5 +41,31 @@ final class CashbackTokenEncryption {
         } catch (GeneralSecurityException ex) {
             throw new IllegalStateException("Falha ao proteger o token Cashback.");
         }
+    }
+
+    String decrypt(String clientId, long storeId, String envelope) {
+        try {
+            if (!envelope.startsWith("v1:")) {
+                throw new IllegalArgumentException();
+            }
+            var bytes = ByteBuffer.wrap(Base64.getDecoder().decode(envelope.substring(3)));
+            if (bytes.remaining() < 28) {
+                throw new IllegalArgumentException();
+            }
+            byte[] nonce = new byte[12];
+            bytes.get(nonce);
+            var cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, nonce));
+            cipher.updateAAD(context(clientId, storeId));
+            byte[] ciphertext = new byte[bytes.remaining()];
+            bytes.get(ciphertext);
+            return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
+        } catch (GeneralSecurityException | IllegalArgumentException ex) {
+            throw new IllegalStateException("Credencial Cashback indisponível.");
+        }
+    }
+
+    private static byte[] context(String clientId, long storeId) {
+        return ("cashback:v1:" + clientId + ":" + storeId).getBytes(StandardCharsets.UTF_8);
     }
 }

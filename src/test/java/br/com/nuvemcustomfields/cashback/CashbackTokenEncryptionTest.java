@@ -26,6 +26,11 @@ class CashbackTokenEncryptionTest {
 
         assertThat(first).startsWith("v1:").doesNotContain("test-token").isNotEqualTo(second);
         assertThat(read(first, "cashback:v1:721:991")).isEqualTo("test-token");
+        assertThat(encryption.decrypt("721", 991L, first)).isEqualTo("test-token");
+        assertThatThrownBy(() -> encryption.decrypt("721", 992L, first))
+                .isInstanceOf(IllegalStateException.class).hasNoCause();
+        assertThatThrownBy(() -> encryption.decrypt("722", 991L, first))
+                .isInstanceOf(IllegalStateException.class).hasNoCause();
         assertThatThrownBy(() -> read(first, "cashback:v1:722:991")).isInstanceOf(AEADBadTagException.class);
         assertThatThrownBy(() -> read(first, "cashback:v1:721:992")).isInstanceOf(AEADBadTagException.class);
     }

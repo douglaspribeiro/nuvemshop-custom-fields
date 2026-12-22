@@ -30,13 +30,17 @@ class CashbackOAuthConfiguration {
                 || clientId.equals(complementsId.strip())) {
             throw new IllegalArgumentException("Cashback exige um ID de app próprio.");
         }
+        var random = new SecureRandom();
+        return new CashbackOAuth(db, boundedClient(client), Clock.systemUTC(), random,
+                clientId, secret, origin, expectedScopes, new CashbackTokenEncryption(tokenKey, random));
+    }
+
+    static RestClient boundedClient(RestClient.Builder client) {
         var requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build());
         requestFactory.setReadTimeout(Duration.ofSeconds(5));
-        var random = new SecureRandom();
-        return new CashbackOAuth(db, client.clone().requestFactory(requestFactory).build(), Clock.systemUTC(),
-                random, clientId, secret, origin, expectedScopes, new CashbackTokenEncryption(tokenKey, random));
+        return client.clone().requestFactory(requestFactory).build();
     }
 }
