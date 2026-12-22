@@ -119,6 +119,7 @@ class CashbackWalletTest {
         var ref = UUID.randomUUID();
         wallet.adjust(SCOPE, ANA, 10, ref, amount("-10"), " Correção ");
         wallet.adjust(SCOPE, ANA, 10, ref, amount("-10.00"), "Correção");
+        var originalAudit = db.queryForMap("SELECT * FROM cashback_manual_adjustments");
         assertThat(db.queryForObject("SELECT COUNT(*) FROM cashback_credit_movements", Integer.class)).isEqualTo(1);
         assertThat(db.queryForMap("SELECT merchant_actor, reason FROM cashback_manual_adjustments").values())
                 .containsExactly(ANA.getName(), "Correção");
@@ -137,6 +138,8 @@ class CashbackWalletTest {
         wallet.adjust(SCOPE, LUIS, 10, UUID.randomUUID(), amount("5"), "Reposição parcial");
         assertThat(db.queryForList("SELECT merchant_actor FROM cashback_manual_adjustments ORDER BY merchant_actor",
                 String.class)).containsExactly(ANA.getName(), LUIS.getName());
+        assertThat(db.queryForMap("SELECT * FROM cashback_manual_adjustments WHERE merchant_actor = ?", ANA.getName()))
+                .isEqualTo(originalAudit);
         assertThat(wallet.search(SCOPE, "10").getFirst().available()).isEqualByComparingTo("40");
     }
 

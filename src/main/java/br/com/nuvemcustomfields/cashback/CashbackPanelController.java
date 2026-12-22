@@ -1,7 +1,5 @@
 package br.com.nuvemcustomfields.cashback;
 
-import br.com.nuvemcustomfields.cashback.CashbackPanelAccess.MerchantOperator;
-
 import br.com.nuvemcustomfields.config.MerchantUiModelInterceptor;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.i18n.AppLocaleResolver;
@@ -35,15 +33,18 @@ class CashbackPanelController {
     private final CashbackOAuth oauth;
     private final CashbackRules rules;
     private final CashbackWallet wallet;
+    private final CashbackOperatorSession operators;
 
     CashbackPanelController(CashbackPanelAccess access, StoreRepository stores, CashbackOAuth oauth,
-                            CashbackDashboard dashboard, CashbackRules rules, CashbackWallet wallet) {
+                            CashbackDashboard dashboard, CashbackRules rules, CashbackWallet wallet,
+                            CashbackOperatorSession operators) {
         this.access = access;
         this.stores = stores;
         this.oauth = oauth;
         this.dashboard = dashboard;
         this.rules = rules;
         this.wallet = wallet;
+        this.operators = operators;
     }
 
     @GetMapping(CashbackPanelAccess.PATH)
@@ -83,7 +84,8 @@ class CashbackPanelController {
         return updateWidget(request, response, model, redirect, csrf, paused, true);
     }
 
-    @PostMapping({CashbackPanelAccess.PATH + "/manage", CashbackPanelAccess.OWN_PATH + "/manage"})
+    @PostMapping(value = {CashbackPanelAccess.PATH + "/manage", CashbackPanelAccess.OWN_PATH + "/manage"},
+            consumes = org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     Object manage(HttpServletRequest request, HttpServletResponse response, Model model, RedirectAttributes redirect,
                   @RequestParam(required = false) String csrf, @RequestParam String action, ManagementForm form) {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
@@ -117,15 +119,35 @@ class CashbackPanelController {
                     return panelView(request, session, scope, response, model);
                 }
                 case "rules" -> rules.addVersion(scope, form.settings(), form.expectedVersion());
+                case "operator-login" -> {
+                    if (!request.isSecure() || !access.canAdjust(scope) || request.getQueryString() != null) {
+                        return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
+                    }
+                    if (!operators.authenticate(session, scope, singleParameter(request, "operatorId"),
+                            singleParameter(request, "operatorKey"))) {
+                        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                        model.addAttribute("cashbackManagementError", "cashback.manage.operatorDenied");
+                        return panelView(request, session, scope, response, model);
+                    }
+                    resetOperatorForm(request, session);
+                }
+                case "operator-logout" -> {
+                    if (!request.isSecure()) {
+                        return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
+                    }
+                    operators.end(session);
+                    resetOperatorForm(request, session);
+                }
                 case "adjust" -> {
-                    var operator = verifiedOperator(request, scope);
-                    if (operator == null || !access.canAdjust(scope)) {
+                    var operator = request.isSecure() ? operators.authorization(session, scope) : null;
+                    if (operator == null || !access.canAdjust(scope)
+                            || !operator.formToken().equals(singleParameter(request, "operatorFormToken"))) {
                         return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
                     }
                     if (form.order() == null || form.reference() == null || form.reference().length() != 36) {
                         throw new IllegalArgumentException();
                     }
-                    wallet.adjust(scope, operator, NuvemshopCashbackOrders.legacyId(form.order()),
+                    wallet.adjust(scope, operator.operator(), NuvemshopCashbackOrders.legacyId(form.order()),
                             UUID.fromString(form.reference()), decimal(form.amount()), form.reason());
                 }
                 default -> throw new IllegalArgumentException();
@@ -212,9 +234,14 @@ class CashbackPanelController {
         return (CashbackOAuth.Installation) session.getAttribute(CashbackPanelAccess.SESSION_KEY);
     }
 
-    private static MerchantOperator verifiedOperator(HttpServletRequest request, CashbackOAuth.Installation scope) {
-        return request.getUserPrincipal() instanceof MerchantOperator operator && scope.equals(operator.installation())
-                ? operator : null;
+    private static String singleParameter(HttpServletRequest request, String name) {
+        String[] values = request.getParameterValues(name);
+        return values != null && values.length == 1 ? values[0] : null;
+    }
+
+    private static void resetOperatorForm(HttpServletRequest request, HttpSession session) {
+        request.changeSessionId();
+        session.removeAttribute(ACTION_TOKEN);
     }
 
     private String panelView(HttpServletRequest request, HttpSession session, CashbackOAuth.Installation scope,
@@ -223,10 +250,14 @@ class CashbackPanelController {
             model.addAttribute("cashbackDashboard", dashboard.load(scope));
             model.addAttribute("cashbackRule", rules.current(scope).orElse(null));
             if (access.canAdjust(scope)) {
-                if (verifiedOperator(request, scope) == null) {
+                var operator = request.isSecure() ? operators.authorization(session, scope) : null;
+                if (operator == null) {
                     model.addAttribute("cashbackAdjustmentNeedsOperator", true);
+                    model.addAttribute("cashbackOperatorLoginAvailable", request.isSecure() && operators.configured(scope));
                 } else {
                     model.addAttribute("cashbackAdjustmentRef", UUID.randomUUID().toString());
+                    model.addAttribute("cashbackOperatorName", operator.operator().getName());
+                    model.addAttribute("cashbackOperatorFormToken", operator.formToken());
                 }
             }
         } catch (DataAccessException ex) {

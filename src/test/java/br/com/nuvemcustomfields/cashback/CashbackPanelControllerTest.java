@@ -54,7 +54,9 @@ class CashbackPanelControllerTest {
     private final CashbackDashboard dashboard = mock(CashbackDashboard.class);
     private final CashbackRules rules = mock(CashbackRules.class);
     private final CashbackWallet wallet = mock(CashbackWallet.class);
-    private final CashbackPanelController controller = new CashbackPanelController(access, stores, oauth, dashboard, rules, wallet);
+    private final CashbackOperatorSession operators = CashbackOperatorSessionTest.sessionsAt(CashbackOperatorSessionTest.NOW);
+    private final CashbackPanelController controller =
+            new CashbackPanelController(access, stores, oauth, dashboard, rules, wallet, operators);
     private final FeatureAppsMenuModelAdvice menu = new FeatureAppsMenuModelAdvice(
             mock(FeatureAccessProperties.class), mock(RestockAccess.class), access);
 
@@ -112,7 +114,7 @@ class CashbackPanelControllerTest {
 
         var install = new CashbackInstallController(oauth, settings);
         var panel = new CashbackPanelController(new CashbackPanelAccess(db, registry.getBeanProvider(CashbackOAuth.class),
-                settings, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth, dashboard, rules, wallet);
+                settings, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth, dashboard, rules, wallet, operators);
         var callback = new MockHttpServletRequest("GET", "/cashback/oauth/callback");
         secure(callback);
         callback.addParameter("code", "code");
@@ -227,6 +229,7 @@ class CashbackPanelControllerTest {
             controller.panel(request, new MockHttpServletResponse(), model);
         }
         assertThat(model).containsEntry("cashbackAdjustmentNeedsOperator", true)
+                .containsEntry("cashbackOperatorLoginAvailable", true)
                 .doesNotContainKey("cashbackAdjustmentRef");
         var csrf = model.get("cashbackWidgetCsrf").toString();
         var ref = java.util.UUID.randomUUID();
@@ -235,27 +238,46 @@ class CashbackPanelControllerTest {
         var redirect = new RedirectAttributesModelMap();
 
         request.setRequestURI(path + "/manage");
-        request.addParameter("operator", "accounts:forged");
+        request.addParameter("operatorId", "ana");
+        request.setUserPrincipal(new MerchantOperator(scope, "cashback:ana"));
         var denied = new MockHttpServletResponse();
         controller.manage(request, denied, new ExtendedModelMap(), redirect, csrf, "adjust", form);
         assertThat(denied.getStatus()).isEqualTo(403);
-        request.setUserPrincipal(() -> "ordinary-principal-without-cashback-scope");
-        var unverified = new MockHttpServletResponse();
-        controller.manage(request, unverified, new ExtendedModelMap(), redirect, csrf, "adjust", form);
-        assertThat(unverified.getStatus()).isEqualTo(403);
-        request.setUserPrincipal(new MerchantOperator(new CashbackOAuth.Installation("721", 991L, 1L), "accounts:ana"));
-        var stale = new MockHttpServletResponse();
-        controller.manage(request, stale, new ExtendedModelMap(), redirect, csrf, "adjust", form);
-        assertThat(stale.getStatus()).isEqualTo(403);
         verifyNoInteractions(wallet);
 
-        for (String name : List.of("accounts:ana", "accounts:luis")) {
-            var principal = new MerchantOperator(scope, name);
-            request.setUserPrincipal(principal);
+        String previousFormToken = null;
+        for (String name : List.of("ana", "luis")) {
+            request.setParameter("operatorId", name);
+            request.setParameter("operatorKey", CashbackOperatorSessionTest.key(name));
+            assertThat(controller.manage(request, new MockHttpServletResponse(), new ExtendedModelMap(), redirect,
+                    csrf, "operator-login", form)).isInstanceOf(RedirectView.class);
+
+            var current = new ExtendedModelMap();
+            if (own) {
+                controller.ownPanel(request, new MockHttpServletResponse(), current);
+            } else {
+                controller.panel(request, new MockHttpServletResponse(), current);
+            }
+            String newCsrf = current.get("cashbackWidgetCsrf").toString();
+            assertThat(newCsrf).isNotEqualTo(csrf);
+            if (previousFormToken != null) {
+                request.setParameter("operatorFormToken", previousFormToken);
+                var stale = new MockHttpServletResponse();
+                controller.manage(request, stale, new ExtendedModelMap(), redirect, newCsrf, "adjust", form);
+                assertThat(stale.getStatus()).isEqualTo(403);
+            }
+            csrf = newCsrf;
+            previousFormToken = current.get("cashbackOperatorFormToken").toString();
+            request.setParameter("operatorFormToken", previousFormToken);
             assertThat(controller.manage(request, new MockHttpServletResponse(), new ExtendedModelMap(), redirect,
                     csrf, "adjust", form)).isInstanceOf(RedirectView.class);
-            verify(wallet).adjust(scope, principal, 81L, ref, new BigDecimal("-10"), "Correção");
+            verify(wallet).adjust(scope, new MerchantOperator(scope, "cashback:" + name),
+                    81L, ref, new BigDecimal("-10"), "Correção");
         }
+
+        controller.manage(request, new MockHttpServletResponse(), new ExtendedModelMap(), redirect,
+                csrf, "operator-logout", form);
+        assertThat(operators.authorization(session, scope)).isNull();
     }
 
     @ParameterizedTest

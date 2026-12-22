@@ -84,14 +84,38 @@
     <section th:if="${cashbackAdjustmentNeedsOperator}" class="panel" aria-labelledby="cashback-adjust-unavailable">
         <h2 id="cashback-adjust-unavailable" th:text="#{cashback.manage.adjust}"></h2>
         <p th:text="#{cashback.manage.adjustNeedsOperator}"></p>
+        <form th:if="${cashbackOperatorLoginAvailable}" method="post" th:action="${manageUrl}">
+            <input type="hidden" name="csrf" th:value="${cashbackWidgetCsrf}">
+            <input type="hidden" name="action" value="operator-login">
+            <div class="cashback-management-fields">
+                <label>
+                    <span th:text="#{cashback.manage.operatorId}"></span>
+                    <input name="operatorId" type="text" required maxlength="48" pattern="[a-z0-9][a-z0-9_\-]{0,47}"
+                           autocapitalize="none" autocomplete="username">
+                </label>
+                <label>
+                    <span th:text="#{cashback.manage.operatorKey}"></span>
+                    <input name="operatorKey" type="password" required minlength="43" maxlength="43"
+                           autocomplete="current-password">
+                </label>
+            </div>
+            <button class="button primary" type="submit" th:text="#{cashback.manage.operatorLogin}"></button>
+        </form>
     </section>
     <section th:if="${cashbackAdjustmentRef != null}" class="panel" aria-labelledby="cashback-adjust-title">
         <h2 id="cashback-adjust-title" th:text="#{cashback.manage.adjust}"></h2>
         <p id="cashback-adjust-help" th:text="#{cashback.manage.adjustHelp}"></p>
+        <p th:if="${cashbackOperatorName}" th:text="#{cashback.manage.operatorActive(${cashbackOperatorName})}"></p>
+        <form method="post" th:action="${manageUrl}">
+            <input type="hidden" name="csrf" th:value="${cashbackWidgetCsrf}">
+            <input type="hidden" name="action" value="operator-logout">
+            <button class="button" type="submit" th:text="#{cashback.manage.operatorLogout}"></button>
+        </form>
         <form method="post" th:action="${manageUrl}" aria-describedby="cashback-adjust-help">
             <input type="hidden" name="csrf" th:value="${cashbackWidgetCsrf}">
             <input type="hidden" name="action" value="adjust">
             <input type="hidden" name="reference" th:value="${cashbackAdjustmentRef}">
+            <input type="hidden" name="operatorFormToken" th:value="${cashbackOperatorFormToken}">
             <div class="cashback-management-fields">
                 <label>
                     <span th:text="#{cashback.manage.order}"></span>
