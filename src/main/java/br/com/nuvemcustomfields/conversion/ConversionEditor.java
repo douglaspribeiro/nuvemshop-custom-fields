@@ -234,7 +234,7 @@ class ConversionEditor {
         model.addAttribute("currency", fixture.currency);
     }
 
-    private static Locale page(ConversionCampaigns.Owner owner, ConversionSession grant, HttpServletRequest request,
+    static Locale page(ConversionCampaigns.Owner owner, ConversionSession grant, HttpServletRequest request,
                                Model model) {
         var locale = StoreLocale.forCountry(owner.country());
         request.setAttribute(AppLocaleResolver.REQUEST_KEY, locale);

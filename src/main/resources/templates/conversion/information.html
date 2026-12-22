@@ -1,0 +1,112 @@
+<!doctype html>
+<html th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="#{conversion.info.title}"></title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+    <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
+    <link rel="stylesheet" th:href="@{/styles/conversion.css(v=${assetVersion})}">
+</head>
+<body class="merchant-page merchant-home">
+<th:block th:replace="~{fragments/merchant-shell :: homeNavigation('conversion-information')}"></th:block>
+<main id="merchant-home-main" class="shell conversion-page conversion-information" tabindex="-1">
+    <header class="page-header">
+        <div><h1 th:text="#{conversion.info.title}"></h1><p th:text="#{conversion.info.local}"></p></div>
+        <a class="button" th:href="@{/conversion/campaigns}" th:text="#{conversion.back}"></a>
+    </header>
+
+    <form class="conversion-results-period" method="get" th:action="@{/conversion/campaigns/information}">
+        <label for="info-product"><span th:text="#{conversion.info.product}"></span>
+            <select id="info-product" name="product">
+                <option th:each="product : ${catalog}" th:value="${product.id()}" th:text="${product.name()}"
+                        th:selected="${product.id() == productId}"></option>
+            </select>
+        </label>
+        <button class="button" type="submit" th:text="#{conversion.info.select}"></button>
+    </form>
+
+    <p class="notice" role="status" th:if="${notice}" th:text="#{${notice}}"></p>
+    <p class="notice error" role="alert" th:if="${error}" th:text="#{${error}}"></p>
+    <p th:unless="${access}" class="notice" th:text="#{conversion.pilot.accessEnded}"></p>
+
+    <div class="conversion-campaigns">
+        <section class="panel" th:each="item : ${components}"
+                 th:with="kind=${item.kind()}, key=${kind.key()}, prefix=${'info-' + key}, label=${#messages.msg('conversion.info.kind.' + key)},
+                          form=${errorKind == kind and submitted != null ? submitted : item.draft()}"
+                 th:id="${prefix}" th:aria-labelledby="${prefix + '-heading'}">
+            <h2 th:id="${prefix + '-heading'}" th:text="${label}"></h2>
+            <p th:if="${kind.capture()}" th:text="#{conversion.info.capture.wait}"></p>
+            <p th:if="${item.enabled()}" class="conversion-meta">
+                <span class="conversion-status is-published" th:text="#{conversion.info.published}"></span>
+                <span th:if="${item.pending()}" th:text="#{conversion.status.pending}"></span>
+            </p>
+
+            <div class="conversion-editor">
+                <details class="conversion-information-edit" th:open="${errorKind == kind}">
+                    <summary th:text="#{conversion.edit}" th:aria-label="#{conversion.actionFor(#{conversion.edit}, ${label})}"></summary>
+                    <form class="conversion-form" method="post"
+                          th:action="@{/conversion/campaigns/information/{id}/{kind}/save(id=${productId},kind=${kind.name()})}">
+                        <input type="hidden" name="csrf" th:value="${csrf}">
+                        <input type="hidden" name="revision" th:value="${item.revision()}">
+                        <label th:for="${prefix + '-title'}" th:text="#{conversion.title}"></label>
+                        <input type="text" name="title" required maxlength="80" th:id="${prefix + '-title'}"
+                               th:value="${form.title()}">
+                        <th:block th:if="${kind.needsBody()}">
+                            <label th:for="${prefix + '-body'}" th:text="#{${'conversion.info.body.' + key}}"></label>
+                            <textarea name="body" rows="4" required maxlength="2000" th:id="${prefix + '-body'}"
+                                      th:text="${form.body()}"></textarea>
+                        </th:block>
+                        <th:block th:if="${kind.needsUrl()}">
+                            <label th:for="${prefix + '-url'}"
+                                   th:text="${kind.capture()} ? #{conversion.info.privacy} : #{conversion.info.source}"></label>
+                            <input name="url" type="url" required maxlength="512" placeholder="https://"
+                                   th:id="${prefix + '-url'}" th:value="${form.url()}">
+                        </th:block>
+                        <th:block th:if="${kind.capture()}">
+                            <label th:for="${prefix + '-benefit'}" th:text="#{conversion.info.benefit}"></label>
+                            <textarea name="benefit" rows="2" required maxlength="240" th:id="${prefix + '-benefit'}"
+                                      th:text="${form.benefit()}"></textarea>
+                        </th:block>
+                        <div class="conversion-actions">
+                            <button class="button primary" type="submit" th:text="#{conversion.save}"></button>
+                        </div>
+                    </form>
+                </details>
+
+                <div>
+                    <p><strong th:text="#{conversion.info.draftPreview}"></strong></p>
+                    <p th:unless="${item.configured()}" th:text="#{conversion.info.noDraft}"></p>
+                    <th:block th:if="${item.configured()}"
+                              th:replace="~{conversion/information-content :: component(${kind}, ${item.draft()}, ${item.configured()})}"></th:block>
+                    <div class="conversion-actions" th:if="${item.configured()}">
+                        <form method="post" th:if="${access and !kind.capture() and (!item.enabled() or item.pending())}"
+                              th:action="@{/conversion/campaigns/information/{id}/{kind}/publish(id=${productId},kind=${kind.name()})}">
+                            <input type="hidden" name="csrf" th:value="${csrf}">
+                            <input type="hidden" name="revision" th:value="${item.revision()}">
+                            <button class="button" type="submit" th:text="#{conversion.info.publish}"
+                                    th:aria-label="#{conversion.actionFor(#{conversion.info.publish}, ${label})}"></button>
+                        </form>
+                        <form method="post" th:if="${item.enabled()}"
+                              th:action="@{/conversion/campaigns/information/{id}/{kind}/pause(id=${productId},kind=${kind.name()})}">
+                            <input type="hidden" name="csrf" th:value="${csrf}">
+                            <input type="hidden" name="revision" th:value="${item.revision()}">
+                            <button class="button" type="submit" th:text="#{conversion.info.pause}"
+                                    th:aria-label="#{conversion.actionFor(#{conversion.info.pause}, ${label})}"></button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <section class="panel" aria-labelledby="info-buyer-title">
+        <h2 id="info-buyer-title" th:text="#{conversion.info.buyer}"></h2>
+        <p th:if="${buyerComponents.isEmpty()}" th:text="#{conversion.info.noPublished}"></p>
+        <div th:each="item : ${buyerComponents}">
+            <th:block th:replace="~{conversion/information-content :: component(${item.kind()}, ${item.published()}, true)}"></th:block>
+        </div>
+    </section>
+</main>
+</body>
+</html>
