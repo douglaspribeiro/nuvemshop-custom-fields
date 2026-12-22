@@ -72,7 +72,7 @@ class CashbackLedgerTest {
         writes.verify(db).update(contains("'PENDING'"), eq(APP), eq(991L), eq(81L), eq(2L), eq(321L), eq(4L),
                 eq("BRL"), eq(decimal("90.00")), eq(decimal("4.50")), eq(decimal("4.50")),
                 eq(utc(PAID.paidAt())), eq(utc(PAID.version())), eq(utc(NOW)),
-                eq(utc(PAID.paidAt()).plusDays(7)), eq(utc(PAID.paidAt()).plusDays(37)));
+                eq(utc(PAID.paidAt()).plusDays(7)), eq(utc(PAID.paidAt()).plusDays(37)), eq(decimal("110.00")));
         writes.verify(db).update(contains("INSERT INTO cashback_credit_movements"), eq(APP), eq(991L), eq(81L),
                 eq("GRANT"), eq("81"), eq("BRL"),
                 eq(decimal("4.50")), eq(utc(NOW)));
@@ -90,7 +90,7 @@ class CashbackLedgerTest {
                 eq("BRL"), eq(decimal("90.00")), eq(decimal("4.50")), eq(decimal("4.50")),
                 eq(LocalDateTime.parse("2026-03-08T06:59:59.123456")), eq(utc(payment.version())), eq(utc(NOW)),
                 eq(LocalDateTime.parse("2026-03-15T06:59:59.123456")),
-                eq(LocalDateTime.parse("2026-04-14T06:59:59.123456")));
+                eq(LocalDateTime.parse("2026-04-14T06:59:59.123456")), eq(decimal("110.00")));
     }
 
     @Test
