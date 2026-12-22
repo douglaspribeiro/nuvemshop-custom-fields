@@ -11,14 +11,15 @@ import java.util.List;
 final class CashbackPaidOrder {
     private CashbackPaidOrder() {}
 
-    sealed interface Evidence permits Merchandise, Review {}
+    sealed interface Evidence permits Merchandise, Review, CashbackRefundEvidence {}
 
     record Merchandise(long customerId, Amounts amounts) implements Evidence {}
 
     enum Review implements Evidence {
         CREDIT_CUSTOMER_SCOPE_MISSING, CREDIT_CUSTOMER_UNVERIFIED, CREDIT_DISCOUNT_UNATTRIBUTED,
         CREDIT_AMOUNTS_UNRECONCILED,
-        CREDIT_CURRENCY_MISMATCH
+        CREDIT_CURRENCY_MISMATCH, REFUND_EVIDENCE_INCOMPLETE, REFUND_ALLOCATION_UNCERTAIN,
+        REFUND_REDEMPTION_REVIEW, REFUND_CONSUMED_REVIEW
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

@@ -245,6 +245,32 @@ class CashbackOrderQueueTest {
     }
 
     @Test
+    void persistsAnAmbiguousRefundForReconciliationWithoutCallingTheGrantPath() throws SQLException {
+        currentInstallation();
+        var refunded = new Snapshot(NOW, "cancelled", "refunded", NOW.minusSeconds(30));
+        var evidence = new CashbackRefundEvidence("BRL", List.of());
+        lockedJob(JOB.signals(), refunded);
+        when(ledger.reconcileRefund(JOB, refunded, evidence, NOW)).thenReturn(Optional.of(Review.REFUND_EVIDENCE_INCOMPLETE));
+
+        queue.finish(JOB, refunded, null, evidence);
+
+        verify(ledger).reconcileRefund(JOB, refunded, evidence, NOW);
+        verify(ledger, never()).grant(any(), any(), any(), any());
+        verifyState(JOB, "FAILED", NOW.plusSeconds(10), "REFUND_EVIDENCE_INCOMPLETE", false);
+    }
+
+    @Test
+    void queuesAdditionalSignalsForRefundReviewsWithoutReopeningUnrelatedFailures() {
+        when(db.query(contains("webhook_route = ?"), anyMapper(), eq(APP), eq(991L), eq(ROUTE.toString())))
+                .thenReturn(List.of(2L));
+
+        assertThat(queue.accept(ROUTE, 991, 81, "order/updated")).isTrue();
+
+        verify(db).update(contains("state = 'FAILED' AND last_error IN (\n    'REFUND_EVIDENCE_INCOMPLETE'"),
+                eq(APP), eq(991L), eq(2L), eq(81L), eq(TIME), eq(TIME));
+    }
+
+    @Test
     void anOlderProviderReadCannotCloseAPaymentStillAwaitingAssessment() throws SQLException {
         currentInstallation();
         var latest = new Snapshot(NOW, "open", "paid", NOW.minusSeconds(20));
