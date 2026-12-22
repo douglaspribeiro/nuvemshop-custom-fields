@@ -1,0 +1,172 @@
+import { Button, Image, Link, Select, Text } from "@tiendanube/nube-sdk-jsx";
+import type { NubeComponent, NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
+
+declare const __APP_ORIGIN__: string;
+
+const SLOT = "before_product_detail_add_to_cart";
+const OFFER_PROPERTY = "_wzhub_conversion_offer";
+const WAIT_MS = 10000;
+
+type Variant = { id: number; name: string; price: string; stock: number };
+type Offer = {
+    campaignId: number; productId: number; name: string; image: string | null; productPath: string;
+    title: string; message: string; background: string; foreground: string; locale: string; currency: string;
+    chooseVariant: boolean; nativeSelection: boolean; variants: Variant[];
+};
+type Attempt = { offer: Offer; variant: Variant; token: string; row: string; timer: ReturnType<typeof setTimeout> };
+type CartItem = { id?: number; product_id?: number; variant_id?: number; quantity?: number; properties?: unknown };
+
+function copy(locale: string) {
+    return locale.startsWith("es") ? {
+        from: "Desde", variant: "Variante", choose: "Seleccionar", native: "Ver opciones del producto", add: "Agregar complemento",
+        adding: "Agregando…", added: "Complemento agregado", review: "Revisa el carrito para confirmar la inclusión.",
+        cart: "Ver carrito",
+    } : {
+        from: "A partir de", variant: "Variante", choose: "Selecionar", native: "Ver opções do produto", add: "Adicionar complemento",
+        adding: "Adicionando…", added: "Complemento adicionado", review: "Confira a sacola para confirmar a inclusão.",
+        cart: "Ver sacola",
+    };
+}
+
+function hasAttempt(item: CartItem, attempt: Attempt) {
+    if (!(Number(item.id) > 0) || item.product_id !== attempt.offer.productId ||
+        item.variant_id !== attempt.variant.id || item.quantity !== 1) return false;
+    const properties = item.properties;
+    if (Array.isArray(properties)) {
+        return properties.some(property => (property?.name ?? property?.key ?? property?.label) === OFFER_PROPERTY
+            && (property?.value ?? property?.text) === attempt.token);
+    }
+    return (properties as Record<string, unknown> | null)?.[OFFER_PROPERTY] === attempt.token;
+}
+
+function pageKey(state: NubeSDKState) {
+    const page = state.location?.page;
+    const product = page?.type === "product" ? page.data?.product?.id : undefined;
+    return product && state.store?.id ? `${state.store.id}:${product}` : "";
+}
+
+export function App(nube: NubeSDK) {
+    let key = "";
+    let generation = 0;
+    let offers: Offer[] = [];
+    let pending: Attempt | undefined;
+    const chosen = new Map<number, number>();
+    const outcomes = new Map<string, "added" | "review">();
+    const outcomeKey = (offer: Offer) => `${key}:${offer.campaignId}:${offer.productId}`;
+
+    function render() {
+        if (!offers.length) {
+            nube.clearSlot(SLOT);
+            return;
+        }
+        nube.render(SLOT, {
+            type: "col", id: "wzhub-conversion-offers", gap: 8, children: offers.map(offer => {
+                const label = copy(offer.locale);
+                const variant = offer.chooseVariant ? offer.variants.find(item => item.id === chosen.get(offer.campaignId))
+                    : offer.variants[0];
+                const format = new Intl.NumberFormat(offer.locale, { style: "currency", currency: offer.currency });
+                const price = variant ? format.format(Number(variant.price)) :
+                    `${label.from} ${format.format(Math.min(...offer.variants.map(item => Number(item.price))))}`;
+                const outcome = outcomes.get(outcomeKey(offer));
+                const children: NubeComponent[] = [
+                    <Text heading={3} color={offer.foreground}>{offer.title}</Text>,
+                    <Text color={offer.foreground}>{offer.message}</Text>,
+                    <Text color={offer.foreground}>{offer.name}</Text>,
+                ];
+                if (offer.image) children.push(<Image src={new URL(offer.image, __APP_ORIGIN__).href} alt="" width={64} height={64} />);
+                children.push(<Text color={offer.foreground}>{price}</Text>);
+                if (offer.nativeSelection) {
+                    if (/^\/(?![/\\])/.test(offer.productPath)) {
+                        children.push(<Link href={offer.productPath}>{label.native}</Link>);
+                    }
+                } else {
+                    if (offer.chooseVariant) children.push(<Select name={`vc-variant-${offer.campaignId}`} label={label.variant}
+                        value={variant ? String(variant.id) : ""} disabled={!!pending || !!outcome}
+                        options={[{label: label.choose, value: ""}, ...offer.variants.map(item => ({
+                            label: `${item.name} · ${format.format(Number(item.price))}`, value: String(item.id),
+                        }))]}
+                        onChange={({value}) => {
+                            if (pending || outcome || !offers.includes(offer)) return;
+                            chosen.set(offer.campaignId, Number(value));
+                            render();
+                        }} />);
+                    if (outcome) {
+                        children.push(<Text color={offer.foreground}>{label[outcome]}</Text>,
+                            <Button onClick={() => nube.send("cart:open")}>{label.cart}</Button>);
+                    } else {
+                        children.push(<Button disabled={!variant || !!pending} onClick={() => add(offer, variant)}>
+                            {pending?.offer === offer ? label.adding : label.add}
+                        </Button>);
+                    }
+                }
+                return {type: "col", key: String(offer.campaignId), gap: 8,
+                    style: {backgroundColor: offer.background, padding: "12px", borderRadius: "8px", overflowWrap: "anywhere"},
+                    children};
+            }),
+        });
+    }
+
+    function add(offer: Offer, variant?: Variant) {
+        if (pending || !variant || !offers.includes(offer) || pageKey(nube.getState()) !== key ||
+            outcomes.has(outcomeKey(offer)) || (offer.chooseVariant && chosen.get(offer.campaignId) !== variant.id)) return;
+        const row = outcomeKey(offer);
+        const token = crypto.randomUUID();
+        const timer = setTimeout(() => {
+            if (pending?.token !== token) return;
+            pending = undefined;
+            outcomes.set(row, "review");
+            render();
+        }, WAIT_MS);
+        pending = {offer, variant, token, row, timer};
+        render();
+        nube.send("cart:add", () => ({cart: {items: [{
+            product_id: offer.productId, variant_id: variant.id, quantity: 1, properties: {[OFFER_PROPERTY]: token},
+        }]}}));
+    }
+
+    function confirm(state: NubeSDKState) {
+        const attempt = pending;
+        if (!attempt) return;
+        const event = state.eventPayload as CartItem | null;
+        if (!(event && hasAttempt(event, attempt)) && !state.cart?.items?.some(item => hasAttempt(item, attempt))) return;
+        clearTimeout(attempt.timer);
+        pending = undefined;
+        outcomes.set(attempt.row, "added");
+        render();
+    }
+
+    async function sync(state: NubeSDKState) {
+        const next = pageKey(state);
+        if (next === key) return;
+        const request = ++generation;
+        key = next;
+        offers = [];
+        chosen.clear();
+        render();
+        if (!next) return;
+
+        try {
+            const slots = await nube.api.getAvailableSlots().getStatic();
+            if (request !== generation || !slots.some(slot => slot.slotId === SLOT)) return;
+            const [store, product] = next.split(":");
+            const response = await fetch(`${__APP_ORIGIN__}/public/stores/${store}/conversion/products/${product}/offers`,
+                {credentials: "omit", signal: AbortSignal.timeout(5000)});
+            const loaded = response.ok ? await response.json() as Offer[] : [];
+            if (request !== generation) return;
+            offers = loaded;
+            render();
+        } catch {
+            if (request === generation) {
+                offers = [];
+                render();
+            }
+        }
+    }
+
+    nube.on("cart:add:success", confirm);
+    nube.on("cart:update", confirm);
+    // Failure events have no request identifier. An unrelated failure must not release this attempt.
+    nube.on("page:loaded", state => { void sync(state); });
+    nube.on("location:updated", state => { void sync(state); });
+    void sync(nube.getState());
+}

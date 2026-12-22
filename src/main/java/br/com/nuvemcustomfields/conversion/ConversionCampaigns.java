@@ -41,15 +41,18 @@ class ConversionCampaigns {
     }
 
     @Transactional
-    public void save(ConversionSession session, Long id, long revision, CampaignCopy copy, Set<Long> products) {
+    public void save(ConversionSession session, Long id, long revision, CampaignCopy copy, Set<Long> products, Long complementId) {
         requireOwner(session, true);
         if (products.isEmpty() || products.size() > 100 || products.stream().anyMatch(product -> product <= 0)) {
             throw new CampaignCopy.Invalid("conversion.error.products");
         }
+        if (complementId != null && (complementId <= 0 || products.contains(complementId))) {
+            throw new CampaignCopy.Invalid("conversion.error.complement");
+        }
         if (id == null) {
-            campaigns.save(new ConversionCampaign(session.installationId(), copy, products));
+            campaigns.save(new ConversionCampaign(session.installationId(), copy, products, complementId));
         } else {
-            campaign(session, id).edit(revision, copy, products);
+            campaign(session, id).edit(revision, copy, products, complementId);
         }
     }
 
@@ -112,18 +115,19 @@ class ConversionCampaigns {
     record Owner(String name, String country, ZoneId zone) {}
     record Panel(Owner owner, List<CampaignView> entries) {}
 
-    record CampaignView(long id, long revision, CampaignCopy draft, Set<Long> products,
+    record CampaignView(long id, long revision, CampaignCopy draft, Set<Long> products, Long complementId,
                         boolean enabled, boolean pendingChanges, Instant publishedAt) {
         static CampaignView of(ConversionCampaign campaign) {
-            return new CampaignView(campaign.id(), campaign.draftRevision(), campaign.draft(), campaign.draftProducts(),
+            return new CampaignView(campaign.id(), campaign.draftRevision(), campaign.draft(), campaign.draftProducts(), campaign.draftComplementId(),
                     campaign.enabled(), campaign.pendingChanges(), campaign.publishedAt());
         }
     }
 
-    public record PublishedCampaign(long id, String title, String message, String background, String foreground) {
+    public record PublishedCampaign(long id, String title, String message, String background, String foreground, Long complementId) {
         static PublishedCampaign of(ConversionCampaign campaign) {
             var copy = campaign.published();
-            return new PublishedCampaign(campaign.id(), copy.title(), copy.message(), copy.background(), copy.foreground());
+            return new PublishedCampaign(campaign.id(), copy.title(), copy.message(), copy.background(), copy.foreground(),
+                    campaign.publishedComplementId());
         }
     }
 }

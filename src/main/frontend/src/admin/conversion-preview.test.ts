@@ -53,3 +53,35 @@ it('toggles mobile and desktop width with an announced selection', () => {
     expect(preview.dataset.size).toBe('wide');
     expect(mobile.getAttribute('aria-pressed')).toBe('false');
 });
+
+it('previews the selected complement with localized price and stock status', () => {
+    const { doc, form, preview } = openPreview();
+    doc.documentElement.lang = 'pt-BR';
+    preview.dataset.currency = 'BRL';
+    const select = form.elements.namedItem('complementId') as HTMLSelectElement;
+    const offer = doc.querySelector<HTMLElement>('[data-preview-offer]')!;
+    const price = offer.querySelector<HTMLElement>('[data-preview-price]')!;
+    price.dataset.unavailable = 'Sem estoque';
+
+    const option = doc.createElement('option');
+    option.value = '900002';
+    option.textContent = 'Caderno de teste';
+    option.dataset.image = '/images/caderno-floral.webp';
+    option.dataset.price = '29.90';
+    option.dataset.stock = 'true';
+    select.append(option);
+    select.value = option.value;
+    select.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+
+    expect(offer.hidden).toBe(false);
+    expect(offer.textContent).toContain('Caderno de teste');
+    expect(price.textContent?.replace(/\s/g, '')).toBe('R$29,90');
+    expect(offer.querySelector('img')?.getAttribute('src')).toBe('/images/caderno-floral.webp');
+
+    option.dataset.stock = 'false';
+    select.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    expect(price.textContent).toBe('Sem estoque');
+    select.value = '';
+    select.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    expect(offer.hidden).toBe(true);
+});

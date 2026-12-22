@@ -75,7 +75,7 @@ class ConversionCampaignsTest {
         var response = publicController.published(10, 42);
         assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
         assertThat(response.getBody()).containsExactly(
-                new ConversionCampaigns.PublishedCampaign(51L, "Oferta publicada", "Texto publicado", "#ffffff", "#111111"));
+                new ConversionCampaigns.PublishedCampaign(51L, "Oferta publicada", "Texto publicado", "#ffffff", "#111111", null));
         assertThat(campaigns.published(10, 43)).isEmpty();
         assertThat(campaigns.published(20, 42)).isEmpty();
         verify(repository).findPublishedByProduct(other.id(), 42);
@@ -84,7 +84,7 @@ class ConversionCampaignsTest {
     @Test
     void rejectsAnEmptyAudienceBeforeSaving() {
         var copy = CampaignCopy.from("Campanha", "Texto", "#ffffff", "#000000");
-        assertThatThrownBy(() -> campaigns.save(session, null, 0, copy, Set.of()))
+        assertThatThrownBy(() -> campaigns.save(session, null, 0, copy, Set.of(), null))
                 .hasMessage("conversion.error.products");
         verifyNoInteractions(repository);
     }
