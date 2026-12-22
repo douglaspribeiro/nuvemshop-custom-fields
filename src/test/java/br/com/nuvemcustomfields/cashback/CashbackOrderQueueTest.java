@@ -258,6 +258,43 @@ class CashbackOrderQueueTest {
     }
 
     @Test
+    void rereadsANewSignalAfterAStaleLastAttemptAndCapsRetriesForThatSignal() throws SQLException {
+        currentInstallation();
+        var latest = new Snapshot(NOW, "open", "paid", NOW.minusSeconds(20));
+        var older = new Snapshot(NOW.minusSeconds(30), "open", "pending", null);
+        long newSignalCount = JOB.signals() + 1;
+        lockedJob(newSignalCount, latest);
+        var lastOldSignal = new Claim(JOB.id(), JOB.store(), JOB.generation(), JOB.order(), JOB.signals(),
+                CashbackOrderQueue.MAX_ATTEMPTS, JOB.token());
+        var lastNewSignal = new Claim(JOB.id(), JOB.store(), JOB.generation(), JOB.order(), newSignalCount,
+                CashbackOrderQueue.MAX_ATTEMPTS, JOB.token());
+
+        queue.finish(lastOldSignal, older, null, null);
+        queue.finish(lastNewSignal, older, null, null);
+
+        verifyState(lastOldSignal, "PENDING", NOW, null, true);
+        verifyState(lastNewSignal, "FAILED", NOW.plusSeconds(160), "CREDIT_ORDER_REVISION_STALE", false);
+        verify(db, never()).update(contains("SET observed_version"), any(Object[].class));
+        verifyNoInteractions(ledger);
+    }
+
+    @Test
+    void aNewSignalDuringARateLimitedLastAttemptPreservesThePauseAndRetryLimit() throws SQLException {
+        currentInstallation();
+        lockedJob(JOB.signals() + 1, null);
+        var last = new Claim(JOB.id(), JOB.store(), JOB.generation(), JOB.order(), JOB.signals(),
+                CashbackOrderQueue.MAX_ATTEMPTS, JOB.token());
+        Instant resume = NOW.plusSeconds(200);
+
+        queue.finish(last, null, new Failure("RATE_LIMIT", true, resume));
+
+        var retry = Timestamp.from(resume);
+        verify(db).update(contains("SET orders_retry_after"), eq(retry), eq(retry), eq(APP), eq(991L), eq(2L));
+        verifyState(last, "FAILED", resume, "RATE_LIMIT", false);
+        verifyNoInteractions(ledger);
+    }
+
+    @Test
     void failedLedgerWriteDoesNotAcknowledgeTheJob() throws SQLException {
         currentInstallation();
         lockedJob(1, null);

@@ -55,21 +55,17 @@ final class CashbackPaidOrder {
 
             var currency = Currency.getInstance(currencyCode == null ? "" : currencyCode);
             var paid = CashbackCalculation.money(decimal(paidTotal), currency);
-            if (paid.compareTo(decimal(total)) != 0) {
+            var freight = CashbackCalculation.money(decimal(shipping), currency);
+            var expectedPaid = productsBeforeDiscount.subtract(orderDiscount).add(freight);
+            if (paid.compareTo(decimal(total)) != 0 || paid.compareTo(expectedPaid) != 0) {
                 return Review.CREDIT_AMOUNTS_UNRECONCILED;
             }
             var charged = paidWithFees == null ? paid : CashbackCalculation.money(decimal(paidWithFees), currency);
             if (charged.compareTo(paid) < 0) {
                 return Review.CREDIT_AMOUNTS_UNRECONCILED;
             }
-            var freight = CashbackCalculation.money(decimal(shipping), currency);
-            BigDecimal extra = paid.subtract(productsBeforeDiscount.subtract(orderDiscount)).subtract(freight);
-            if (extra.signum() < 0) {
-                return Review.CREDIT_AMOUNTS_UNRECONCILED;
-            }
-            // The balance above merchandise and shipping includes any separately reported fees.
             var amounts = new Amounts(currency, productsBeforeDiscount, orderDiscount, freight,
-                    extra.add(charged.subtract(paid)), Redemption.NONE_CONFIRMED);
+                    charged.subtract(paid), Redemption.NONE_CONFIRMED);
             return new Merchandise(buyer, amounts);
         } catch (IllegalArgumentException | ArithmeticException ex) {
             return Review.CREDIT_AMOUNTS_UNRECONCILED;

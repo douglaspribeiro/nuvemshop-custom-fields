@@ -147,7 +147,8 @@ public class CashbackOrderQueue {
         if (failure == null) {
             boolean moreSignals = existing.signals() > job.signals();
             failure = observe(job, existing.snapshot(), snapshot, moreSignals ? null : credit, now, assessCredit);
-            if (failure == null) {
+            // A resposta só encerra o lote de sinais coberto pela reserva.
+            if (moreSignals || failure == null) {
                 setState(job.id(), moreSignals ? "PENDING" : "DONE", Timestamp.from(now), null, true);
                 return;
             }

@@ -100,6 +100,23 @@ class CashbackOrderWorkerTest {
     }
 
     @Test
+    void rejectsAnUnexplainedSurplusEvenWhenTheTransactionAlsoReportsFees() {
+        credential();
+        String unreconciled = PAID_ORDER.replace("\"105.00\"", "\"200.00\"");
+        server.expect(requestTo(CREDIT_URL)).andRespond(withSuccess(
+                unreconciled.replace("\"110.00\"", "\"200.00\""), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(CREDIT_URL)).andRespond(withSuccess(
+                unreconciled.replace("\"110.00\"", "\"205.00\""), MediaType.APPLICATION_JSON));
+
+        var enabled = creditWorker();
+        enabled.processNext();
+        enabled.processNext();
+
+        verify(queue, times(2)).finish(CLAIM, PAID, null, Review.CREDIT_AMOUNTS_UNRECONCILED);
+        server.verify();
+    }
+
+    @Test
     void observesPendingOrdersBeforeAssessingMerchandise() {
         credential();
         server.expect(requestTo(CREDIT_URL)).andRespond(withSuccess("""
