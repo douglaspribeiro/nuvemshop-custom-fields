@@ -55,8 +55,9 @@ class CashbackPanelControllerTest {
     private final CashbackRules rules = mock(CashbackRules.class);
     private final CashbackWallet wallet = mock(CashbackWallet.class);
     private final CashbackOperatorSession operators = CashbackOperatorSessionTest.sessionsAt(CashbackOperatorSessionTest.NOW);
+    private final CashbackCustomization customization = mock(CashbackCustomization.class);
     private final CashbackPanelController controller =
-            new CashbackPanelController(access, stores, oauth, dashboard, rules, wallet, operators);
+            new CashbackPanelController(access, stores, oauth, dashboard, rules, wallet, operators, customization);
     private final FeatureAppsMenuModelAdvice menu = new FeatureAppsMenuModelAdvice(
             mock(FeatureAccessProperties.class), mock(RestockAccess.class), access);
 
@@ -114,7 +115,7 @@ class CashbackPanelControllerTest {
 
         var install = new CashbackInstallController(oauth, settings);
         var panel = new CashbackPanelController(new CashbackPanelAccess(db, registry.getBeanProvider(CashbackOAuth.class),
-                settings, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth, dashboard, rules, wallet, operators);
+                settings, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth, dashboard, rules, wallet, operators, customization);
         var callback = new MockHttpServletRequest("GET", "/cashback/oauth/callback");
         secure(callback);
         callback.addParameter("code", "code");
@@ -280,6 +281,40 @@ class CashbackPanelControllerTest {
         assertThat(operators.authorization(session, scope)).isNull();
     }
 
+    @Test
+    void onlyAuthorizedInstallationCanSaveColorAndPreparedNotifications() {
+        var request = request(CashbackPanelAccess.PATH + "/manage");
+        var scope = new CashbackOAuth.Installation("721", 991L, 2L);
+        var store = new Store();
+        store.setStoreId(991L);
+        when(access.check(request.getSession())).thenReturn(CashbackPanelAccess.Decision.ALLOWED);
+        when(access.installation(991L)).thenReturn(scope);
+        when(stores.findActiveByStoreId(991L)).thenReturn(Optional.of(store));
+        var model = new ExtendedModelMap();
+        controller.panel(request, new MockHttpServletResponse(), model);
+        var csrf = model.get("cashbackWidgetCsrf").toString();
+        var redirect = new RedirectAttributesModelMap();
+        request.addParameter("widgetColor", "#227744");
+        request.addParameter("storeId", "992");
+        var denied = new MockHttpServletResponse();
+        controller.manage(request, denied, new ExtendedModelMap(), redirect, "incorrect", "appearance", null);
+        assertThat(denied.getStatus()).isEqualTo(403);
+        verify(customization, org.mockito.Mockito.never()).saveColor(any(), any());
+
+        assertThat(controller.manage(request, new MockHttpServletResponse(), new ExtendedModelMap(),
+                redirect, csrf, "appearance", null)).isInstanceOf(RedirectView.class);
+        verify(customization).saveColor(scope, "#227744");
+        request.addParameter("trigger", "PENDING");
+        request.addParameter("language", "es");
+        request.addParameter("subject", "Tu saldo");
+        request.addParameter("body", "{{saldo}} {{moeda}}");
+        request.addParameter("selected", "true");
+        assertThat(controller.manage(request, new MockHttpServletResponse(), new ExtendedModelMap(),
+                redirect, csrf, "notification", null)).isInstanceOf(RedirectView.class);
+        verify(customization).saveTemplate(scope, new CashbackCustomization.Template(CashbackCustomization.Trigger.PENDING,
+                "es", true, "Tu saldo", "{{saldo}} {{moeda}}"));
+    }
+
     @ParameterizedTest
     @CsvSource({"pt-BR,false,Pausar widget,/admin/apps/cashback/widget", "es-AR,true,Reanudar widget,/cashback/panel/widget"})
     void rendersLocalizedDashboardWithKeyboardControlAndStatus(String language, boolean own, String action, String path) {
@@ -306,12 +341,13 @@ class CashbackPanelControllerTest {
                 "cashbackDashboard", new CashbackDashboard.Snapshot(start, start.plusMonths(1), List.of(metrics), 5L, own),
                 "cashbackRule", new CashbackRules.Version(scope, 1L, start.toInstant(ZoneOffset.UTC),
                         CashbackRules.Policy.NET_MERCHANDISE_NO_CASHBACK, form.settings()),
+                "cashbackCustomization", new CashbackCustomization.Preferences("#ABCDE1", List.of()),
                 "cashbackWallet", List.of(new CashbackWallet.Balance("BRL", BigDecimal.ONE,
                         BigDecimal.TEN, BigDecimal.ZERO, start.plusDays(3))),
                 "cashbackAdjustmentRef", "adjustment-ref"));
         assertThat(engine.process("cashback/panel", java.util.Set.of("main"), context))
                 .contains(action, path, "role=\"status\"", "aria-describedby=\"cashback-widget-help\"", "BRL 10,00", "10,0%", "name=\"expectedVersion\" value=\"1\"",
-                        "name=\"currency\" type=\"text\"", "BRL", "04/12/2026 00:00 UTC", "adjustment-ref")
+                        "name=\"currency\" type=\"text\"", "BRL", "04/12/2026 00:00 UTC", "adjustment-ref", "#ABCDE1", "{{data_liberacao}}", "cashback-payment", "cashback-help")
                 .contains(own ? "/cashback/panel/manage" : "/admin/apps/cashback/manage");
     }
 

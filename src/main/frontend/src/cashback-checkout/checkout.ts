@@ -10,6 +10,7 @@ export type CheckoutPresentation = {
   view: CheckoutView;
   locale: string;
   amounts?: QuoteAmounts;
+  widgetColor?: string;
   onUse: () => void;
   onKeep: () => void;
   onRetry: () => void;
@@ -23,7 +24,7 @@ export interface CheckoutSurface {
   clear(): void;
 }
 
-type Quote = { id: string; amounts: QuoteAmounts };
+type Quote = { id: string; amounts: QuoteAmounts; widgetColor?: string };
 
 function sameCheckout(first: Checkout, second: Checkout | undefined) {
   if (!second) return false;
@@ -43,7 +44,7 @@ function verifyQuote(quote: CheckoutQuote, currency: string): Quote {
   const available = BigInt(quote.availableMinor);
   const applicable = BigInt(quote.applicableMinor);
   if (applicable > available) throw new Error("Valor aplicável excede o saldo");
-  return { id: quote.id, amounts: { currency, available, applicable } };
+  return { id: quote.id, amounts: { currency, available, applicable }, widgetColor: quote.widgetColor };
 }
 
 async function withDeadline<T>(request: AbortController, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -71,7 +72,7 @@ export function mountCashbackCheckout(surface: CheckoutSurface, provider: Cashba
   function render(checkout: Checkout, view: CheckoutView, quote?: Quote) {
     phase = view;
     activeQuote = quote;
-    surface.render({ view, locale: checkout.locale, amounts: quote?.amounts,
+    surface.render({ view, locale: checkout.locale, amounts: quote?.amounts, widgetColor: quote?.widgetColor,
       onUse: () => { if (quote) void useCashback(checkout, quote, view); },
       onKeep: () => {
         if (activeQuote === quote && phase === "confirm" && inCurrentCheckout(checkout, true)) {

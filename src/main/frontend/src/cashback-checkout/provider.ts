@@ -12,6 +12,7 @@ export type CheckoutQuote = Readonly<{
   currency: string;
   availableMinor: string;
   applicableMinor: string;
+  widgetColor?: string;
 }>;
 
 /**

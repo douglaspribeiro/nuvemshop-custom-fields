@@ -66,7 +66,7 @@ final class CashbackCouponReservations {
             return Optional.empty();
         }
         return Optional.of(new CartQuote(cart.revision(), cart.intent().currency(),
-                cart.availableAfterReplacement(), applicable));
+                cart.availableAfterReplacement(), applicable, platform.store().widgetColor(cart.intent().key())));
     }
 
     Result applyCart(Shop shop, String checkoutProof) {
@@ -336,6 +336,7 @@ final class CashbackCouponReservations {
 
     interface Store {
         default boolean widgetPaused(Key key) { return false; }
+        default String widgetColor(Key key) { return null; }
         Optional<Reservation> prepare(Intent intent);
 
         // Admit before retiring an existing compatible coupon. Execute only after confirmed retirement.
@@ -361,7 +362,7 @@ final class CashbackCouponReservations {
         boolean retire(Key key) throws CouponUnavailable;
     }
 
-    record CartQuote(String revision, Currency currency, BigDecimal available, BigDecimal applicable) {}
+    record CartQuote(String revision, Currency currency, BigDecimal available, BigDecimal applicable, String widgetColor) {}
 
     record CartChange(Intent intent, String revision, String expectedCoupon, Key previous,
             CashbackCalculation.Amounts amounts, CashbackRules.Settings rule, BigDecimal availableAfterReplacement,

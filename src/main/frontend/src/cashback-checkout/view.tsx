@@ -2,64 +2,19 @@ import { Box, Button, Text, Toast } from "@tiendanube/nube-sdk-jsx";
 import type { NubeComponent } from "@tiendanube/nube-sdk-types";
 import type { CheckoutPresentation } from "./checkout";
 
-const pt = {
-  loading: "Consultando seu cashback…",
-  available: "Saldo disponível",
-  applicable: "Você pode usar neste pedido",
-  remainder: "Saldo após o pagamento se você usar o cashback",
-  empty: "Você ainda não tem cashback disponível.",
-  ineligible: "Neste pedido, o cashback não está disponível.",
-  use: "Usar cashback",
-  confirmation: "Para usar o cashback, confirme a substituição do cupom atual.",
-  replace: "Substituir cupom e usar cashback",
-  keep: "Manter cupom atual",
-  applying: "Aplicando cashback…",
-  applied: "Cashback aplicado ao pedido.",
-  error: "Não foi possível concluir a consulta ou aplicação. Você pode continuar a compra.",
-  retry: "Consultar cashback novamente",
-};
-const es: typeof pt = {
-  loading: "Consultando tu cashback…",
-  available: "Saldo disponible",
-  applicable: "Puedes usar en este pedido",
-  remainder: "Saldo después del pago si usas el cashback",
-  empty: "Todavía no tienes cashback disponible.",
-  ineligible: "El cashback no está disponible en este pedido.",
-  use: "Usar cashback",
-  confirmation: "Para usar el cashback, confirma el reemplazo del cupón actual.",
-  replace: "Reemplazar cupón y usar cashback",
-  keep: "Mantener el cupón actual",
-  applying: "Aplicando cashback…",
-  applied: "Cashback aplicado al pedido.",
-  error: "No pudimos completar la consulta o aplicación. Puedes continuar con la compra.",
-  retry: "Consultar cashback de nuevo",
-};
+import { balanceLines, texts, widgetButtonStyle } from "./presentation";
 
-function texts(locale: string) {
-  return locale.startsWith("es") ? es : pt;
-}
-
-function currencyText(minor: bigint, locale: string, currency: string) {
-  const format = new Intl.NumberFormat(locale, { style: "currency", currency });
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 0;
-  const scale = 10n ** BigInt(digits);
-  const fraction = String(minor % scale).padStart(digits, "0");
-  return format.formatToParts(minor / scale)
-    .map(part => part.type === "fraction" ? fraction : part.value)
-    .join("");
-}
-
-export function CashbackCheckoutView({ view, locale, amounts, onUse, onKeep, onRetry }: CheckoutPresentation) {
+export function CashbackCheckoutView({ view, locale, amounts, widgetColor, onUse, onKeep, onRetry }: CheckoutPresentation) {
   const copy = texts(locale);
   const canUse = amounts !== undefined && amounts.applicable > 0n;
   const components: NubeComponent[] = [<Text key="cashback-title" heading={3}>Cashback</Text>];
   if (amounts) {
-    const format = (minor: bigint) => currencyText(minor, locale, amounts.currency);
+    const [balance, applicable, remainder] = balanceLines(locale, amounts);
     components.push(
       <Box key="cashback-amounts" direction="col" gap="4px">
-        <Text key="cashback-balance">{`${copy.available} ${format(amounts.available)}`}</Text>
-        <Text key="cashback-applicable">{`${copy.applicable} ${format(amounts.applicable)}`}</Text>
-        <Text key="cashback-remainder">{`${copy.remainder} ${format(amounts.available - amounts.applicable)}`}</Text>
+        <Text key="cashback-balance">{balance}</Text>
+        <Text key="cashback-applicable">{applicable}</Text>
+        <Text key="cashback-remainder">{remainder}</Text>
       </Box>,
     );
   }
@@ -90,7 +45,7 @@ export function CashbackCheckoutView({ view, locale, amounts, onUse, onKeep, onR
   }
   if (canUse && (view === "ready" || view === "confirm" || view === "applying")) {
     components.push(
-      <Button key="cashback-use" variant="primary" width="100%" disabled={view === "applying"} onClick={onUse}>
+      <Button key="cashback-use" variant="primary" width="100%" style={widgetButtonStyle(widgetColor)} disabled={view === "applying"} onClick={onUse}>
         {view === "confirm" ? copy.replace : view === "applying" ? copy.applying : copy.use}
       </Button>,
     );

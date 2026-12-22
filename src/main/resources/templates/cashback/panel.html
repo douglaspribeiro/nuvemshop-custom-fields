@@ -60,7 +60,11 @@
         <p th:unless="${cashbackDashboard.metrics.isEmpty()}" th:text="#{cashback.dashboard.method}"></p>
     </section>
     <th:block th:replace="~{cashback/management :: management}"></th:block>
+    <th:block th:if="${cashbackCustomization != null}">
+        <th:block th:replace="~{cashback/customization :: customization}"></th:block>
+    </th:block>
 </main>
 <th:block th:replace="~{fragments/merchant-shell :: footer}"></th:block>
+<script type="module" th:src="@{/assets/cashback-widget-preview.js(v=${assetVersion})}"></script>
 </body>
 </html>
