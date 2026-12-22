@@ -20,6 +20,10 @@ import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
 import br.com.nuvemcustomfields.cashback.CashbackPlatform.Kind;
 import br.com.nuvemcustomfields.cashback.CashbackPlatform.Shop;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -27,6 +31,7 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
@@ -56,12 +61,15 @@ class NuvemshopCashbackReservationStoreTest {
     private final CashbackRules rules = mock(CashbackRules.class);
     private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     private final TransactionStatus tx = mock(TransactionStatus.class);
+    private final AtomicReference<Instant> time = new AtomicReference<>(NOW);
+    private final Clock clock = mock(Clock.class);
     private final NuvemshopCashbackReservationStore store =
-            new NuvemshopCashbackReservationStore(db, rules, APP, manager);
+            new NuvemshopCashbackReservationStore(db, rules, APP, clock, manager);
 
     @BeforeEach
     void transaction() {
         when(manager.getTransaction(any())).thenReturn(tx);
+        when(clock.instant()).thenAnswer(ignored -> time.get());
     }
 
     @Test
@@ -69,7 +77,7 @@ class NuvemshopCashbackReservationStoreTest {
         activeInstallation();
         available(amount("20"));
 
-        var reservation = store.prepare(INTENT, NOW).orElseThrow();
+        var reservation = store.prepare(INTENT).orElseThrow();
         assertThat(reservation.terms().expiresAt()).isEqualTo(EXPIRES);
         assertThat(reservation.terms().minimumBase()).isEqualByComparingTo("100");
         InOrder calls = inOrder(db, manager);
@@ -97,7 +105,7 @@ class NuvemshopCashbackReservationStoreTest {
                 eq(REQUEST.toString()), eq(82L), eq(amount("20"))))
                 .thenThrow(new DataAccessResourceFailureException("interrupted"));
 
-        assertThatThrownBy(() -> store.prepare(INTENT, NOW)).isInstanceOf(DataAccessResourceFailureException.class);
+        assertThatThrownBy(() -> store.prepare(INTENT)).isInstanceOf(DataAccessResourceFailureException.class);
         verify(manager).rollback(tx);
         verify(manager, never()).commit(tx);
     }
@@ -107,7 +115,7 @@ class NuvemshopCashbackReservationStoreTest {
         for (var shop : List.of(new Shop(Kind.SHOPIFY, APP, "991"), new Shop(Kind.NUVEMSHOP, "722", "991"))) {
             var intent = new Intent(new Key(shop, GENERATION, REQUEST), "80", "cart", "session", BRL,
                     amount("100"), amount("20"));
-            assertThat(store.prepare(intent, NOW)).isEmpty();
+            assertThat(store.prepare(intent)).isEmpty();
         }
         verifyNoInteractions(db, rules);
         verify(manager, never()).getTransaction(any());
@@ -117,7 +125,7 @@ class NuvemshopCashbackReservationStoreTest {
     void refusesARevokedOrSupersededGenerationBeforeReadingCredits() {
         when(db.query(contains("FROM cashback_installations"), anyMapper(), eq(APP), eq(SHOP)))
                 .thenReturn(List.of(false));
-        assertThat(store.prepare(INTENT, NOW)).isEmpty();
+        assertThat(store.prepare(INTENT)).isEmpty();
         verify(db, never()).query(contains(BALANCE), anyMapper(), any(Object[].class));
         verifyNoInteractions(rules);
     }
@@ -126,9 +134,59 @@ class NuvemshopCashbackReservationStoreTest {
     void usesTheRemainingBalanceAfterHoldsWithoutWritingAPartialAllocation() {
         activeInstallation();
         available(amount("19.99"));
-        assertThat(store.prepare(INTENT, NOW)).isEmpty();
+        assertThat(store.prepare(INTENT)).isEmpty();
         verify(db, never()).update(contains("INSERT INTO cashback_redemptions"), any(Object[].class));
         verify(db, never()).update(contains("INSERT INTO cashback_redemption_allocations"), any(Object[].class));
+    }
+
+    @Test
+    void attachesAnIssuedCouponOnlyIfTheReservationIsStillValidAfterTheRowLock() throws SQLException {
+        activeInstallation();
+        storedReservation("RESERVED", null, EXPIRES);
+
+        assertThat(store.attach(KEY, "coupon")).isFalse();
+        verify(db, never()).update(contains("SET coupon_reference"), any(Object[].class));
+    }
+
+    @Test
+    void checksAnExistingCouponsExpiryAfterTheRowLockOnReplay() throws SQLException {
+        activeInstallation();
+        storedReservation("RESERVED", "coupon", EXPIRES);
+
+        var current = store.get(KEY).orElseThrow();
+        assertThat(current.reservation().coupon()).isEqualTo("coupon");
+        assertThat(current.usable()).isFalse();
+    }
+
+    @Test
+    void invalidatedReservationCanBeReconciledAndNeverExposesTheCoupon() throws SQLException {
+        activeInstallation();
+        storedReservation("INVALIDATED", "coupon", NOW);
+
+        var current = store.get(KEY).orElseThrow();
+        assertThat(current.usable()).isFalse();
+        assertThat(current.reservation().closed()).isFalse();
+    }
+
+    private void storedReservation(String state, String coupon, Instant afterWait) throws SQLException {
+        var row = mock(ResultSet.class);
+        when(row.getLong("customer_id")).thenReturn(BUYER);
+        when(row.getBytes("checkout_cart")).thenReturn("cart".getBytes(StandardCharsets.UTF_8));
+        when(row.getBytes("checkout_session")).thenReturn("session".getBytes(StandardCharsets.UTF_8));
+        when(row.getString("currency")).thenReturn("BRL");
+        when(row.getBigDecimal("discount_amount")).thenReturn(amount("20"));
+        when(row.getBigDecimal("minimum_products")).thenReturn(amount("100"));
+        when(row.getObject("coupon_expires_at", LocalDateTime.class)).thenReturn(EXPIRES_AT);
+        when(row.getString("state")).thenReturn(state);
+        if (coupon != null) {
+            when(row.getBytes("coupon_reference")).thenReturn(coupon.getBytes(StandardCharsets.UTF_8));
+        }
+        when(db.query(contains("SELECT customer_id, checkout_cart"), anyMapper(), eq(APP), eq(SHOP),
+                eq(GENERATION), eq(REQUEST.toString()))).thenAnswer(call -> {
+                    time.set(afterWait);
+                    RowMapper<?> mapper = call.getArgument(1);
+                    return List.of(mapper.mapRow(row, 0));
+                });
     }
 
     private void activeInstallation() {

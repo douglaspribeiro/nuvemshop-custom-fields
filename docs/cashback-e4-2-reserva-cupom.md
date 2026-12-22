@@ -7,7 +7,7 @@ A E4.2 recebe uma intenção de uso verificada pelo provedor do checkout. A inte
 - A reserva e as alocações ficam na mesma transação. O bloqueio da instalação precede a leitura dos créditos e vale também para estorno e troca de geração. A disponibilidade desconta reservas existentes. Os créditos mais próximos do vencimento são usados primeiro. A V130 acrescenta metadados às tabelas da V129 e preserva dados anteriores.
 - Para um carrinho elegível de R$ 100, teto de 20% e saldo de R$ 50, o serviço aceita o valor cotado de R$ 20 e exige subtotal elegível de ao menos R$ 100. O cupom tem um uso e vence no primeiro prazo entre 24 horas e a validade dos créditos alocados.
 - A transação confirma a reserva antes do pedido de emissão. A chave de emissão identifica plataforma, app, loja, geração e solicitação. O provedor precisa aplicar essa chave de forma idempotente mesmo após timeout. A repetição com prova vigente usa a mesma reserva. A conciliação interna por chave consulta o provedor sem criar cupom.
-- O saldo permanece reservado em caso de resposta incerta ou inválida. A liberação exige confirmação de que o cupom está inutilizável, que a emissão futura está bloqueada e que inexiste pagamento pendente associado. Uma revogação ou um vencimento durante a emissão impede devolver o cupom ao checkout.
+- O saldo permanece reservado em caso de resposta incerta ou inválida. A liberação exige confirmação de que o cupom está inutilizável, que a emissão futura está bloqueada e que inexiste pagamento pendente associado. O prazo é conferido após os bloqueios do banco e antes de devolver o cupom, inclusive em uma solicitação repetida.
 
 ## Unitários e homologação
 

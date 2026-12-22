@@ -12,9 +12,11 @@ import br.com.nuvemcustomfields.cashback.CashbackPlatform.Kind;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Currency;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -27,13 +29,15 @@ final class NuvemshopCashbackReservationStore implements Store {
     private final JdbcTemplate db;
     private final CashbackRules rules;
     private final String app;
+    private final Clock clock;
     private final TransactionTemplate transactions;
 
-    NuvemshopCashbackReservationStore(JdbcTemplate db, CashbackRules rules, String app,
+    NuvemshopCashbackReservationStore(JdbcTemplate db, CashbackRules rules, String app, Clock clock,
             PlatformTransactionManager manager) {
         this.db = db;
         this.rules = rules;
         this.app = app;
+        this.clock = clock;
         transactions = new TransactionTemplate(manager);
         transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -41,15 +45,15 @@ final class NuvemshopCashbackReservationStore implements Store {
     }
 
     @Override
-    public Optional<Reservation> prepare(Intent intent, Instant now) {
-        return inScope(intent.key(), () -> prepare(intent, installation(intent.key()), now));
+    public Optional<Reservation> prepare(Intent intent) {
+        return inScope(intent.key(), () -> prepare(intent, installation(intent.key())));
     }
 
-    private Optional<Reservation> prepare(Intent intent, Installation installation, Instant now) {
+    private Optional<Reservation> prepare(Intent intent, Installation installation) {
         if (!lockInstallation(installation)) {
             return Optional.empty();
         }
-        var existing = read(intent.key(), installation, true, now);
+        var existing = read(intent.key(), installation, true);
         if (existing.isPresent()) {
             return existing.map(Current::reservation).filter(intent::matches);
         }
@@ -58,7 +62,7 @@ final class NuvemshopCashbackReservationStore implements Store {
         if (cartHeld(installation, intent.cart())) {
             return Optional.empty();
         }
-        var policy = rules.effectiveAt(installation, now).map(CashbackRules.Version::settings);
+        var policy = rules.effectiveAt(installation, now()).map(CashbackRules.Version::settings);
         if (policy.isEmpty() || !policy.get().currency().equals(intent.currency())) {
             return Optional.empty();
         }
@@ -79,8 +83,8 @@ final class NuvemshopCashbackReservationStore implements Store {
                 FOR UPDATE
                 """, (row, index) -> new Credit(row.getLong("order_id"), row.getBigDecimal("available"),
                         readInstant(row, "expires_at")), app, installation.storeId(), installation.generation(),
-                buyer, intent.currency().getCurrencyCode(), utc(now));
-        return CashbackCouponReservations.plan(intent, policy.get(), now, available).map(plan -> {
+                buyer, intent.currency().getCurrencyCode(), utc(now()));
+        return CashbackCouponReservations.plan(intent, policy.get(), now(), available).map(plan -> {
             var terms = plan.terms();
             String reservation = intent.key().request().toString();
             db.update("""
@@ -114,18 +118,18 @@ final class NuvemshopCashbackReservationStore implements Store {
     }
 
     @Override
-    public Optional<Current> get(Key key, Instant now) {
+    public Optional<Current> get(Key key) {
         return inScope(key, () -> {
             var installation = installation(key);
-            return read(key, installation, lockInstallation(installation), now);
+            return read(key, installation, lockInstallation(installation));
         });
     }
 
     @Override
-    public boolean attach(Key key, String coupon, Instant now) {
+    public boolean attach(Key key, String coupon) {
         return inScope(key, () -> {
             var installation = installation(key);
-            var current = read(key, installation, lockInstallation(installation), now).filter(Current::usable);
+            var current = read(key, installation, lockInstallation(installation)).filter(Current::usable);
             if (current.isEmpty()) {
                 return Optional.of(false);
             }
@@ -142,7 +146,7 @@ final class NuvemshopCashbackReservationStore implements Store {
     }
 
     @Override
-    public void close(Key key, Instant now) {
+    public void close(Key key) {
         inScope(key, () -> {
             var installation = installation(key);
             lockInstallation(installation);
@@ -152,12 +156,12 @@ final class NuvemshopCashbackReservationStore implements Store {
                     WHERE client_id = ? AND store_id = ? AND generation = ? AND reservation_id = ?
                         AND checkout_cart IS NOT NULL AND coupon_closed_at IS NULL
                         AND state IN ('RESERVED', 'INVALIDATED')
-                    """, utc(now), app, installation.storeId(), installation.generation(), key.request().toString());
+                    """, utc(now()), app, installation.storeId(), installation.generation(), key.request().toString());
             return Optional.empty();
         });
     }
 
-    private Optional<Current> read(Key key, Installation installation, boolean active, Instant now) {
+    private Optional<Current> read(Key key, Installation installation, boolean active) {
         return db.query("""
                 SELECT customer_id, checkout_cart, checkout_session, currency, discount_amount,
                     minimum_products, coupon_expires_at, coupon_reference, coupon_closed_at, state
@@ -174,9 +178,11 @@ final class NuvemshopCashbackReservationStore implements Store {
                     boolean reserved = "RESERVED".equals(state);
                     boolean closed = row.getObject("coupon_closed_at") != null
                             || (!reserved && !"INVALIDATED".equals(state));
-                    var reservation = new Reservation(key, terms, text(row, "coupon_reference"), closed);
-                    return new Current(reservation, active && reserved && !closed && terms.expiresAt().isAfter(now));
-                }, app, installation.storeId(), installation.generation(), key.request().toString()).stream().findFirst();
+                    return new Stored(new Reservation(key, terms, text(row, "coupon_reference"), closed), reserved);
+                }, app, installation.storeId(), installation.generation(), key.request().toString()).stream()
+                .findFirst().map(row -> new Current(row.reservation(),
+                        active && row.reserved() && !row.reservation().closed()
+                                && row.reservation().terms().expiresAt().isAfter(now())));
     }
 
     private boolean lockInstallation(Installation installation) {
@@ -199,6 +205,10 @@ final class NuvemshopCashbackReservationStore implements Store {
         return new Installation(app, NuvemshopCashbackOrders.legacyId(key.shop().externalId()), key.generation());
     }
 
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
     private static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
     }
@@ -215,4 +225,6 @@ final class NuvemshopCashbackReservationStore implements Store {
     private static Instant readInstant(ResultSet row, String column) throws SQLException {
         return row.getObject(column, LocalDateTime.class).toInstant(ZoneOffset.UTC);
     }
+
+    private record Stored(Reservation reservation, boolean reserved) {}
 }

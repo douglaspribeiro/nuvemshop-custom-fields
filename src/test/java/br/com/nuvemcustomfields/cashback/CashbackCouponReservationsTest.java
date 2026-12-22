@@ -21,6 +21,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 class CashbackCouponReservationsTest {
@@ -32,9 +33,9 @@ class CashbackCouponReservationsTest {
     private static final UUID REQUEST = UUID.fromString("df43186c-0513-451a-91bb-696e9f572828");
     private static final CashbackRules.Settings RULE = new CashbackRules.Settings(
             BRL, money("10"), money("50"), 0, 10, money("20"));
-    private final FakePlatform nuvem = new FakePlatform(NUVEM, "30");
-    private final FakePlatform shopify = new FakePlatform(SHOPIFY, "30");
     private Instant now = NOW;
+    private final FakePlatform nuvem = new FakePlatform(NUVEM, "30", () -> now);
+    private final FakePlatform shopify = new FakePlatform(SHOPIFY, "30", () -> now);
     private final Clock clock = new Clock() {
         @Override public Instant instant() { return now; }
         @Override public ZoneId getZone() { return ZoneOffset.UTC; }
@@ -203,6 +204,29 @@ class CashbackCouponReservationsTest {
     }
 
     @Test
+    void cannotReturnACouponWhenAttachReturnsAfterTheDeadline() {
+        var intent = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("proof", intent);
+        nuvem.afterAttach = () -> now = NOW.plusSeconds(86400);
+
+        assertThat(service.reserve(NUVEM, "proof").status()).isEqualTo(DENIED);
+        assertThat(nuvem.coupons).isEmpty();
+        assertThat(nuvem.rows.get(intent.key()).closed()).isTrue();
+    }
+
+    @Test
+    void cannotReturnAnExistingCouponWhenReadReturnsAfterTheDeadline() {
+        var intent = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("proof", intent);
+        assertThat(service.reserve(NUVEM, "proof").status()).isEqualTo(ISSUED);
+        nuvem.afterGet = () -> now = NOW.plusSeconds(86400);
+
+        assertThat(service.reserve(NUVEM, "proof").status()).isEqualTo(DENIED);
+        assertThat(nuvem.issueCalls).hasValue(1);
+        assertThat(nuvem.coupons).isEmpty();
+    }
+
+    @Test
     void cannotReturnACouponAfterTheInstallationIsRevokedDuringIssue() {
         var intent = intent(NUVEM, REQUEST, CART, BRL, "20");
         nuvem.proofs.put("proof", intent);
@@ -284,6 +308,7 @@ class CashbackCouponReservationsTest {
         private final Map<Key, Issued> coupons = new HashMap<>();
         private final AtomicInteger issueCalls = new AtomicInteger();
         private final AtomicInteger verifications = new AtomicInteger();
+        private final Supplier<Instant> time;
         private BigDecimal balance;
         private boolean active = true;
         private boolean supported = true;
@@ -292,10 +317,13 @@ class CashbackCouponReservationsTest {
         private boolean decline;
         private boolean canRetire = true;
         private Runnable onIssue = () -> {};
+        private Runnable afterGet = () -> {};
+        private Runnable afterAttach = () -> {};
 
-        FakePlatform(Shop shop, String balance) {
+        FakePlatform(Shop shop, String balance, Supplier<Instant> time) {
             this.shop = shop;
             this.balance = money(balance);
+            this.time = time;
         }
 
         @Override public boolean supports(Shop requested) { return supported && shop.equals(requested); }
@@ -339,7 +367,7 @@ class CashbackCouponReservationsTest {
         }
 
         @Override
-        public synchronized Optional<Reservation> prepare(Intent intent, Instant now) {
+        public synchronized Optional<Reservation> prepare(Intent intent) {
             if (!active) {
                 return Optional.empty();
             }
@@ -352,7 +380,7 @@ class CashbackCouponReservationsTest {
             }
             BigDecimal reserved = rows.values().stream().filter(row -> !row.closed())
                     .map(row -> row.terms().discount()).reduce(BigDecimal.ZERO, BigDecimal::add);
-            return CashbackCouponReservations.plan(intent, RULE, now,
+            return CashbackCouponReservations.plan(intent, RULE, time.get(),
                     List.of(new Credit(1, balance.subtract(reserved), NOW.plusSeconds(172800)))).map(plan -> {
                         var reservation = new Reservation(intent.key(), plan.terms(), null, false);
                         rows.put(intent.key(), reservation);
@@ -361,24 +389,27 @@ class CashbackCouponReservationsTest {
         }
 
         @Override
-        public synchronized Optional<Current> get(Key key, Instant now) {
-            return Optional.ofNullable(rows.get(key)).map(row ->
-                    new Current(row, active && !row.closed() && row.terms().expiresAt().isAfter(now)));
+        public synchronized Optional<Current> get(Key key) {
+            var current = Optional.ofNullable(rows.get(key)).map(row ->
+                    new Current(row, active && !row.closed() && row.terms().expiresAt().isAfter(time.get())));
+            afterGet.run();
+            return current;
         }
 
         @Override
-        public synchronized boolean attach(Key key, String coupon, Instant now) {
-            return get(key, now).filter(Current::usable).map(current -> {
+        public synchronized boolean attach(Key key, String coupon) {
+            return get(key).filter(Current::usable).map(current -> {
                 if (current.reservation().coupon() != null) {
                     return current.reservation().coupon().equals(coupon);
                 }
                 rows.put(key, new Reservation(key, current.reservation().terms(), coupon, false));
+                afterAttach.run();
                 return true;
             }).orElse(false);
         }
 
         @Override
-        public synchronized void close(Key key, Instant now) {
+        public synchronized void close(Key key) {
             rows.computeIfPresent(key, (ignored, row) -> new Reservation(key, row.terms(), row.coupon(), true));
         }
     }

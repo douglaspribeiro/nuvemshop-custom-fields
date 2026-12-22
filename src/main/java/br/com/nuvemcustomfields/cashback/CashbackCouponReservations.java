@@ -39,7 +39,7 @@ final class CashbackCouponReservations {
         if (intent.isEmpty()) {
             return Result.of(Status.DENIED);
         }
-        return platform.store().prepare(intent.get(), now())
+        return platform.store().prepare(intent.get())
                 .map(reservation -> resolve(platform, reservation.key(), true))
                 .orElseGet(() -> Result.of(Status.DENIED));
     }
@@ -57,12 +57,12 @@ final class CashbackCouponReservations {
     }
 
     private Result resolve(Platform platform, Key key, boolean verified) {
-        var current = platform.store().get(key, now());
+        var current = platform.store().get(key);
         if (current.isEmpty() || current.get().reservation().closed()) {
             return Result.of(Status.DENIED);
         }
         var reservation = current.get().reservation();
-        if (!current.get().usable()) {
+        if (!current.get().usable() || !reservation.terms().expiresAt().isAfter(now())) {
             return retire(platform, key);
         }
         if (reservation.coupon() != null) {
@@ -76,13 +76,13 @@ final class CashbackCouponReservations {
                     if (!reservation.terms().equals(terms) || !validReference(coupon)) {
                         yield Result.of(Status.PENDING);
                     }
-                    if (!platform.store().attach(key, coupon, now())) {
+                    if (!platform.store().attach(key, coupon) || !reservation.terms().expiresAt().isAfter(now())) {
                         yield retire(platform, key);
                     }
                     yield new Result(Status.ISSUED, coupon, reservation.terms());
                 }
                 case NoCoupon ignored -> {
-                    platform.store().close(key, now());
+                    platform.store().close(key);
                     yield Result.of(Status.DENIED);
                 }
                 case Unknown ignored -> Result.of(Status.PENDING);
@@ -95,7 +95,7 @@ final class CashbackCouponReservations {
     private Result retire(Platform platform, Key key) {
         try {
             if (platform.retire(key)) {
-                platform.store().close(key, now());
+                platform.store().close(key);
                 return Result.of(Status.DENIED);
             }
         } catch (CouponUnavailable unavailable) {
@@ -200,10 +200,10 @@ final class CashbackCouponReservations {
     }
 
     interface Store {
-        Optional<Reservation> prepare(Intent intent, Instant now);
-        Optional<Current> get(Key key, Instant now);
-        boolean attach(Key key, String coupon, Instant now);
-        void close(Key key, Instant now);
+        Optional<Reservation> prepare(Intent intent);
+        Optional<Current> get(Key key);
+        boolean attach(Key key, String coupon);
+        void close(Key key);
     }
 
     interface Platform {
