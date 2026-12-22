@@ -54,6 +54,11 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
     }
 
     @Override
+    public String widgetColor(Key key) {
+        return inScope(key, () -> Optional.of(CashbackCustomization.colorFor(db, installation(key)))).orElse(null);
+    }
+
+    @Override
     public Optional<Reservation> prepare(Intent intent) {
         return inScope(intent.key(), () -> prepare(intent, installation(intent.key()), false));
     }

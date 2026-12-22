@@ -59,3 +59,22 @@
 .cashback-management-fields label { display:grid; gap:.375rem; align-content:start; min-width:0; }
 .cashback-management-fields input,
 .cashback-management-fields textarea { min-width:0; width:100%; }
+
+.cashback-panel details { margin-block:.75rem; overflow-wrap:anywhere; }
+.cashback-panel summary { cursor:pointer; font-weight:600; }
+.cashback-panel details > :not(summary) { margin-inline-start:.5rem; }
+.cashback-panel fieldset { min-width:0; max-width:100%; display:grid; gap:.75rem; }
+.cashback-panel [type="color"] { max-width:5rem; min-height:2.75rem; margin-block-end:.75rem; }
+.cashback-management-fields .cashback-inline-option { display:flex; align-items:center; }
+.cashback-management-fields .cashback-inline-option input { width:auto; }
+.cashback-panel code { display:inline-block; margin-inline:.25rem; }
+.cashback-widget-preview {
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    padding:12px;
+    border:1px solid currentColor;
+    border-radius:.5rem;
+}
+.cashback-widget-preview-balances { display:grid; gap:4px; }
+.cashback-widget-preview button { width:100%; cursor:default; }

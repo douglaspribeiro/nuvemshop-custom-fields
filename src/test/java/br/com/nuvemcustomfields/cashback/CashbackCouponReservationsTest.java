@@ -291,9 +291,10 @@ class CashbackCouponReservationsTest {
     void rejectsAnOldAmountAfterSubtotalFallsAndRequotesWithTheCurrentCeiling() {
         var stale = change(NUVEM, "80", "20", null, null, true);
         nuvem.cartProofs.put("stale-quote", stale);
+        nuvem.widgetColor = "#123456";
 
         assertThat(service.requote(NUVEM, "stale-quote").orElseThrow())
-                .isEqualTo(new CartQuote("cart-revision", BRL, money("30"), money("16")));
+                .isEqualTo(new CartQuote("cart-revision", BRL, money("30"), money("16"), "#123456"));
         assertThat(service.applyCart(NUVEM, "stale-quote").status()).isEqualTo(CHANGED);
         assertThat(nuvem.rows).isEmpty();
         assertThat(nuvem.coupons).isEmpty();
@@ -561,6 +562,9 @@ class CashbackCouponReservationsTest {
 
         @Override public boolean supports(Shop requested) { return supported && shop.equals(requested); }
         @Override public Store store() { return this; }
+        String widgetColor;
+
+        @Override public String widgetColor(Key key) { return widgetColor; }
         @Override public boolean widgetPaused(Key key) { return paused; }
 
         @Override

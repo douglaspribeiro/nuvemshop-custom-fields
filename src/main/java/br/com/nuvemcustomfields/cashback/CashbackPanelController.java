@@ -34,10 +34,11 @@ class CashbackPanelController {
     private final CashbackRules rules;
     private final CashbackWallet wallet;
     private final CashbackOperatorSession operators;
+    private final CashbackCustomization customization;
 
     CashbackPanelController(CashbackPanelAccess access, StoreRepository stores, CashbackOAuth oauth,
                             CashbackDashboard dashboard, CashbackRules rules, CashbackWallet wallet,
-                            CashbackOperatorSession operators) {
+                            CashbackOperatorSession operators, CashbackCustomization customization) {
         this.access = access;
         this.stores = stores;
         this.oauth = oauth;
@@ -45,6 +46,7 @@ class CashbackPanelController {
         this.rules = rules;
         this.wallet = wallet;
         this.operators = operators;
+        this.customization = customization;
     }
 
     @GetMapping(CashbackPanelAccess.PATH)
@@ -119,6 +121,11 @@ class CashbackPanelController {
                     return panelView(request, session, scope, response, model);
                 }
                 case "rules" -> rules.addVersion(scope, form.settings(), form.expectedVersion());
+                case "appearance" -> customization.saveColor(scope, singleParameter(request, "widgetColor"));
+                case "notification" -> customization.saveTemplate(scope, new CashbackCustomization.Template(
+                        CashbackCustomization.Trigger.valueOf(java.util.Objects.toString(singleParameter(request, "trigger"), "")),
+                        singleParameter(request, "language"), "true".equals(singleParameter(request, "selected")),
+                        singleParameter(request, "subject"), singleParameter(request, "body")));
                 case "operator-login" -> {
                     if (!request.isSecure() || !access.canAdjust(scope) || request.getQueryString() != null) {
                         return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
@@ -157,7 +164,7 @@ class CashbackPanelController {
         } catch (IllegalArgumentException | ArithmeticException ex) {
             response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
             model.addAttribute("cashbackManagementError", "cashback.manage.invalid." + switch (action) {
-                case "rules", "adjust" -> action;
+                case "rules", "adjust", "appearance", "notification" -> action;
                 default -> "search";
             });
             return panelView(request, session, scope, response, model);
@@ -249,6 +256,12 @@ class CashbackPanelController {
         try {
             model.addAttribute("cashbackDashboard", dashboard.load(scope));
             model.addAttribute("cashbackRule", rules.current(scope).orElse(null));
+            model.addAttribute("cashbackCustomization", customization.load(scope));
+            var currency = model.getAttribute("store") instanceof Store store
+                    ? store.getStoreCurrency()
+                    : stores.findActiveByStoreId(scope.storeId()).map(Store::getStoreCurrency).orElse(null);
+            model.addAttribute("cashbackPreviewCurrency", currency);
+
             if (access.canAdjust(scope)) {
                 var operator = request.isSecure() ? operators.authorization(session, scope) : null;
                 if (operator == null) {

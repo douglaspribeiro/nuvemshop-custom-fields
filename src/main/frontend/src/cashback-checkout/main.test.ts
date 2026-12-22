@@ -11,6 +11,7 @@ type Rendered = {
   children?: Rendered | string | (Rendered | string)[];
   onClick?: () => void;
   disabled?: boolean;
+  style?: { backgroundColor?: string; color?: string };
 };
 
 function content(node: Rendered | string): string {
@@ -87,6 +88,14 @@ describe("Checkout Cashback", () => {
     expect(f.render).not.toHaveBeenCalled();
     expect(f.send).not.toHaveBeenCalled();
     expect(f.quote).not.toHaveBeenCalled();
+  });
+
+  it("uses the color from the authorized quote for the checkout action", async () => {
+    const f = fixture();
+    f.quote.mockResolvedValue({ ...QUOTE, widgetColor: "#EEEEEE" });
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback").style)
+      .toEqual({ backgroundColor: "#EEEEEE", color: "#000000" }));
   });
 
   it("waits for an authorized quote, shows the amounts, and applies only on click", async () => {
