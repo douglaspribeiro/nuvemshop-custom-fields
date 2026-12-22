@@ -1,11 +1,13 @@
 package br.com.nuvemcustomfields.cashback;
 
+import static br.com.nuvemcustomfields.cashback.CashbackRedemptionSettlement.Outcome.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -19,6 +21,8 @@ import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Key;
 import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
 import br.com.nuvemcustomfields.cashback.CashbackPlatform.Kind;
 import br.com.nuvemcustomfields.cashback.CashbackPlatform.Shop;
+import br.com.nuvemcustomfields.cashback.CashbackRedemptionSettlement.Closed;
+import br.com.nuvemcustomfields.cashback.CashbackRedemptionSettlement.Paid;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
@@ -31,7 +35,11 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
@@ -168,7 +176,145 @@ class NuvemshopCashbackReservationStoreTest {
         assertThat(current.reservation().closed()).isFalse();
     }
 
+    @Test
+    void consumesFefoAllocationsOnceForATimelyPaymentConfirmedAfterExpiration() throws SQLException {
+        activeInstallation();
+        var payment = payment("coupon", EXPIRES.minusSeconds(1));
+        var paidAt = LocalDateTime.ofInstant(payment.paidAt(), ZoneOffset.UTC);
+        var observedAt = EXPIRES.plusSeconds(3600);
+        storedReservation("RESERVED", "coupon", observedAt);
+        var older = debitRow(90, "12", "12");
+        var newer = debitRow(82, "8", "16");
+        when(db.query(argThat(sql -> sql != null && sql.contains("ORDER BY c.expires_at, c.order_id FOR UPDATE")),
+                anyMapper(), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()), eq(BUYER), eq("BRL"),
+                eq(paidAt), eq(paidAt))).thenAnswer(call -> {
+                    RowMapper<?> mapper = call.getArgument(1);
+                    return List.of(mapper.mapRow(older, 0), mapper.mapRow(newer, 1));
+                });
+        when(db.update(contains("remaining_amount = remaining_amount - ?"), any(BigDecimal.class),
+                eq(APP), eq(SHOP), eq(GENERATION), any(Long.class), any(BigDecimal.class))).thenReturn(1);
+        var observed = LocalDateTime.ofInstant(observedAt, ZoneOffset.UTC);
+        when(db.update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")), eq(true),
+                eq(observed), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()))).thenReturn(1);
+
+        assertThat(store.consume(payment, observedAt)).isEqualTo(CONSUMED);
+        InOrder calls = inOrder(db, manager);
+        calls.verify(db).query(argThat(sql -> sql != null && sql.contains("FROM cashback_installations")
+                && sql.contains("FOR UPDATE")), anyMapper(), eq(APP), eq(SHOP));
+        calls.verify(db).update(contains("remaining_amount = remaining_amount - ?"),
+                eq(amount("12")), eq(APP), eq(SHOP), eq(GENERATION), eq(90L), eq(amount("12")));
+        calls.verify(db).update(contains("remaining_amount = remaining_amount - ?"),
+                eq(amount("8")), eq(APP), eq(SHOP), eq(GENERATION), eq(82L), eq(amount("8")));
+        calls.verify(db).update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")), eq(true),
+                eq(observed), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()));
+        calls.verify(manager).commit(tx);
+
+        storedReservation("CONSUMED", "coupon", observedAt);
+        assertThat(store.consume(payment, observedAt)).isEqualTo(ALREADY_SETTLED);
+        verify(db).update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")), eq(true),
+                eq(observed), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()));
+    }
+
+    @Test
+    void concurrentPaymentConfirmationsSerializeAndOnlyOneDebitsTheCredit() throws Exception {
+        activeInstallation();
+        var lock = new ReentrantLock();
+        var updating = new CountDownLatch(1);
+        var secondStarted = new CountDownLatch(1);
+        var state = new AtomicReference<>("RESERVED");
+        storedReservation(state, "coupon", NOW);
+        when(manager.getTransaction(any())).thenAnswer(ignored -> { lock.lock(); return tx; });
+        doAnswer(ignored -> { lock.unlock(); return null; }).when(manager).commit(tx);
+        doAnswer(ignored -> { lock.unlock(); return null; }).when(manager).rollback(tx);
+
+        var credit = debitRow(90, "20", "30");
+        when(db.query(contains("ORDER BY c.expires_at, c.order_id FOR UPDATE"),
+                anyMapper(), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()), eq(BUYER), eq("BRL"),
+                eq(TIME), eq(TIME))).thenAnswer(call -> List.of(((RowMapper<?>) call.getArgument(1)).mapRow(credit, 0)));
+        when(db.update(contains("remaining_amount = remaining_amount - ?"), eq(amount("20")),
+                eq(APP), eq(SHOP), eq(GENERATION), eq(90L), eq(amount("20")))).thenAnswer(ignored -> {
+                    updating.countDown();
+                    assertThat(secondStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                    return 1;
+                });
+        when(db.update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")), eq(true),
+                eq(TIME), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()))).thenAnswer(ignored -> {
+                    state.set("CONSUMED");
+                    return 1;
+                });
+        var payment = payment("coupon", NOW);
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = workers.submit(() -> store.consume(payment, NOW));
+            assertThat(updating.await(5, TimeUnit.SECONDS)).isTrue();
+            var second = workers.submit(() -> {
+                secondStarted.countDown();
+                return store.consume(payment, NOW);
+            });
+            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(CONSUMED);
+            assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo(ALREADY_SETTLED);
+        }
+        verify(db).update(contains("remaining_amount = remaining_amount - ?"), eq(amount("20")),
+                eq(APP), eq(SHOP), eq(GENERATION), eq(90L), eq(amount("20")));
+    }
+
+    @Test
+    void refusesWrongCouponExpiredPaymentAndAnOrderAlreadyLinkedElsewhere() throws SQLException {
+        activeInstallation();
+        storedReservation("RESERVED", "coupon", NOW);
+        var observation = EXPIRES.plusSeconds(1);
+        assertThat(store.consume(payment("other", NOW), observation)).isEqualTo(REVIEW);
+        assertThat(store.consume(payment("coupon", EXPIRES), observation)).isEqualTo(REVIEW);
+        when(db.query(contains("order_id = ? AND reservation_id <> ?"), anyMapper(),
+                eq(APP), eq(SHOP), eq(GENERATION), eq(211L), eq(REQUEST.toString())))
+                .thenReturn(List.of("another-reservation"));
+        assertThat(store.consume(payment("coupon", NOW), observation)).isEqualTo(REVIEW);
+        verify(db, never()).update(contains("UPDATE cashback_credits"), any(Object[].class));
+    }
+
+    @Test
+    void releasesASealedAbandonedReservationWithoutRestoringOrDebitingCredit() throws SQLException {
+        activeInstallation();
+        storedReservation("INVALIDATED", "coupon", NOW);
+        when(db.update(contains("SET coupon_closed_at"), eq(TIME), eq(APP), eq(SHOP), eq(GENERATION),
+                eq(REQUEST.toString()))).thenReturn(1);
+        assertThat(store.release(new Closed(KEY, "other"))).isEqualTo(REVIEW);
+        assertThat(store.release(new Closed(KEY, "coupon"))).isEqualTo(RELEASED);
+        storedReservation("RELEASED", "coupon", NOW);
+        assertThat(store.release(new Closed(KEY, "coupon"))).isEqualTo(ALREADY_SETTLED);
+        verify(db).update(contains("SET coupon_closed_at"), eq(TIME), eq(APP), eq(SHOP), eq(GENERATION),
+                eq(REQUEST.toString()));
+        verify(db, never()).update(contains("UPDATE cashback_credits"), any(Object[].class));
+    }
+
+    @Test
+    void refusesSettlementForARevokedGenerationAndPaymentFromAnotherPlatform() {
+        when(db.query(contains("FROM cashback_installations"), anyMapper(), eq(APP), eq(SHOP)))
+                .thenReturn(List.of(false));
+        assertThat(store.consume(payment("coupon", NOW), NOW)).isEqualTo(REVIEW);
+        assertThat(store.release(new Closed(KEY, "coupon"))).isEqualTo(REVIEW);
+        var other = new Key(new Shop(Kind.SHOPIFY, APP, "991"), GENERATION, REQUEST);
+        assertThat(store.release(new Closed(other, "coupon"))).isEqualTo(UNAVAILABLE);
+        verify(db, never()).query(contains("SELECT customer_id, checkout_cart"), anyMapper(), any(Object[].class));
+    }
+
+    private static Paid payment(String coupon, Instant paidAt) {
+        return new Paid(KEY, "211", "80", "cart", "session", coupon, BRL, amount("100"), amount("20"),
+                amount("80"), true, paidAt);
+    }
+
+    private static ResultSet debitRow(long order, String debit, String remaining) throws SQLException {
+        var row = mock(ResultSet.class);
+        when(row.getLong("credit_order_id")).thenReturn(order);
+        when(row.getBigDecimal("amount")).thenReturn(amount(debit));
+        when(row.getBigDecimal("remaining_amount")).thenReturn(amount(remaining));
+        return row;
+    }
+
     private void storedReservation(String state, String coupon, Instant afterWait) throws SQLException {
+        storedReservation(new AtomicReference<>(state), coupon, afterWait);
+    }
+
+    private void storedReservation(AtomicReference<String> state, String coupon, Instant afterWait) throws SQLException {
         var row = mock(ResultSet.class);
         when(row.getLong("customer_id")).thenReturn(BUYER);
         when(row.getBytes("checkout_cart")).thenReturn("cart".getBytes(StandardCharsets.UTF_8));
@@ -177,7 +323,10 @@ class NuvemshopCashbackReservationStoreTest {
         when(row.getBigDecimal("discount_amount")).thenReturn(amount("20"));
         when(row.getBigDecimal("minimum_products")).thenReturn(amount("100"));
         when(row.getObject("coupon_expires_at", LocalDateTime.class)).thenReturn(EXPIRES_AT);
-        when(row.getString("state")).thenReturn(state);
+        when(row.getString("state")).thenAnswer(ignored -> state.get());
+        when(row.getObject("order_id", Long.class)).thenAnswer(ignored -> "CONSUMED".equals(state.get()) ? 211L : null);
+        when(row.getBigDecimal("captured_amount")).thenAnswer(ignored -> "CONSUMED".equals(state.get()) ? amount("80") : null);
+        when(row.getBoolean("merchandise_only")).thenAnswer(ignored -> "CONSUMED".equals(state.get()));
         if (coupon != null) {
             when(row.getBytes("coupon_reference")).thenReturn(coupon.getBytes(StandardCharsets.UTF_8));
         }
