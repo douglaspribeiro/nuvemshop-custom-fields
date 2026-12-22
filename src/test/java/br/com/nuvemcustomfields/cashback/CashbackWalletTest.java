@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
+import br.com.nuvemcustomfields.cashback.CashbackPanelAccess.MerchantOperator;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -23,6 +24,8 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 class CashbackWalletTest {
     private static final LocalDateTime NOW = LocalDateTime.parse("2026-12-22T12:00");
     private static final Installation SCOPE = new Installation("app", 1, 2);
+    private static final MerchantOperator ANA = new MerchantOperator(SCOPE, "accounts:ana");
+    private static final MerchantOperator LUIS = new MerchantOperator(SCOPE, "accounts:luis");
     private final CashbackPanelAccess access = mock(CashbackPanelAccess.class);
     private EmbeddedDatabase source;
     private JdbcTemplate db;
@@ -114,38 +117,45 @@ class CashbackWalletTest {
     void recordsSignedAdjustmentOnceAndProtectsCouponReservation() {
         when(access.canAdjust(SCOPE)).thenReturn(true);
         var ref = UUID.randomUUID();
-        wallet.adjust(SCOPE, "merchant:1", 10, ref, amount("-10"), " Correção ");
-        wallet.adjust(SCOPE, "merchant:1", 10, ref, amount("-10.00"), "Correção");
+        wallet.adjust(SCOPE, ANA, 10, ref, amount("-10"), " Correção ");
+        wallet.adjust(SCOPE, ANA, 10, ref, amount("-10.00"), "Correção");
         assertThat(db.queryForObject("SELECT COUNT(*) FROM cashback_credit_movements", Integer.class)).isEqualTo(1);
         assertThat(db.queryForMap("SELECT merchant_actor, reason FROM cashback_manual_adjustments").values())
-                .containsExactly("merchant:1", "Correção");
+                .containsExactly(ANA.getName(), "Correção");
         assertThat(db.queryForObject("SELECT recorded_at FROM cashback_manual_adjustments", LocalDateTime.class))
                 .isEqualTo(NOW);
         assertThat(db.queryForObject("SELECT amount FROM cashback_manual_adjustments", BigDecimal.class))
                 .isEqualByComparingTo("-10");
-        assertThatThrownBy(() -> wallet.adjust(SCOPE, "merchant:1", 10, ref, amount("-11"), "Correção"))
+        assertThatThrownBy(() -> wallet.adjust(SCOPE, ANA, 10, ref, amount("-11"), "Correção"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> wallet.adjust(SCOPE, "merchant:1", 10, UUID.randomUUID(), amount("-36"), "Correção"))
+        assertThatThrownBy(() -> wallet.adjust(SCOPE, ANA, 10, UUID.randomUUID(), amount("-36"), "Correção"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> wallet.adjust(SCOPE, "merchant:1", 10, UUID.randomUUID(), amount("11"), "Correção"))
+        assertThatThrownBy(() -> wallet.adjust(SCOPE, ANA, 10, UUID.randomUUID(), amount("11"), "Correção"))
                 .isInstanceOf(IllegalArgumentException.class);
-        wallet.adjust(SCOPE, "merchant:1", 10, UUID.randomUUID(), amount("5"), "Reposição parcial");
+        assertThatThrownBy(() -> wallet.adjust(SCOPE, LUIS, 10, ref, amount("-10"), "Correção"))
+                .isInstanceOf(IllegalArgumentException.class);
+        wallet.adjust(SCOPE, LUIS, 10, UUID.randomUUID(), amount("5"), "Reposição parcial");
+        assertThat(db.queryForList("SELECT merchant_actor FROM cashback_manual_adjustments ORDER BY merchant_actor",
+                String.class)).containsExactly(ANA.getName(), LUIS.getName());
         assertThat(wallet.search(SCOPE, "10").getFirst().available()).isEqualByComparingTo("40");
     }
 
     @Test
     void deniesForeignActorOtherGenerationExpiredCreditAndMissingJustification() {
         var ref = UUID.randomUUID();
-        assertThatThrownBy(() -> wallet.adjust(SCOPE, "merchant:1", 10, ref, amount("-1"), "Correção"))
+        assertThatThrownBy(() -> wallet.adjust(SCOPE, ANA, 10, ref, amount("-1"), "Correção"))
                 .isInstanceOf(SecurityException.class);
         when(access.canAdjust(SCOPE)).thenReturn(true);
-        assertThatThrownBy(() -> wallet.adjust(SCOPE, "merchant:2", 10, ref, amount("-1"), "Correção"))
+        var foreign = new MerchantOperator(new Installation("app", 2, 2), ANA.getName());
+        assertThatThrownBy(() -> wallet.adjust(SCOPE, foreign, 10, ref, amount("-1"), "Correção"))
+                .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> wallet.adjust(SCOPE, null, 10, ref, amount("-1"), "Correção"))
                 .isInstanceOf(SecurityException.class);
         for (long order : new long[]{12, 13, 14}) {
-            assertThatThrownBy(() -> wallet.adjust(SCOPE, "merchant:1", order, ref, amount("-1"), "Correção"))
+            assertThatThrownBy(() -> wallet.adjust(SCOPE, ANA, order, ref, amount("-1"), "Correção"))
                     .isInstanceOf(IllegalArgumentException.class);
         }
-        assertThatThrownBy(() -> wallet.adjust(SCOPE, "merchant:1", 10, ref, amount("-1"), " "))
+        assertThatThrownBy(() -> wallet.adjust(SCOPE, ANA, 10, ref, amount("-1"), " "))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(db.queryForObject("SELECT COUNT(*) FROM cashback_manual_adjustments", Integer.class)).isZero();
     }

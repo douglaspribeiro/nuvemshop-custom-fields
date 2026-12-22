@@ -4,6 +4,7 @@ import br.com.nuvemcustomfields.complements.ComplementInstallations;
 import br.com.nuvemcustomfields.config.MerchantUiModelInterceptor;
 import br.com.nuvemcustomfields.restock.RestockAccess;
 import jakarta.servlet.http.HttpSession;
+import java.security.Principal;
 import java.time.Clock;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -87,6 +88,20 @@ public class CashbackPanelAccess {
             return installed ? Decision.ALLOWED : Decision.DENIED;
         } catch (DataAccessException ex) {
             return Decision.UNAVAILABLE;
+        }
+    }
+
+    // Supplied only by a trusted authentication layer that verifies the individual and installation.
+    public record MerchantOperator(CashbackOAuth.Installation installation, String name) implements Principal {
+        public MerchantOperator {
+            if (installation == null || name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9_.:@-]{0,63}")) {
+                throw new IllegalArgumentException("Identidade de operador Cashback inválida");
+            }
+        }
+
+        @Override
+        public String getName() {
+            return name;
         }
     }
 

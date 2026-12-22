@@ -81,6 +81,10 @@
             </div>
         </div>
     </section>
+    <section th:if="${cashbackAdjustmentNeedsOperator}" class="panel" aria-labelledby="cashback-adjust-unavailable">
+        <h2 id="cashback-adjust-unavailable" th:text="#{cashback.manage.adjust}"></h2>
+        <p th:text="#{cashback.manage.adjustNeedsOperator}"></p>
+    </section>
     <section th:if="${cashbackAdjustmentRef != null}" class="panel" aria-labelledby="cashback-adjust-title">
         <h2 id="cashback-adjust-title" th:text="#{cashback.manage.adjust}"></h2>
         <p id="cashback-adjust-help" th:text="#{cashback.manage.adjustHelp}"></p>

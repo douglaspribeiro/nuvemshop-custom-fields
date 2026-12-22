@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.cashback;
 
 import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
+import br.com.nuvemcustomfields.cashback.CashbackPanelAccess.MerchantOperator;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -124,8 +125,9 @@ public class CashbackWallet {
     }
 
     @Transactional(timeout = 3)
-    public void adjust(Installation scope, String actor, long order, UUID request, BigDecimal amount, String rawReason) {
-        if (!access.canAdjust(scope) || !("merchant:" + scope.storeId()).equals(actor)
+    public void adjust(Installation scope, MerchantOperator operator, long order, UUID request, BigDecimal amount,
+                       String rawReason) {
+        if (operator == null || !scope.equals(operator.installation()) || !access.canAdjust(scope)
                 || db.queryForList("SELECT generation FROM cashback_installations WHERE " + SCOPE
                         + " AND revoked_at IS NULL FOR UPDATE", Long.class,
                         scope.clientId(), scope.storeId(), scope.generation()).isEmpty()) {
@@ -138,6 +140,7 @@ public class CashbackWallet {
         }
 
         String reference = request.toString();
+        String actor = operator.getName();
         var prior = db.query("""
                 SELECT credit_order_id, merchant_actor, amount, reason FROM cashback_manual_adjustments
                 WHERE client_id = ? AND store_id = ? AND generation = ? AND request_ref = ?

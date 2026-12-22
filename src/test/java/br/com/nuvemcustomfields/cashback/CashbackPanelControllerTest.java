@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import br.com.nuvemcustomfields.cashback.CashbackPanelProperties.TestSubscription;
+import br.com.nuvemcustomfields.cashback.CashbackPanelAccess.MerchantOperator;
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.controller.FeatureAppsMenuModelAdvice;
 import br.com.nuvemcustomfields.entity.Store;
@@ -199,6 +200,62 @@ class CashbackPanelControllerTest {
         assertThat(view.getUrl()).isEqualTo(CashbackPanelAccess.PATH);
         verify(rules).addVersion(scope, form.settings(), 0L);
         assertThat(form.settings().earnPercent()).isEqualByComparingTo("5.25");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false", "true"})
+    void adjustmentRequiresAnIndividualPrincipalBoundToTheInstallationOnEitherRoute(boolean own) {
+        String path = own ? CashbackPanelAccess.OWN_PATH : CashbackPanelAccess.PATH;
+        var request = request(path);
+        var session = request.getSession();
+        var scope = new CashbackOAuth.Installation("721", 991L, 2L);
+        secure(request);
+        session.setAttribute(CashbackPanelAccess.SESSION_KEY, scope);
+        when(oauth.matchesOrigin(true, "cashback.test", 443)).thenReturn(true);
+        when(access.checkOwnSession(session)).thenReturn(CashbackPanelAccess.Decision.ALLOWED);
+        when(access.check(session)).thenReturn(CashbackPanelAccess.Decision.ALLOWED);
+        when(access.installation(991L)).thenReturn(scope);
+        when(access.canAdjust(scope)).thenReturn(true);
+        var store = new Store();
+        store.setStoreId(991L);
+        when(stores.findActiveByStoreId(991L)).thenReturn(Optional.of(store));
+
+        var model = new ExtendedModelMap();
+        if (own) {
+            controller.ownPanel(request, new MockHttpServletResponse(), model);
+        } else {
+            controller.panel(request, new MockHttpServletResponse(), model);
+        }
+        assertThat(model).containsEntry("cashbackAdjustmentNeedsOperator", true)
+                .doesNotContainKey("cashbackAdjustmentRef");
+        var csrf = model.get("cashbackWidgetCsrf").toString();
+        var ref = java.util.UUID.randomUUID();
+        var form = new CashbackPanelController.ManagementForm(null, null, null, null, null, null,
+                null, null, "81", ref.toString(), "-10", "Correção");
+        var redirect = new RedirectAttributesModelMap();
+
+        request.setRequestURI(path + "/manage");
+        request.addParameter("operator", "accounts:forged");
+        var denied = new MockHttpServletResponse();
+        controller.manage(request, denied, new ExtendedModelMap(), redirect, csrf, "adjust", form);
+        assertThat(denied.getStatus()).isEqualTo(403);
+        request.setUserPrincipal(() -> "ordinary-principal-without-cashback-scope");
+        var unverified = new MockHttpServletResponse();
+        controller.manage(request, unverified, new ExtendedModelMap(), redirect, csrf, "adjust", form);
+        assertThat(unverified.getStatus()).isEqualTo(403);
+        request.setUserPrincipal(new MerchantOperator(new CashbackOAuth.Installation("721", 991L, 1L), "accounts:ana"));
+        var stale = new MockHttpServletResponse();
+        controller.manage(request, stale, new ExtendedModelMap(), redirect, csrf, "adjust", form);
+        assertThat(stale.getStatus()).isEqualTo(403);
+        verifyNoInteractions(wallet);
+
+        for (String name : List.of("accounts:ana", "accounts:luis")) {
+            var principal = new MerchantOperator(scope, name);
+            request.setUserPrincipal(principal);
+            assertThat(controller.manage(request, new MockHttpServletResponse(), new ExtendedModelMap(), redirect,
+                    csrf, "adjust", form)).isInstanceOf(RedirectView.class);
+            verify(wallet).adjust(scope, principal, 81L, ref, new BigDecimal("-10"), "Correção");
+        }
     }
 
     @ParameterizedTest

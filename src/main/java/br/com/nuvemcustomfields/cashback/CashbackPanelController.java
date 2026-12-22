@@ -1,5 +1,7 @@
 package br.com.nuvemcustomfields.cashback;
 
+import br.com.nuvemcustomfields.cashback.CashbackPanelAccess.MerchantOperator;
+
 import br.com.nuvemcustomfields.config.MerchantUiModelInterceptor;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.i18n.AppLocaleResolver;
@@ -55,7 +57,7 @@ class CashbackPanelController {
             return unavailable(response, model, decision);
         }
         model.addAttribute("store", store);
-        return panelView(session, access.installation(store.getStoreId()), response, model);
+        return panelView(request, session, access.installation(store.getStoreId()), response, model);
     }
 
     @GetMapping(CashbackPanelAccess.OWN_PATH)
@@ -66,7 +68,7 @@ class CashbackPanelController {
         var session = request.getSession(false);
         var decision = ownAccess(request);
         return decision == CashbackPanelAccess.Decision.ALLOWED
-                ? panelView(session, ownInstallation(session), response, model) : unavailable(response, model, decision);
+                ? panelView(request, session, ownInstallation(session), response, model) : unavailable(response, model, decision);
     }
 
     @PostMapping(CashbackPanelAccess.PATH + "/widget")
@@ -112,17 +114,18 @@ class CashbackPanelController {
             switch (action) {
                 case "search" -> {
                     model.addAttribute("cashbackWallet", wallet.search(scope, form.query()));
-                    return panelView(session, scope, response, model);
+                    return panelView(request, session, scope, response, model);
                 }
                 case "rules" -> rules.addVersion(scope, form.settings(), form.expectedVersion());
                 case "adjust" -> {
-                    if (!access.canAdjust(scope)) {
+                    var operator = verifiedOperator(request, scope);
+                    if (operator == null || !access.canAdjust(scope)) {
                         return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
                     }
                     if (form.order() == null || form.reference() == null || form.reference().length() != 36) {
                         throw new IllegalArgumentException();
                     }
-                    wallet.adjust(scope, "merchant:" + scope.storeId(), NuvemshopCashbackOrders.legacyId(form.order()),
+                    wallet.adjust(scope, operator, NuvemshopCashbackOrders.legacyId(form.order()),
                             UUID.fromString(form.reference()), decimal(form.amount()), form.reason());
                 }
                 default -> throw new IllegalArgumentException();
@@ -135,11 +138,11 @@ class CashbackPanelController {
                 case "rules", "adjust" -> action;
                 default -> "search";
             });
-            return panelView(session, scope, response, model);
+            return panelView(request, session, scope, response, model);
         } catch (IllegalStateException ex) {
             response.setStatus(HttpServletResponse.SC_CONFLICT);
             model.addAttribute("cashbackManagementError", "cashback.manage.conflict");
-            return panelView(session, scope, response, model);
+            return panelView(request, session, scope, response, model);
         } catch (DataAccessException ex) {
             return unavailable(response, model, CashbackPanelAccess.Decision.UNAVAILABLE);
         }
@@ -209,12 +212,22 @@ class CashbackPanelController {
         return (CashbackOAuth.Installation) session.getAttribute(CashbackPanelAccess.SESSION_KEY);
     }
 
-    private String panelView(HttpSession session, CashbackOAuth.Installation scope, HttpServletResponse response, Model model) {
+    private static MerchantOperator verifiedOperator(HttpServletRequest request, CashbackOAuth.Installation scope) {
+        return request.getUserPrincipal() instanceof MerchantOperator operator && scope.equals(operator.installation())
+                ? operator : null;
+    }
+
+    private String panelView(HttpServletRequest request, HttpSession session, CashbackOAuth.Installation scope,
+                             HttpServletResponse response, Model model) {
         try {
             model.addAttribute("cashbackDashboard", dashboard.load(scope));
             model.addAttribute("cashbackRule", rules.current(scope).orElse(null));
             if (access.canAdjust(scope)) {
-                model.addAttribute("cashbackAdjustmentRef", UUID.randomUUID().toString());
+                if (verifiedOperator(request, scope) == null) {
+                    model.addAttribute("cashbackAdjustmentNeedsOperator", true);
+                } else {
+                    model.addAttribute("cashbackAdjustmentRef", UUID.randomUUID().toString());
+                }
             }
         } catch (DataAccessException ex) {
             return unavailable(response, model, CashbackPanelAccess.Decision.UNAVAILABLE);
