@@ -1,0 +1,247 @@
+import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App, createCashbackCheckoutApp } from "./main";
+import type { CashbackCheckoutProvider, CheckoutQuote } from "./provider";
+
+const QUOTE = { id: "quote-1", currency: "BRL", availableMinor: "5000", applicableMinor: "2000" };
+const CHECKOUT = "after_line_items_price";
+
+type Rendered = {
+  type: string;
+  children?: Rendered | string | (Rendered | string)[];
+  onClick?: () => void;
+  disabled?: boolean;
+};
+
+function content(node: Rendered | string): string {
+  if (typeof node === "string") return node;
+  return [node.children ?? []].flat().map(content).join(" ");
+}
+
+function buttons(node: Rendered | string): Rendered[] {
+  if (typeof node === "string") return [];
+  return node.type === "button" ? [node] : [node.children ?? []].flat().flatMap(buttons);
+}
+
+function state(coupon?: string, currency = "BRL", session = "session-a"): NubeSDKState {
+  return {
+    location: { page: { type: "checkout", data: { step: "payment" } } },
+    cart: { id: "cart-1", coupon: { code: coupon } },
+    store: { id: 991, currency },
+    session: { id: session },
+    customer: { id: 12, contact: { email: "private@example.test" } },
+  } as unknown as NubeSDKState;
+}
+
+function fixture(initial = state()) {
+  let current = initial;
+  const ui = new Map<string, Rendered>();
+  const listeners = new Map<string, (value: NubeSDKState) => void>();
+  const render = vi.fn((slot: string, node: Rendered) => ui.set(slot, node));
+  const clearSlot = vi.fn((slot: string) => ui.delete(slot));
+  const send = vi.fn();
+  const nube = {
+    getState: () => current, render, clearSlot, send,
+    on: (event: string, listener: (value: NubeSDKState) => void) => listeners.set(event, listener),
+  } as unknown as NubeSDK;
+  const quote = vi.fn<CashbackCheckoutProvider["quote"]>().mockResolvedValue(QUOTE);
+  const apply = vi.fn<CashbackCheckoutProvider["apply"]>().mockResolvedValue("applied");
+  return {
+    nube, quote, apply, render, send, listeners, ui,
+    start() { createCashbackCheckoutApp({ enabled: true, provider: { quote, apply } })(nube); },
+    change(value: NubeSDKState, event?: string) {
+      current = value;
+      if (event) listeners.get(event)?.(current);
+    },
+    text: () => content(ui.get(CHECKOUT) ?? ""),
+    button: (label: string) => {
+      const result = buttons(ui.get(CHECKOUT) ?? "").find(button => content(button) === label);
+      if (!result) throw new Error(`Botão ausente: ${label}`);
+      return result;
+    },
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+beforeEach(() => vi.stubGlobal("self", { __APP_DATA__: { id: "test-cashback" } }));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("Checkout Cashback", () => {
+  it("starts disabled and leaves the native checkout alone", () => {
+    const f = fixture();
+    App(f.nube);
+    createCashbackCheckoutApp({ provider: f })(f.nube);
+    createCashbackCheckoutApp({ enabled: true })(f.nube);
+    expect(f.listeners.size).toBe(0);
+    expect(f.render).not.toHaveBeenCalled();
+    expect(f.send).not.toHaveBeenCalled();
+    expect(f.quote).not.toHaveBeenCalled();
+  });
+
+  it("waits for an authorized quote, shows the amounts, and applies only on click", async () => {
+    const f = fixture();
+    f.start();
+    expect(f.text()).toContain("Consultando seu cashback");
+    await vi.waitFor(() => expect(f.text().replace(/\s/g, " ")).toContain("Saldo disponível R$ 50,00"));
+    expect(f.text().replace(/\s/g, " ")).toContain("Você pode usar neste pedido R$ 20,00");
+    expect(f.text().replace(/\s/g, " ")).toContain("Saldo após o pagamento se você usar o cashback R$ 30,00");
+    expect(f.quote).toHaveBeenCalledWith({
+      storeId: 991, cartId: "cart-1", sessionId: "session-a", currency: "BRL",
+    }, expect.any(AbortSignal));
+    expect(f.apply).not.toHaveBeenCalled();
+
+    const click = f.button("Usar cashback").onClick!;
+    click();
+    click();
+    expect(f.button("Aplicando cashback…").disabled).toBe(true);
+    expect(f.apply).toHaveBeenCalledTimes(1);
+    expect(f.apply).toHaveBeenCalledWith(expect.objectContaining({ storeId: 991 }),
+      "quote-1", null, expect.any(AbortSignal));
+    await vi.waitFor(() => expect(f.text()).toContain("Cashback aplicado ao pedido."));
+    expect(f.ui.get("corner_bottom_right")?.type).toBe("toastRoot");
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it("requires explicit replacement and lets the buyer keep their coupon", async () => {
+    const f = fixture(state("NATAL"));
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    expect(f.text()).toContain("confirme a substituição do cupom");
+    f.button("Manter cupom atual").onClick!();
+    expect(f.apply).not.toHaveBeenCalled();
+    f.button("Usar cashback").onClick!();
+    f.button("Substituir cupom e usar cashback").onClick!();
+    expect(f.apply).toHaveBeenCalledWith(expect.anything(), "quote-1", "NATAL", expect.any(AbortSignal));
+    await vi.waitFor(() => expect(f.text()).toContain("Cashback aplicado ao pedido."));
+  });
+
+  it("invalidates replacement consent when the coupon changes", async () => {
+    const f = fixture(state("NATAL"));
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    f.change(state("ANO-NOVO"));
+    f.button("Substituir cupom e usar cashback").onClick!();
+    expect(f.apply).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    f.button("Substituir cupom e usar cashback").onClick!();
+    expect(f.apply).toHaveBeenCalledWith(expect.anything(), "quote-1", "ANO-NOVO", expect.any(AbortSignal));
+    await vi.waitFor(() => expect(f.text()).toContain("Cashback aplicado ao pedido."));
+  });
+
+  it("never displays a previous buyer's quote after an identity update", async () => {
+    const f = fixture();
+    const previous = deferred<CheckoutQuote>();
+    f.quote.mockReturnValueOnce(previous.promise).mockResolvedValueOnce(null);
+    f.start();
+    const signal = f.quote.mock.calls[0][1];
+    f.change(state(undefined, "BRL", "session-b"), "customer:update");
+    expect(signal.aborted).toBe(true);
+    previous.resolve(QUOTE);
+    await vi.waitFor(() => expect(f.ui.has(CHECKOUT)).toBe(false));
+    expect(f.render.mock.calls.map(([, node]) => content(node)).join()).not.toContain("Saldo disponível");
+    expect(f.apply).not.toHaveBeenCalled();
+  });
+
+  it("ignores a completed application after the buyer changes on the same cart and session", async () => {
+    const f = fixture();
+    const previous = deferred<"applied">();
+    f.apply.mockReturnValueOnce(previous.promise);
+    f.quote.mockResolvedValueOnce(QUOTE).mockResolvedValueOnce(null);
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    f.change(state(), "customer:update");
+    previous.resolve("applied");
+    await vi.waitFor(() => expect(f.ui.has(CHECKOUT)).toBe(false));
+    expect(f.ui.has("corner_bottom_right")).toBe(false);
+  });
+
+  it("shows the empty state in Spanish and respects a zero-decimal currency", async () => {
+    const f = fixture(state(undefined, "CLP"));
+    f.quote.mockResolvedValueOnce({ ...QUOTE, currency: "CLP", availableMinor: "0", applicableMinor: "0" });
+    f.start();
+    await vi.waitFor(() => expect(f.text()).toContain("Todavía no tienes cashback disponible."));
+    expect(f.text()).toContain("$0");
+    expect(buttons(f.ui.get(CHECKOUT) ?? "")).toHaveLength(0);
+  });
+
+  it("hides an unauthorized quote even if the SDK has an ID and email", async () => {
+    const f = fixture();
+    f.quote.mockResolvedValueOnce(null);
+    f.start();
+    await vi.waitFor(() => expect(f.ui.has(CHECKOUT)).toBe(false));
+    expect(f.apply).not.toHaveBeenCalled();
+  });
+
+  it("shows failure without leaking the provider error and retries by quoting again", async () => {
+    const f = fixture();
+    f.apply.mockRejectedValueOnce(new Error("private credentials or identifiers"));
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    await vi.waitFor(() => expect(f.text()).toContain("Você pode continuar a compra."));
+    expect(f.text()).not.toContain("private credentials");
+    f.button("Consultar cashback novamente").onClick!();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    expect(f.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes a changed quote without automatically applying a different amount", async () => {
+    const f = fixture();
+    f.quote.mockResolvedValueOnce(QUOTE)
+      .mockResolvedValueOnce({ ...QUOTE, id: "quote-2", applicableMinor: "1800" });
+    f.apply.mockResolvedValueOnce("changed");
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    await vi.waitFor(() => expect(f.text().replace(/\s/g, " ")).toContain("R$ 18,00"));
+    expect(f.apply).toHaveBeenCalledTimes(1);
+    expect(f.ui.has("corner_bottom_right")).toBe(false);
+    expect(f.button("Usar cashback")).toBeDefined();
+  });
+
+  it("clears balance and ignores the old CTA when checkout completes", async () => {
+    const f = fixture();
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    const click = f.button("Usar cashback").onClick!;
+    f.change(state(), "checkout:success");
+    click();
+    expect(f.ui.has(CHECKOUT)).toBe(false);
+    expect(f.apply).not.toHaveBeenCalled();
+  });
+
+  it("times out an unresponsive provider without sending a checkout command", async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.quote.mockReturnValueOnce(new Promise(() => {}));
+    f.start();
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(f.text()).toContain("Você pode continuar a compra.");
+    expect(f.quote.mock.calls[0][1].aborted).toBe(true);
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when a quote is in another currency or exceeds the available balance", async () => {
+    const f = fixture();
+    f.quote.mockResolvedValueOnce({ ...QUOTE, currency: "ARS" })
+      .mockResolvedValueOnce({ ...QUOTE, applicableMinor: "5001" });
+    f.start();
+    await vi.waitFor(() => expect(f.text()).toContain("Você pode continuar a compra."));
+    f.button("Consultar cashback novamente").onClick!();
+    await vi.waitFor(() => expect(f.text()).toContain("Você pode continuar a compra."));
+    expect(f.text()).not.toContain("Saldo disponível");
+    expect(f.apply).not.toHaveBeenCalled();
+  });
+});
