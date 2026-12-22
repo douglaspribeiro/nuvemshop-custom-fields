@@ -111,7 +111,12 @@ class CashbackPanelControllerTest {
         when(oauth.clientId()).thenReturn("721");
         when(oauth.matchesOrigin(true, "cashback.test", 443)).thenReturn(true);
         when(oauth.claim("state", "browser")).thenReturn(true);
-        when(oauth.install("code")).thenReturn(new CashbackOAuth.Installation("721", 991L, 2L));
+        var scope = new CashbackOAuth.Installation("721", 991L, 2L);
+        when(oauth.install("code")).thenReturn(scope);
+        var store = new Store();
+        store.setStoreCurrency("MXN");
+        when(stores.findActiveByStoreId(scope.storeId())).thenReturn(Optional.of(store));
+        when(rules.current(scope)).thenReturn(Optional.empty());
 
         var install = new CashbackInstallController(oauth, settings);
         var panel = new CashbackPanelController(new CashbackPanelAccess(db, registry.getBeanProvider(CashbackOAuth.class),
@@ -129,20 +134,23 @@ class CashbackPanelControllerTest {
 
         var direct = new MockHttpServletRequest("GET", "/cashback/panel");
         secure(direct);
+        direct.addPreferredLocale(Locale.forLanguageTag("es-MX"));
         direct.setSession(callback.getSession());
         direct.addParameter("storeId", "992");
         direct.setServerName("other.test");
         var response = new MockHttpServletResponse();
         assertThat(panel.ownPanel(direct, response, new ExtendedModelMap())).isEqualTo("cashback/unavailable");
         assertThat(response.getStatus()).isEqualTo(403);
+        verifyNoInteractions(stores);
 
         direct.setServerName("cashback.test");
         var model = new ExtendedModelMap();
         assertThat(panel.ownPanel(direct, new MockHttpServletResponse(), model)).isEqualTo("cashback/panel");
-        assertThat(model).containsEntry("cashbackStandalone", true).doesNotContainKey("store");
+        assertThat(model).containsEntry("cashbackStandalone", true).containsEntry("cashbackRule", null)
+                .containsEntry("cashbackPreviewCurrency", "MXN").doesNotContainKey("store");
         assertThat(panel.ownPanel(direct, response, new ExtendedModelMap())).isEqualTo("cashback/unavailable");
         assertThat(response.getStatus()).isEqualTo(403);
-        verifyNoInteractions(stores);
+        verify(stores).findActiveByStoreId(scope.storeId());
     }
 
     @Test
@@ -345,10 +353,13 @@ class CashbackPanelControllerTest {
                 "cashbackWallet", List.of(new CashbackWallet.Balance("BRL", BigDecimal.ONE,
                         BigDecimal.TEN, BigDecimal.ZERO, start.plusDays(3))),
                 "cashbackAdjustmentRef", "adjustment-ref"));
+        context.setVariable("cashbackPreviewCurrency", own ? "MXN" : "BRL");
         assertThat(engine.process("cashback/panel", java.util.Set.of("main"), context))
                 .contains(action, path, "role=\"status\"", "aria-describedby=\"cashback-widget-help\"", "BRL 10,00", "10,0%", "name=\"expectedVersion\" value=\"1\"",
                         "name=\"currency\" type=\"text\"", "BRL", "04/12/2026 00:00 UTC", "adjustment-ref", "#ABCDE1", "{{data_liberacao}}", "cashback-payment", "cashback-help")
-                .contains(own ? "/cashback/panel/manage" : "/admin/apps/cashback/manage");
+                .contains(own ? "/cashback/panel/manage" : "/admin/apps/cashback/manage")
+                .contains(own ? "data-currency=\"MXN\"" : "data-currency=\"BRL\"")
+                .contains(own ? "Ejemplo genérico, sin la moneda de la tienda." : "Exemplo genérico, sem a moeda da loja.");
     }
 
     private static MockHttpServletRequest request(String path) {

@@ -257,6 +257,10 @@ class CashbackPanelController {
             model.addAttribute("cashbackDashboard", dashboard.load(scope));
             model.addAttribute("cashbackRule", rules.current(scope).orElse(null));
             model.addAttribute("cashbackCustomization", customization.load(scope));
+            var currency = model.getAttribute("store") instanceof Store store
+                    ? store.getStoreCurrency()
+                    : stores.findActiveByStoreId(scope.storeId()).map(Store::getStoreCurrency).orElse(null);
+            model.addAttribute("cashbackPreviewCurrency", currency);
 
             if (access.canAdjust(scope)) {
                 var operator = request.isSecure() ? operators.authorization(session, scope) : null;

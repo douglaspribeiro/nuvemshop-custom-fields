@@ -51,9 +51,10 @@ function currencyText(minor: bigint, locale: string, currency: string) {
     .join("");
 }
 
-export function balanceLines(locale: string, amounts: QuoteAmounts) {
+export function balanceLines(locale: string, amounts: Omit<QuoteAmounts, "currency"> & { currency?: string }) {
   const copy = texts(locale);
-  const format = (minor: bigint) => currencyText(minor, locale, amounts.currency);
+  const format = (value: bigint) => amounts.currency
+    ? currencyText(value, locale, amounts.currency) : new Intl.NumberFormat(locale).format(value);
   return [
     `${copy.available} ${format(amounts.available)}`,
     `${copy.applicable} ${format(amounts.applicable)}`,
