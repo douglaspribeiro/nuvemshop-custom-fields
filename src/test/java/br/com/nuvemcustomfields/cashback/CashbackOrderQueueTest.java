@@ -49,10 +49,10 @@ class CashbackOrderQueueTest {
         when(db.query(contains("webhook_route = ?"), anyMapper(), eq(APP), eq(991L), eq(ROUTE.toString())))
                 .thenReturn(List.of(2L));
 
-        assertThat(queue.accept(ROUTE, 991, 81, "order/paid")).isTrue();
-        assertThat(queue.accept(ROUTE, 991, 81, "order/updated")).isTrue();
-        assertThat(queue.accept(ROUTE, 991, 81, "order/updated")).isTrue();
-        assertThat(queue.accept(ROUTE, 992, 81, "order/updated")).isFalse();
+        assertThat(queue.accept(ROUTE, signal(991, 81, "order/paid"))).isTrue();
+        assertThat(queue.accept(ROUTE, signal(991, 81, "order/updated"))).isTrue();
+        assertThat(queue.accept(ROUTE, signal(991, 81, "order/updated"))).isTrue();
+        assertThat(queue.accept(ROUTE, signal(992, 81, "order/updated"))).isFalse();
 
         var writes = inOrder(db);
         writes.verify(db).update(contains("signal_count = signal_count + 1"), eq(APP), eq(991L), eq(2L),
@@ -264,7 +264,7 @@ class CashbackOrderQueueTest {
         when(db.query(contains("webhook_route = ?"), anyMapper(), eq(APP), eq(991L), eq(ROUTE.toString())))
                 .thenReturn(List.of(2L));
 
-        assertThat(queue.accept(ROUTE, 991, 81, "order/updated")).isTrue();
+        assertThat(queue.accept(ROUTE, signal(991, 81, "order/updated"))).isTrue();
 
         verify(db).update(contains("state = 'FAILED' AND last_error IN (\n    'REFUND_EVIDENCE_INCOMPLETE'"),
                 eq(APP), eq(991L), eq(2L), eq(81L), eq(TIME), eq(TIME));
@@ -332,6 +332,58 @@ class CashbackOrderQueueTest {
         assertThatThrownBy(() -> queue.finish(JOB, incoming, null, evidence))
                 .isInstanceOf(DataAccessResourceFailureException.class);
         verify(db, never()).update(contains("SET state = ?, next_attempt"), any(Object[].class));
+    }
+
+    @Test
+    void refusesOtherPlatformsAppsAndOpaqueReferencesBeforeTouchingTheDatabase() {
+        var shopify = new CashbackPlatform.Signal(new CashbackPlatform.Order(new CashbackPlatform.Shop(
+                CashbackPlatform.Kind.SHOPIFY, APP, "991"), "81"), "order/paid");
+        var otherApp = new CashbackPlatform.Signal(new CashbackPlatform.Order(new CashbackPlatform.Shop(
+                CashbackPlatform.Kind.NUVEMSHOP, "722", "991"), "81"), "order/paid");
+        var opaqueOrder = new CashbackPlatform.Signal(new CashbackPlatform.Order(new CashbackPlatform.Shop(
+                CashbackPlatform.Kind.NUVEMSHOP, APP, "991"), "gid://shopify/Order/81"), "order/paid");
+
+        assertThat(queue.accept(ROUTE, shopify)).isFalse();
+        assertThat(queue.accept(ROUTE, otherApp)).isFalse();
+        assertThatThrownBy(() -> queue.accept(ROUTE, opaqueOrder)).isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(db);
+    }
+
+    @Test
+    void keepsTheSameOrderAndRouteInSeparateAppAndStoreScopes() {
+        when(db.query(contains("webhook_route = ?"), anyMapper(), eq(APP), eq(991L), eq(ROUTE.toString())))
+                .thenReturn(List.of(2L));
+        when(db.query(contains("webhook_route = ?"), anyMapper(), eq("722"), eq(991L), eq(ROUTE.toString())))
+                .thenReturn(List.of(5L));
+        when(db.query(contains("webhook_route = ?"), anyMapper(), eq(APP), eq(992L), eq(ROUTE.toString())))
+                .thenReturn(List.of(3L));
+        var otherApp = new CashbackOrderQueue(db, Clock.fixed(NOW, ZoneOffset.UTC), "722", ledger);
+
+        assertThat(queue.accept(ROUTE, signal(991, 81, "order/paid"))).isTrue();
+        assertThat(otherApp.accept(ROUTE, signal("722", 991, 81, "order/paid"))).isTrue();
+        assertThat(queue.accept(ROUTE, signal(992, 81, "order/updated"))).isTrue();
+
+        verify(db).update(contains("INSERT INTO cashback_order_jobs"), eq(APP), eq(991L), eq(2L), eq(81L),
+                eq(TIME), eq(TIME));
+        verify(db).update(contains("INSERT INTO cashback_order_jobs"), eq("722"), eq(991L), eq(5L), eq(81L),
+                eq(TIME), eq(TIME));
+        verify(db).update(contains("INSERT INTO cashback_order_jobs"), eq(APP), eq(992L), eq(3L), eq(81L),
+                eq(TIME), eq(TIME));
+        verify(db).update(contains("INSERT INTO cashback_order_receipts"), eq("order/paid"), eq(TIME), eq(TIME),
+                eq(APP), eq(991L), eq(2L), eq(81L), eq(TIME));
+        verify(db).update(contains("INSERT INTO cashback_order_receipts"), eq("order/paid"), eq(TIME), eq(TIME),
+                eq("722"), eq(991L), eq(5L), eq(81L), eq(TIME));
+        verify(db).update(contains("INSERT INTO cashback_order_receipts"), eq("order/updated"), eq(TIME), eq(TIME),
+                eq(APP), eq(992L), eq(3L), eq(81L), eq(TIME));
+    }
+
+    private static CashbackPlatform.Signal signal(long store, long order, String topic) {
+        return signal(APP, store, order, topic);
+    }
+
+    private static CashbackPlatform.Signal signal(String app, long store, long order, String topic) {
+        return new CashbackPlatform.Signal(new CashbackPlatform.Order(new CashbackPlatform.Shop(
+                CashbackPlatform.Kind.NUVEMSHOP, app, Long.toString(store)), Long.toString(order)), topic);
     }
 
     private void currentInstallation() {

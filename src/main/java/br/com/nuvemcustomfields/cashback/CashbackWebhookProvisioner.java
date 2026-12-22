@@ -74,7 +74,7 @@ final class CashbackWebhookProvisioner {
             int status = ex.getStatusCode().value();
             if (status == 429) {
                 provisions.finish(work, new Failure("RATE_LIMIT", true,
-                        CashbackOrderWorker.providerDelay(clock.instant(), ex.getResponseHeaders())));
+                        NuvemshopCashbackOrders.providerDelay(clock.instant(), ex.getResponseHeaders())));
             } else {
                 boolean retry = status == 404 || status == 408 || status == 409 || status >= 500;
                 provisions.finish(work, new Failure(retry ? "WEBHOOK_UNAVAILABLE" : "WEBHOOK_REJECTED", retry, null));
