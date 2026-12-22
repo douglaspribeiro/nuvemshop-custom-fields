@@ -27,11 +27,13 @@ function checkoutFrom(state: NubeSDKState | null, appId: string): Checkout | und
     coupon, locale: LOCALES[currency], cartState: cartSnapshot(state) };
 }
 
-// Cart contents and subtotal only. Coupon and discount fields can change as a result of the application itself.
+// Coupon discounts can change as a result of application. Other merchandise discounts affect eligibility.
 function cartSnapshot(state: NubeSDKState | null): string {
   const cart = state?.cart;
   return JSON.stringify([
     cart?.prices?.subtotal ?? null,
+    cart?.prices?.discount_promotion ?? null,
+    cart?.prices?.discount_gateway ?? null,
     Array.isArray(cart?.items) ? cart.items.map(item =>
       [item.id, item.product_id, item.variant_id, item.quantity, item.price]) : null,
   ]);
