@@ -6,12 +6,18 @@
     <details class="apps-switcher">
         <summary class="apps-switcher-trigger">
             <img th:if="${current == 'nc'}" th:src="@{/images/logo.gif}" width="24" height="24" alt="">
-            <span th:unless="${current == 'nc'}" class="apps-icon" aria-hidden="true" th:text="${current == 'complements' ? '◇' : (current == 'restock' ? '♧' : '▤')}">▤</span>
-            <span class="apps-switcher-current" th:text="${current == 'complements'} ? #{complements.title} : (${current == 'restock'} ? #{complements.restock} : #{complements.nc})">Campos Personalizados</span>
+            <span th:unless="${current == 'nc'}" class="apps-icon" aria-hidden="true" th:text="${current == 'conversion' ? '✦' : (current == 'complements' ? '◇' : (current == 'restock' ? '♧' : '▤'))}">▤</span>
+            <span class="apps-switcher-current" th:text="${current == 'conversion'} ? #{conversion.app} : (${current == 'complements'} ? #{complements.title} : (${current == 'restock'} ? #{complements.restock} : #{complements.nc}))">Campos Personalizados</span>
             <span class="apps-chevron" aria-hidden="true">⌄</span>
         </summary>
         <nav class="apps-switcher-menu" th:aria-label="#{merchant.shell.apps}">
             <span class="apps-menu-label" th:text="#{merchant.shell.apps}">Aplicativos</span>
+            <a th:if="${current == 'conversion'}" th:href="@{/conversion/campaigns}" class="apps-row" data-app-theme="conversion" aria-current="true">
+                <span class="apps-icon" aria-hidden="true">✦</span>
+                <span class="apps-row-name" th:text="#{conversion.app}"></span>
+                <small th:text="#{complements.current}"></small>
+            </a>
+            <th:block th:unless="${current == 'conversion'}">
             <a th:href="@{/admin}" class="apps-row" data-app-theme="nc" th:aria-current="${current == 'nc'} ? 'true'">
                 <img th:src="@{/images/logo.gif}" width="24" height="24" alt="">
                 <span class="apps-row-name" th:text="#{complements.nc}">Campos Personalizados</span>
@@ -37,6 +43,7 @@
                 <p th:text="#{complements.restock.detail}"></p>
                 <a th:href="@{/avise-me}" th:text="#{merchant.shell.discover}">Conhecer</a>
             </details>
+            </th:block>
         </nav>
     </details>
 </section>

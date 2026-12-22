@@ -1,0 +1,79 @@
+<!doctype html>
+<html th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${campaignId == null} ? #{conversion.new} : #{conversion.editor}"></title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+    <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
+    <link rel="stylesheet" th:href="@{/styles/conversion.css(v=${assetVersion})}">
+    <script defer th:src="@{/assets/conversion-preview.js(v=${assetVersion})}"></script>
+</head>
+<body class="merchant-page merchant-home">
+<th:block th:replace="~{fragments/merchant-shell :: homeNavigation(${campaignId == null ? 'conversion-new' : 'conversion-editor'})}"></th:block>
+<main id="merchant-home-main" class="shell conversion-page" tabindex="-1">
+    <header class="page-header">
+        <div><h1 th:text="${campaignId == null} ? #{conversion.new} : #{conversion.editor}"></h1>
+            <p th:text="#{conversion.editor.detail}"></p></div>
+        <a class="button" th:href="@{/conversion/campaigns}" th:text="#{conversion.back}"></a>
+    </header>
+    <p class="notice error" role="alert" th:if="${error}" th:text="#{${error}}"></p>
+    <div class="conversion-editor">
+        <form method="post" id="conversion-form" class="panel conversion-form"
+              th:action="${campaignId == null} ? @{/conversion/campaigns/new} : @{/conversion/campaigns/{id}/edit(id=${campaignId})}">
+            <input type="hidden" name="csrf" th:value="${csrf}">
+            <input type="hidden" name="revision" th:value="${campaignForm.revision()}">
+            <label for="campaign-title" th:text="#{conversion.title}"></label>
+            <input id="campaign-title" name="title" required maxlength="80" type="text" th:value="${campaignForm.title()}">
+
+            <label for="campaign-message" th:text="#{conversion.message}"></label>
+            <textarea id="campaign-message" name="message" required maxlength="240" rows="3"
+                      th:text="${campaignForm.message()}"></textarea>
+
+            <fieldset aria-describedby="conversion-color-help">
+                <legend th:text="#{conversion.colors}"></legend>
+                <div class="conversion-colors">
+                    <label><input name="background" type="color" th:value="${campaignForm.safeBackground()}">
+                        <span th:text="#{conversion.background}"></span></label>
+                    <label><input name="foreground" type="color" th:value="${campaignForm.safeForeground()}">
+                        <span th:text="#{conversion.foreground}"></span></label>
+                </div>
+                <p id="conversion-color-help" class="muted" th:text="#{conversion.color.detail}"></p>
+            </fieldset>
+
+            <fieldset aria-describedby="conversion-products-help">
+                <legend th:text="#{conversion.products}"></legend>
+                <p id="conversion-products-help" class="muted" th:text="#{conversion.products.detail}"></p>
+                <label class="conversion-product" th:each="product : ${catalog}">
+                    <input type="checkbox" name="products" th:value="${product.id()}" th:checked="${campaignForm.includes(product.id())}">
+                    <span th:text="${product.name()}"></span>
+                </label>
+            </fieldset>
+            <div class="conversion-actions">
+                <button class="button primary" type="submit" th:text="#{conversion.save}"></button>
+                <a class="button" th:href="@{/conversion/campaigns}" th:text="#{conversion.cancel}"></a>
+            </div>
+        </form>
+
+        <section class="panel conversion-preview" aria-labelledby="conversion-preview-title">
+            <h2 id="conversion-preview-title" th:text="#{conversion.preview}"></h2>
+            <div class="conversion-preview-modes" data-conversion-modes hidden>
+                <button class="button small" type="button" data-preview-size="wide" aria-pressed="true"
+                        aria-controls="conversion-preview" th:text="#{conversion.preview.wide}"></button>
+                <button class="button small" type="button" data-preview-size="small" aria-pressed="false"
+                        aria-controls="conversion-preview" th:text="#{conversion.preview.small}"></button>
+            </div>
+            <div id="conversion-preview" class="conversion-preview-frame" th:style="|--preview-bg:${campaignForm.safeBackground()};--preview-fg:${campaignForm.safeForeground()}|">
+                <p class="conversion-preview-product" th:text="#{conversion.preview.product}"></p>
+                <div class="conversion-preview-copy">
+                    <strong data-preview-title th:data-placeholder="#{conversion.preview.title}"
+                            th:text="${#strings.isEmpty(campaignForm.title())} ? #{conversion.preview.title} : ${campaignForm.title()}"></strong>
+                    <p data-preview-message th:data-placeholder="#{conversion.preview.message}"
+                       th:text="${#strings.isEmpty(campaignForm.message())} ? #{conversion.preview.message} : ${campaignForm.message()}"></p>
+                </div>
+            </div>
+        </section>
+    </div>
+</main>
+</body>
+</html>
