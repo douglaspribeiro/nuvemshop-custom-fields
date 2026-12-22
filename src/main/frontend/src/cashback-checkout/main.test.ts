@@ -384,4 +384,33 @@ describe("Checkout Cashback", () => {
     expect(f.button("Usar cashback")).toBeDefined();
     expect(f.ui.has("corner_bottom_right")).toBe(false);
   });
+
+  it("re-quotes when a real cart change arrives first in location:updated and then in cart:update with the same new state", async () => {
+    const f = fixture();
+    const pending = deferred<"applied">();
+    f.apply.mockReturnValueOnce(pending.promise);
+    f.quote.mockResolvedValueOnce(QUOTE)
+      .mockResolvedValue({ ...QUOTE, id: "quote-new", applicableMinor: "1800" });
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    const signal = f.apply.mock.calls[0][3];
+    const initial = state();
+    const changed = {
+      ...initial,
+      cart: { ...initial.cart, items: [{ id: 123, quantity: 2 }], prices: { subtotal: 9000, total: 10500 } },
+    } as unknown as NubeSDKState;
+
+    f.change(changed, "location:updated");
+    f.change(changed, "cart:update");
+
+    expect(signal.aborted).toBe(true);
+    await vi.waitFor(() => expect(f.text().replace(/\s/g, " ")).toContain("R$ 18,00"));
+    expect(f.quote.mock.calls.length).toBeGreaterThanOrEqual(2);
+    pending.resolve("applied");
+    await Promise.resolve();
+    expect(f.text()).not.toContain("Cashback aplicado ao pedido.");
+    expect(f.button("Usar cashback")).toBeDefined();
+    expect(f.ui.has("corner_bottom_right")).toBe(false);
+  });
 });

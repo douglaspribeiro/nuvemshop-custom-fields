@@ -24,22 +24,14 @@ function checkoutFrom(state: NubeSDKState | null, appId: string): Checkout | und
   if (coupon === null && state?.cart?.prices?.discount_coupon) return;
   // The SDK buyer ID only invalidates stale UI. The provider never receives it.
   return { context: { platform: "nuvemshop", appId, storeId: String(storeId), cartId, sessionId, currency }, buyer: state?.customer?.id != null ? String(state.customer.id) : null,
-    coupon, locale: LOCALES[currency] };
+    coupon, locale: LOCALES[currency], cartState: cartSnapshot(state) };
 }
 
+// Cart contents and subtotal only. Coupon and discount fields can change as a result of the application itself.
 function cartSnapshot(state: NubeSDKState | null): string {
   const cart = state?.cart;
-  const prices = cart?.prices;
   return JSON.stringify([
-    state?.store?.id ?? null,
-    state?.store?.currency_details?.code ?? state?.store?.currency ?? null,
-    state?.session?.id ?? null,
-    state?.customer?.id ?? null,
-    cart?.id ?? null,
-    cart?.coupon ? [cart.coupon.code ?? null, cart.coupon.type ?? null, cart.coupon.value ?? null] : null,
-    cart?.is_subscription ?? null,
-    prices ? [prices.subtotal, prices.discount_coupon, prices.discount_promotion, prices.discount_gateway,
-      prices.shipping, prices.total, prices.subtotal_without_taxes] : null,
+    cart?.prices?.subtotal ?? null,
     Array.isArray(cart?.items) ? cart.items.map(item =>
       [item.id, item.product_id, item.variant_id, item.quantity, item.price]) : null,
   ]);
@@ -47,25 +39,15 @@ function cartSnapshot(state: NubeSDKState | null): string {
 
 function nubeSurface(nube: NubeSDK, appId: string): CheckoutSurface {
   const normalize = (state: NubeSDKState | null) => checkoutFrom(state, appId);
-  let lastCart = cartSnapshot(safeState(nube));
-  const changed = (state: NubeSDKState, listener: (checkout: Checkout | undefined, forceRefresh?: boolean) => void, force = false) => {
-    lastCart = cartSnapshot(state);
-    listener(normalize(state), force);
-  };
   return {
     current: () => normalize(safeState(nube)),
     onChange(listener) {
-      nube.on("checkout:ready", state => changed(state, listener));
-      nube.on("cart:update", state => {
-        const snapshot = cartSnapshot(state);
-        const forceRefresh = snapshot !== lastCart;
-        lastCart = snapshot;
-        listener(normalize(state), forceRefresh);
-      });
-      nube.on("coupon:add:success", state => changed(state, listener));
-      nube.on("coupon:remove:success", state => changed(state, listener));
-      nube.on("customer:update", state => changed(state, listener, true));
-      nube.on("location:updated", state => changed(state, listener));
+      nube.on("checkout:ready", state => listener(normalize(state)));
+      nube.on("cart:update", state => listener(normalize(state)));
+      nube.on("coupon:add:success", state => listener(normalize(state)));
+      nube.on("coupon:remove:success", state => listener(normalize(state)));
+      nube.on("customer:update", state => listener(normalize(state), true));
+      nube.on("location:updated", state => listener(normalize(state)));
     },
     onComplete(listener) { nube.on("checkout:success", listener); },
     render(presentation) {
