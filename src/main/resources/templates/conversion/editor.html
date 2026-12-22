@@ -58,6 +58,34 @@
                         th:data-stock="${offer.available()}"></option>
             </select>
             <p id="conversion-compatibility" class="muted" th:text="#{conversion.complement.compatibility}"></p>
+            <fieldset aria-describedby="conversion-banner-help">
+                <legend th:text="#{conversion.banner}"></legend>
+                <p id="conversion-banner-help" class="muted" th:text="#{conversion.banner.detail}"></p>
+                <label class="conversion-product">
+                    <input type="checkbox" name="bannerEnabled" value="true" th:checked="${campaignForm.bannerEnabled()}">
+                    <span th:text="#{conversion.banner.enable}"></span>
+                </label>
+                <div class="conversion-banner-fields" data-banner-fields>
+                    <p class="muted" th:text="#{conversion.banner.zone(${zone})}"></p>
+                    <label for="banner-starts" th:text="#{conversion.banner.starts}"></label>
+                    <input id="banner-starts" type="datetime-local" name="bannerStarts" th:value="${campaignForm.bannerStarts()}">
+                    <label for="banner-ends" th:text="#{conversion.banner.ends}"></label>
+                    <input id="banner-ends" type="datetime-local" name="bannerEnds" th:value="${campaignForm.bannerEnds()}">
+                    <label for="banner-url" th:text="#{conversion.banner.url}"></label>
+                    <input id="banner-url" type="url" inputmode="url" name="bannerUrl" maxlength="512"
+                           placeholder="https://" th:value="${campaignForm.bannerUrl()}">
+                    <label for="banner-label" th:text="#{conversion.banner.label}"></label>
+                    <input id="banner-label" type="text" name="bannerLabel" maxlength="60" th:value="${campaignForm.bannerLabel()}">
+                    <label class="conversion-product">
+                        <input type="checkbox" name="bannerCountdown" value="true" th:checked="${campaignForm.bannerCountdown()}">
+                        <span th:text="#{conversion.banner.countdown}"></span>
+                    </label>
+                    <label for="banner-shipping" th:text="#{conversion.banner.shipping}"></label>
+                    <textarea id="banner-shipping" name="shippingCondition" maxlength="160" rows="2"
+                              aria-describedby="banner-shipping-help" th:text="${campaignForm.shippingCondition()}"></textarea>
+                    <p id="banner-shipping-help" class="muted" th:text="#{conversion.banner.shipping.detail}"></p>
+                </div>
+            </fieldset>
             <div class="conversion-actions">
                 <button class="button primary" type="submit" th:text="#{conversion.save}"></button>
                 <a class="button" th:href="@{/conversion/campaigns}" th:text="#{conversion.cancel}"></a>
@@ -79,6 +107,11 @@
                             th:text="${#strings.isEmpty(campaignForm.title())} ? #{conversion.preview.title} : ${campaignForm.title()}"></strong>
                     <p data-preview-message th:data-placeholder="#{conversion.preview.message}"
                        th:text="${#strings.isEmpty(campaignForm.message())} ? #{conversion.preview.message} : ${campaignForm.message()}"></p>
+                    <div data-preview-banner class="conversion-banner-fields" hidden>
+                        <span data-preview-banner-link class="conversion-preview-link" hidden></span>
+                        <span data-preview-banner-end th:data-label="#{conversion.banner.ends}" hidden></span>
+                        <span data-preview-shipping th:data-label="#{conversion.banner.shipping}" hidden></span>
+                    </div>
                     <div data-preview-offer class="conversion-preview-offer" hidden>
                         <img data-preview-image alt="" width="64" height="64" hidden>
                         <div><strong data-preview-name></strong>

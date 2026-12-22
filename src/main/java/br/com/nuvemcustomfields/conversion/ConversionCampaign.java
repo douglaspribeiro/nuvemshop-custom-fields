@@ -49,6 +49,28 @@ class ConversionCampaign {
     private Long draftComplementId;
     private Long publishedComplementId;
 
+    @Embedded
+    @AttributeOverrides({
+            @AttributeOverride(name = "startsAt", column = @Column(name = "draft_banner_starts_at")),
+            @AttributeOverride(name = "endsAt", column = @Column(name = "draft_banner_ends_at")),
+            @AttributeOverride(name = "linkUrl", column = @Column(name = "draft_banner_link_url", length = 512)),
+            @AttributeOverride(name = "linkLabel", column = @Column(name = "draft_banner_link_label", length = 60)),
+            @AttributeOverride(name = "countdown", column = @Column(name = "draft_banner_countdown")),
+            @AttributeOverride(name = "shippingCondition", column = @Column(name = "draft_banner_shipping_condition", length = 160))
+    })
+    private CampaignBanner draftBanner;
+
+    @Embedded
+    @AttributeOverrides({
+            @AttributeOverride(name = "startsAt", column = @Column(name = "published_banner_starts_at")),
+            @AttributeOverride(name = "endsAt", column = @Column(name = "published_banner_ends_at")),
+            @AttributeOverride(name = "linkUrl", column = @Column(name = "published_banner_link_url", length = 512)),
+            @AttributeOverride(name = "linkLabel", column = @Column(name = "published_banner_link_label", length = 60)),
+            @AttributeOverride(name = "countdown", column = @Column(name = "published_banner_countdown")),
+            @AttributeOverride(name = "shippingCondition", column = @Column(name = "published_banner_shipping_condition", length = 160))
+    })
+    private CampaignBanner publishedBanner;
+
     private Instant publishedAt;
 
     @Column(nullable = false)
@@ -61,8 +83,12 @@ class ConversionCampaign {
     }
 
     ConversionCampaign(String installationId, CampaignCopy copy, Set<Long> products, Long complementId) {
+        this(installationId, copy, products, complementId, null);
+    }
+
+    ConversionCampaign(String installationId, CampaignCopy copy, Set<Long> products, Long complementId, CampaignBanner banner) {
         this.installationId = installationId;
-        edit(0, copy, products, complementId);
+        edit(0, copy, products, complementId, banner);
     }
 
     Long id() { return id; }
@@ -72,12 +98,15 @@ class ConversionCampaign {
     Set<Long> draftProducts() { return Set.copyOf(draftProducts); }
     Long draftComplementId() { return draftComplementId; }
     Long publishedComplementId() { return publishedComplementId; }
+    CampaignBanner draftBanner() { return draftBanner; }
+    CampaignBanner publishedBanner() { return publishedBanner; }
     Instant publishedAt() { return publishedAt; }
     boolean enabled() { return enabled; }
 
     boolean pendingChanges() {
         return published != null && (!published.equals(draft) || !publishedProducts.equals(draftProducts)
-                || !java.util.Objects.equals(draftComplementId, publishedComplementId));
+                || !java.util.Objects.equals(draftComplementId, publishedComplementId)
+                || !java.util.Objects.equals(draftBanner, publishedBanner));
     }
 
     void edit(long expectedRevision, CampaignCopy copy, Set<Long> products) {
@@ -85,9 +114,14 @@ class ConversionCampaign {
     }
 
     void edit(long expectedRevision, CampaignCopy copy, Set<Long> products, Long complementId) {
+        edit(expectedRevision, copy, products, complementId, draftBanner);
+    }
+
+    void edit(long expectedRevision, CampaignCopy copy, Set<Long> products, Long complementId, CampaignBanner banner) {
         requireRevision(expectedRevision);
         if (!copy.equals(draft) || !products.equals(draftProducts)
-                || !java.util.Objects.equals(draftComplementId, complementId)) {
+                || !java.util.Objects.equals(draftComplementId, complementId) || !java.util.Objects.equals(draftBanner, banner)) {
+            draftBanner = banner;
             draftComplementId = complementId;
             draft = copy;
             draftProducts.clear();
@@ -100,6 +134,7 @@ class ConversionCampaign {
         requireRevision(expectedRevision);
         if (!enabled || pendingChanges()) {
             published = draft;
+            publishedBanner = draftBanner;
             publishedComplementId = draftComplementId;
             publishedProducts.clear();
             publishedProducts.addAll(draftProducts);
@@ -112,7 +147,7 @@ class ConversionCampaign {
         enabled = false;
     }
 
-    private void requireRevision(long expectedRevision) {
+    void requireRevision(long expectedRevision) {
         if (draftRevision != expectedRevision) {
             throw new CampaignCopy.Invalid("conversion.error.stale");
         }

@@ -1,6 +1,8 @@
 import { Button, Image, Link, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeComponent, NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 
+import {createBanner} from "./banner";
+
 declare const __APP_ORIGIN__: string;
 
 const SLOT = "before_product_detail_add_to_cart";
@@ -46,6 +48,7 @@ function pageKey(state: NubeSDKState) {
 }
 
 export function App(nube: NubeSDK) {
+    const syncBanner = createBanner(nube);
     let key = "";
     let generation = 0;
     let offers: Offer[] = [];
@@ -137,6 +140,7 @@ export function App(nube: NubeSDK) {
 
     async function sync(state: NubeSDKState) {
         const next = pageKey(state);
+        void syncBanner(next, state);
         if (next === key) return;
         const request = ++generation;
         key = next;

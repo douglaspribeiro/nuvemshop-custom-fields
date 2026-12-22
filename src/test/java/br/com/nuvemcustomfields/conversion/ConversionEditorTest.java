@@ -55,7 +55,7 @@ class ConversionEditorTest {
     void showsSpanishStatusFeedbackAndTimeInTheInstallationTimeZone() {
         var request = signedIn(ConversionFixture.AR);
         var model = new ExtendedModelMap();
-        var row = new ConversionCampaigns.CampaignView(51, 1, copy(), Set.of(900001L), null, true, true,
+        var row = new ConversionCampaigns.CampaignView(51, 1, copy(), Set.of(900001L), null, null, true, true,
                 Instant.parse("2026-12-15T02:00:00Z"));
         when(campaigns.list(ConversionSession.require(request)))
                 .thenReturn(new ConversionCampaigns.Panel(owner(ConversionFixture.AR), List.of(row)));
@@ -74,7 +74,7 @@ class ConversionEditorTest {
         var grant = ConversionSession.require(request);
         when(campaigns.editPage(grant, null)).thenReturn(new ConversionCampaigns.Panel(owner(ConversionFixture.AR), List.of()));
         var form = new ConversionEditor.CampaignForm("<strong>Colección</strong>", "Mensaje", "#ffffff", "#000000",
-                List.of(900003L), 0, null);
+                List.of(900003L), 0, null, false, null, null, null, null, false, null);
         var model = new ExtendedModelMap();
         model.addAttribute("campaignForm", form);
         var response = new MockHttpServletResponse();
@@ -87,7 +87,7 @@ class ConversionEditorTest {
                 "&lt;strong&gt;Colección&lt;/strong&gt;", "data-placeholder=\"Título de la campaña\"",
                 "Escritorio", "Móvil");
         assertThat(html).doesNotContain("<strong>Colección</strong>", "Caneca de teste");
-        verify(campaigns, never()).save(any(), any(), anyLong(), any(), any(), any());
+        verify(campaigns, never()).save(any(), any(), anyLong(), any(), any(), any(), any());
     }
 
     @Test
@@ -107,14 +107,37 @@ class ConversionEditorTest {
         var request = signedIn(ConversionFixture.BR);
         var grant = ConversionSession.require(request);
         when(campaigns.editPage(grant, null)).thenReturn(new ConversionCampaigns.Panel(owner(ConversionFixture.BR), List.of()));
-        var form = new ConversionEditor.CampaignForm("Título", "Mensagem", "#ffffff", "#000000", List.of(900001L), 0, 900002L);
+        var form = new ConversionEditor.CampaignForm("Título", "Mensagem", "#ffffff", "#000000", List.of(900001L), 0, 900002L, false, null, null, null, null, false, null);
         var flash = new RedirectAttributesModelMap();
         var page = editor.save(null, form, new BeanPropertyBindingResult(form, "campaignForm"), grant.csrf(), request,
                 new MockHttpServletResponse(), new ExtendedModelMap(), flash);
 
         assertThat(page).isEqualTo("redirect:/conversion/campaigns");
         assertThat(flash.getFlashAttributes().get("notice")).isEqualTo("conversion.notice.saved");
-        verify(campaigns).save(grant, null, 0, copy(), Set.of(900001L), 900002L);
+        verify(campaigns).save(grant, null, 0, copy(), Set.of(900001L), 900002L, null);
+    }
+
+    @Test
+    void savesAndReopensBannerDatesInTheStoreZone() {
+        var request = signedIn(ConversionFixture.BR);
+        var grant = ConversionSession.require(request);
+        var owner = owner(ConversionFixture.BR);
+        when(campaigns.editPage(grant, 51L)).thenReturn(new ConversionCampaigns.Panel(owner, List.of()));
+        var form = new ConversionEditor.CampaignForm("Título", "Mensagem", "#ffffff", "#000000", List.of(900001L),
+                1, null, true, "2030-01-01T09:00", "2030-01-02T09:00", "https://loja.example/oferta",
+                "Ver regras", true, "Em pedidos acima de R$ 100");
+
+        assertThat(editor.save(51L, form, new BeanPropertyBindingResult(form, "campaignForm"), grant.csrf(), request,
+                new MockHttpServletResponse(), new ExtendedModelMap(), new RedirectAttributesModelMap()))
+                .isEqualTo("redirect:/conversion/campaigns");
+        var banner = new CampaignBanner(Instant.parse("2030-01-01T12:00:00Z"), Instant.parse("2030-01-02T12:00:00Z"),
+                "https://loja.example/oferta", "Ver regras", true, "Em pedidos acima de R$ 100");
+        verify(campaigns).save(grant, 51L, 1, copy(), Set.of(900001L), null, banner);
+        var entry = new ConversionCampaigns.CampaignView(51, 2, copy(), Set.of(900001L), null, banner, false, false, null);
+        when(campaigns.editPage(grant, 51L)).thenReturn(new ConversionCampaigns.Panel(owner, List.of(entry)));
+        var model = new ExtendedModelMap();
+        assertThat(render(editor.edit(51L, request, model), request, model)).contains("2030-01-01T09:00",
+                "2030-01-02T09:00", "https://loja.example/oferta", "Ver regras", "Em pedidos acima de R$ 100");
     }
 
     private static MockHttpServletRequest signedIn(ConversionFixture region) {

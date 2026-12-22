@@ -4,6 +4,8 @@ import br.com.nuvemcustomfields.i18n.AppLocaleResolver;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.List;
@@ -61,7 +63,7 @@ class ConversionEditor {
         var grant = ConversionSession.require(request);
         var data = campaigns.editPage(grant, id);
         editModel(data.owner(), grant, id, request, model);
-        model.addAttribute("campaignForm", id == null ? CampaignForm.empty() : CampaignForm.of(data.entries().getFirst()));
+        model.addAttribute("campaignForm", id == null ? CampaignForm.empty() : CampaignForm.of(data.entries().getFirst(), data.owner().zone()));
         return EDITOR;
     }
 
@@ -91,7 +93,10 @@ class ConversionEditor {
             }
             var copy = CampaignCopy.from(campaignForm.title(), campaignForm.message(), campaignForm.background(),
                     campaignForm.foreground());
-            campaigns.save(grant, id, campaignForm.revision(), copy, products, complementId);
+            var banner = campaignForm.bannerEnabled() ? CampaignBanner.from(campaignForm.bannerStarts(),
+                    campaignForm.bannerEnds(), campaignForm.bannerUrl(), campaignForm.bannerLabel(),
+                    campaignForm.bannerCountdown(), campaignForm.shippingCondition(), copy, data.owner().zone()) : null;
+            campaigns.save(grant, id, campaignForm.revision(), copy, products, complementId, banner);
             flash.addFlashAttribute("notice", "conversion.notice.saved");
             return HOME;
         } catch (CampaignCopy.Invalid ex) {
@@ -174,15 +179,26 @@ class ConversionEditor {
     public record Row(ConversionCampaigns.CampaignView campaign, String publishedAt) {}
 
     public record CampaignForm(String title, String message, String background, String foreground, List<Long> products,
-                               long revision, Long complementId) {
+                               long revision, Long complementId, boolean bannerEnabled, String bannerStarts,
+                               String bannerEnds, String bannerUrl, String bannerLabel, boolean bannerCountdown,
+                               String shippingCondition) {
+        private static final DateTimeFormatter LOCAL_MINUTE = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm");
         static CampaignForm empty() {
-            return new CampaignForm("", "", BACKGROUND, FOREGROUND, List.of(), 0, null);
+            return new CampaignForm("", "", BACKGROUND, FOREGROUND, List.of(), 0, null, false, null, null, null, null, false, null);
         }
 
-        static CampaignForm of(ConversionCampaigns.CampaignView view) {
+        static CampaignForm of(ConversionCampaigns.CampaignView view, ZoneId zone) {
             var copy = view.draft();
+            var banner = view.banner();
             return new CampaignForm(copy.title(), copy.message(), copy.background(), copy.foreground(),
-                    List.copyOf(view.products()), view.revision(), view.complementId());
+                    List.copyOf(view.products()), view.revision(), view.complementId(), banner != null,
+                    banner == null ? null : local(banner.startsAt(), zone), banner == null ? null : local(banner.endsAt(), zone),
+                    banner == null ? null : banner.linkUrl(), banner == null ? null : banner.linkLabel(),
+                    banner != null && Boolean.TRUE.equals(banner.countdown()), banner == null ? null : banner.shippingCondition());
+        }
+
+        private static String local(Instant value, ZoneId zone) {
+            return LOCAL_MINUTE.withZone(zone).format(value);
         }
 
         public String safeBackground() { return safeColor(background, BACKGROUND); }

@@ -84,9 +84,58 @@ class ConversionCampaignsTest {
     @Test
     void rejectsAnEmptyAudienceBeforeSaving() {
         var copy = CampaignCopy.from("Campanha", "Texto", "#ffffff", "#000000");
-        assertThatThrownBy(() -> campaigns.save(session, null, 0, copy, Set.of(), null))
+        assertThatThrownBy(() -> campaigns.save(session, null, 0, copy, Set.of(), null, null))
                 .hasMessage("conversion.error.products");
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void picksThePublishedBannerOnlyDuringItsWindowAndKeepsDraftEditsPrivate() {
+        var copy = CampaignCopy.from("Faixa", "Mensagem", "#ffffff", "#000000");
+        var starts = Instant.parse("2030-01-01T12:00:00Z");
+        var ends = starts.plusSeconds(60);
+        var banner = new CampaignBanner(starts, ends, null, null, true, "Somente nesta região");
+        var campaign = spy(new ConversionCampaign(own.id(), copy, Set.of(42L), null, banner));
+        when(campaign.id()).thenReturn(51L);
+        assertThat(campaigns.banner(10, 42, starts).active()).isNull();
+
+        campaign.publish(1, starts.minusSeconds(100));
+        campaign.edit(1, copy, Set.of(43L), null, null);
+        when(repository.findPublishedByProduct(own.id(), 42)).thenReturn(List.of(campaign));
+
+        assertThat(campaigns.banner(10, 42, starts.minusMillis(1)))
+                .satisfies(window -> {
+                    assertThat(window.active()).isNull();
+                    assertThat(window.nextStartsAt()).isEqualTo(starts);
+                });
+        assertThat(campaigns.banner(10, 42, starts).active().shippingCondition()).isEqualTo("Somente nesta região");
+        assertThat(campaigns.banner(10, 42, ends.minusMillis(1)).active().id()).isEqualTo(51L);
+        assertThat(campaigns.banner(10, 42, ends).active()).isNull();
+        assertThat(campaigns.banner(10, 43, starts).active()).isNull();
+        assertThat(campaigns.banner(20, 42, starts).active()).isNull();
+        assertThat(campaigns.published(10, 42)).isEmpty();
+        assertThat(campaign.pendingChanges()).isTrue();
+
+        campaign.pause();
+        when(repository.findPublishedByProduct(own.id(), 42)).thenReturn(List.of());
+        assertThat(campaigns.banner(10, 42, starts).active()).isNull();
+    }
+
+    @Test
+    void rejectsOverlappingPublishedBannersForTheSameAudience() {
+        var copy = CampaignCopy.from("Faixa", "Mensagem", "#ffffff", "#000000");
+        var start = Instant.now().plusSeconds(60);
+        var end = start.plusSeconds(60);
+        var draft = new ConversionCampaign(own.id(), copy, Set.of(42L), null,
+                new CampaignBanner(start, end, null, null, false, null));
+        when(repository.findByIdAndInstallationId(51, own.id())).thenReturn(Optional.of(draft));
+        when(repository.findOverlappingBanners(own.id(), 51, Set.of(42L), start, end)).thenReturn(List.of(draft));
+        assertThatThrownBy(() -> campaigns.publish(session, 51, 1)).hasMessage("conversion.error.banner.duplicate");
+        assertThat(draft.enabled()).isFalse();
+
+        when(repository.findOverlappingBanners(own.id(), 51, Set.of(42L), start, end)).thenReturn(List.of());
+        campaigns.publish(session, 51, 1);
+        assertThat(draft.enabled()).isTrue();
     }
 
     private void stubStore(long id) {
