@@ -41,6 +41,11 @@ class CashbackOAuthConfiguration {
     }
 
     @Bean
+    CashbackWallet cashbackWallet(JdbcTemplate db, CashbackPanelAccess access) {
+        return new CashbackWallet(db, Clock.systemUTC(), access);
+    }
+
+    @Bean
     CashbackOperatorSession cashbackOperatorSession(CashbackPanelProperties properties) {
         return new CashbackOperatorSession(properties, Clock.systemUTC());
     }

@@ -83,6 +83,16 @@ class CashbackRulesTest {
     }
 
     @Test
+    void rejectsStalePanelVersionWithoutOverwritingTheNewerRule() throws SQLException {
+        activeInstallation();
+        previousRevision(7, NOW.minusSeconds(1));
+        assertThatThrownBy(() -> rules.addVersion(INSTALLATION, SETTINGS, 6L))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(rules.addVersion(INSTALLATION, SETTINGS, 7L).number()).isEqualTo(8);
+        verifyInsert(8);
+    }
+
+    @Test
     void selectsVersionAtPaymentTimeAndKeepsTheRuleUsedForAudit() throws SQLException {
         Instant paidAt = NOW.minusSeconds(60);
         mockEffectiveRow(paidAt, 1, paidAt.minusSeconds(300), "5", 7, 30);

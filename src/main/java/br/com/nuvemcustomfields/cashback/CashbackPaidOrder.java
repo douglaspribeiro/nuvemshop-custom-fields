@@ -7,7 +7,11 @@ final class CashbackPaidOrder {
 
     sealed interface Evidence permits Merchandise, Review, CashbackRefundEvidence {}
 
-    record Merchandise(long customerId, Amounts amounts) implements Evidence {}
+    record Merchandise(long customerId, Amounts amounts, String email) implements Evidence {
+        Merchandise(long customerId, Amounts amounts) {
+            this(customerId, amounts, null);
+        }
+    }
 
     enum Review implements Evidence {
         CREDIT_CUSTOMER_SCOPE_MISSING, CREDIT_CUSTOMER_UNVERIFIED, CREDIT_DISCOUNT_UNATTRIBUTED,
