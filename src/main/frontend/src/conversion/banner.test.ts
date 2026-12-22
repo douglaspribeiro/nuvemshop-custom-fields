@@ -79,11 +79,48 @@ it("keeps a short campaign visible when the server samples time after a slow out
     await vi.advanceTimersByTimeAsync(1_100);
     await opened;
 
+    expect(fetch).toHaveBeenCalledTimes(2);
     expect(widget.render).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(399);
     expect(widget.clearSlot).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(widget.clearSlot).toHaveBeenCalledExactlyOnceWith(SLOT);
+    await widget.leave();
+});
+
+it("does not show a stale active response that arrives after expiry", async () => {
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+        await new Promise(resolve => setTimeout(resolve, 1_000));
+        const sampled = await ok().json();
+        await new Promise(resolve => setTimeout(resolve, 700));
+        return {ok: true, json: async () => sampled} as Response;
+    }).mockImplementationOnce(async () => ok(null) as unknown as Response);
+    const widget = app();
+    const opened = widget.open();
+    await vi.advanceTimersByTimeAsync(1_700);
+    await opened;
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(widget.render).not.toHaveBeenCalled();
+    expect(widget.send).not.toHaveBeenCalled();
+    await widget.leave();
+});
+
+it("leaves the native button available when both samples still straddle expiry", async () => {
+    const uncertain = async (outgoing: number, incoming: number) => {
+        await new Promise(resolve => setTimeout(resolve, outgoing));
+        const sampled = await ok({...banner, endsAt: new Date(initialTime + 275).toISOString()}).json();
+        await new Promise(resolve => setTimeout(resolve, incoming));
+        return {ok: true, json: async () => sampled} as Response;
+    };
+    vi.mocked(fetch).mockImplementationOnce(() => uncertain(100, 80)).mockImplementationOnce(() => uncertain(40, 50));
+    const widget = app();
+    const opened = widget.open();
+    await vi.advanceTimersByTimeAsync(270);
+    await opened;
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(widget.render).not.toHaveBeenCalled();
+    expect(widget.send).not.toHaveBeenCalled();
     await widget.leave();
 });
 

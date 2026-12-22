@@ -95,22 +95,40 @@ export function createBanner(nube: NubeSDK) {
         tick = setTimeout(() => paint(window, locale, now), Math.max(1, Math.ceil(nextTick)));
     }
 
+    async function sample(url: string, signal: AbortSignal) {
+        const startedAt = performance.now();
+        const response = await fetch(url, {
+            credentials: "omit", signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+        });
+        const receivedAt = performance.now();
+        if (!response.ok) throw new Error("Banner unavailable");
+        const window: BannerWindow = await response.json();
+        const serverNow = Date.parse(window.serverNow);
+        if (!Number.isFinite(serverNow)) throw new Error("Invalid campaign time");
+
+        // The server sampled its clock between these two local readings. The return delay is unknown.
+        const earliestTime = () => serverNow + performance.now() - receivedAt;
+        const latestTime = () => serverNow + performance.now() - startedAt;
+        return {window, earliestTime, latestTime};
+    }
+
     async function load(key: string, locale: string, pageRequest: AbortController) {
         let delay = REFRESH_MS;
         try {
             const [shop, product] = key.split(":");
-            const response = await fetch(`${__APP_ORIGIN__}/public/stores/${shop}/conversion/products/${product}/banner`,
-                {credentials: "omit", signal: AbortSignal.any([pageRequest.signal, AbortSignal.timeout(5000)])});
-            const receivedAt = performance.now();
-            if (!response.ok) throw new Error("Banner unavailable");
-            const window: BannerWindow = await response.json();
+            const url = `${__APP_ORIGIN__}/public/stores/${shop}/conversion/products/${product}/banner`;
+            let reading = await sample(url, pageRequest.signal);
             if (pageRequest.signal.aborted) return;
-            const origin = Date.parse(window.serverNow);
-            if (!Number.isFinite(origin)) throw new Error("Invalid campaign time");
-            // The server sampled this timestamp during the request. Count local elapsed time from receipt.
-            const now = () => origin + performance.now() - receivedAt;
-            paint(window, locale, now);
-            const nextStart = window.nextStartsAt ? Date.parse(window.nextStartsAt) - now() : NaN;
+
+            const endsAt = reading.window.active ? Date.parse(reading.window.active.endsAt) : NaN;
+            if (reading.earliestTime() < endsAt && endsAt <= reading.latestTime()) {
+                // A slow request can straddle expiry. Recheck once before showing an uncertain banner.
+                reading = await sample(url, pageRequest.signal);
+                if (pageRequest.signal.aborted) return;
+            }
+            paint(reading.window, locale, reading.latestTime);
+            const nextStart = reading.window.nextStartsAt ?
+                Date.parse(reading.window.nextStartsAt) - reading.earliestTime() : NaN;
             if (Number.isFinite(nextStart)) delay = Math.min(delay, Math.max(250, Math.ceil(nextStart)));
         } catch {
             if (pageRequest.signal.aborted) return;
