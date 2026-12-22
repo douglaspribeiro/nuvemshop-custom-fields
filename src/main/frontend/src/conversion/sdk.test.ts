@@ -19,7 +19,9 @@ function harness(hasSlot = true) {
     let state = page();
     let slot: NubeComponent | undefined;
     const sends = vi.fn((event: string, makePayload?: () => unknown) => [event, makePayload?.()]);
+    const navigation = vi.fn();
     const api = {
+        getBrowserAPIs: () => ({navigate: navigation}),
         send: sends, on: (name: string, listen: (state: unknown) => void) => listeners.set(name, listen),
         getState: () => state, api: {getAvailableSlots: () => ({
             getStatic: async () => hasSlot ? [{slotId: "before_product_detail_add_to_cart"}] : [],
@@ -29,7 +31,7 @@ function harness(hasSlot = true) {
     };
     App(api as unknown as NubeSDK);
     return {
-        sends, slot: () => slot,
+        sends, navigation, slot: () => slot,
         action: (type: string) => {
             const root = slot as {children: {children: Record<string, unknown>[]}[]} | undefined;
             return root?.children[0].children.find(child => child.type === type);
@@ -44,6 +46,11 @@ function harness(hasSlot = true) {
 
 async function flush() {
     for (let index = 0; index < 12; index++) await Promise.resolve();
+}
+
+function eventKinds() {
+    return vi.mocked(fetch).mock.calls.filter(([, options]) => options?.method === "POST")
+        .map(([, options]) => JSON.parse(String(options?.body)).kind);
 }
 
 function loaded(...offers: object[]) {
@@ -80,8 +87,11 @@ describe("VC-02 NubeSDK", () => {
         expect(item).toMatchObject({product_id: 2, variant_id: 21, quantity: 1});
         app.emit("cart:add:success", {eventPayload: {...item, id: 10, properties: {}}});
         expect(app.action("button")?.disabled).toBe(true);
+        expect(eventKinds()).toEqual(["IMPRESSION", "CLICK"]);
         app.emit("cart:update", {cart: {items: [{...item, id: 10}]}});
         expect(JSON.stringify(app.slot())).toContain("Complemento adicionado");
+        app.emit("cart:add:success", {eventPayload: {...item, id: 10}});
+        expect(eventKinds()).toEqual(["IMPRESSION", "CLICK", "CONFIRMED_ADD"]);
         (button.onClick as Function)();
         expect(app.sends).toHaveBeenCalledTimes(1);
     });
@@ -96,6 +106,7 @@ describe("VC-02 NubeSDK", () => {
         app.emit("cart:add:fail");
         app.emit("cart:update", {cart: {items: [{id: 10, product_id: 2, variant_id: 20, quantity: 1}]}});
         expect(JSON.stringify(app.slot())).not.toContain("Complemento adicionado");
+        expect(eventKinds()).toEqual(["IMPRESSION", "CLICK"]);
         vi.advanceTimersByTime(10000);
         expect(JSON.stringify(app.slot())).toContain("Confira a sacola");
         add();
@@ -110,9 +121,10 @@ describe("VC-02 NubeSDK", () => {
         vi.mocked(fetch).mockResolvedValueOnce(loaded({...product, nativeSelection: true}) as Response);
         const native = harness();
         await flush();
-        expect(native.action("link")?.href).toBe(product.productPath);
+        (native.action("button")?.onClick as Function)();
+        expect(native.navigation).toHaveBeenCalledExactlyOnceWith(product.productPath);
+        expect(eventKinds()).toEqual(["IMPRESSION", "CLICK"]);
         expect(native.action("select")).toBeUndefined();
-        expect(native.action("button")).toBeUndefined();
         expect(native.sends).not.toHaveBeenCalled();
     });
 

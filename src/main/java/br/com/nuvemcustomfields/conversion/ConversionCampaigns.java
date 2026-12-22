@@ -17,12 +17,14 @@ class ConversionCampaigns {
     private final StoreRepository stores;
     private final ConversionInstallationRepository installations;
     private final ConversionCampaignRepository campaigns;
+    private final ConversionEvents events;
 
     ConversionCampaigns(StoreRepository stores, ConversionInstallationRepository installations,
-                        ConversionCampaignRepository campaigns) {
+                        ConversionCampaignRepository campaigns, ConversionEvents events) {
         this.stores = stores;
         this.installations = installations;
         this.campaigns = campaigns;
+        this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -62,7 +64,10 @@ class ConversionCampaigns {
 
     @Transactional
     public void publish(ConversionSession session, long id, long revision) {
-        requireOwner(session, true);
+        requireStore(stores.findByStoreIdForUpdate(session.storeId()));
+        if (!requireInstallation(session).pilotAccess(Instant.now())) {
+            throw new CampaignCopy.Invalid("conversion.pilot.accessEnded");
+        }
         var campaign = campaign(session, id);
         campaign.requireRevision(revision);
         var banner = campaign.draftBanner();
@@ -119,17 +124,78 @@ class ConversionCampaigns {
         if (storeId <= 0 || productId <= 0 || stores.findByStoreId(storeId).filter(ConversionCampaigns::accessible).isEmpty()) {
             return Optional.empty();
         }
-        return installations.findByStoreId(storeId).filter(ConversionInstallation::active);
+        return installations.findByStoreId(storeId).filter(ConversionInstallation::active)
+                .filter(installation -> installation.pilotAccess(Instant.now()));
+    }
+
+    @Transactional
+    public void recordEvent(long storeId, long productId, ConversionEvents.Input event) {
+        var now = Instant.now();
+        publishedInstallation(storeId, productId).ifPresent(installation -> {
+            var candidates = campaigns.findPublishedByProduct(installation.id(), productId);
+            candidates.stream().filter(campaign -> campaign.id() == event.campaignId())
+                    .filter(campaign -> eligible(campaign, event.kind(), now)).findFirst()
+                    .ifPresent(campaign -> events.record(campaign.id(), event.kind(), event.eventId(), now));
+        });
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<String> bannerLink(long storeId, long productId, long campaignId) {
+        var now = Instant.now();
+        return publishedInstallation(storeId, productId).flatMap(installation ->
+                campaigns.findPublishedByProduct(installation.id(), productId).stream()
+                        .filter(candidate -> candidate.id() == campaignId)
+                        .map(ConversionCampaign::publishedBanner)
+                        .filter(java.util.Objects::nonNull)
+                        .filter(banner -> banner.activeAt(now))
+                        .map(CampaignBanner::linkUrl)
+                        .filter(java.util.Objects::nonNull)
+                        .filter(CampaignBanner::validLink)
+                        .findFirst());
+    }
+
+    private static boolean eligible(ConversionCampaign campaign, ConversionEvents.Kind kind, Instant now) {
+        var banner = campaign.publishedBanner();
+        if (banner != null) {
+            return banner.activeAt(now) && switch (kind) {
+                case IMPRESSION -> true;
+                case CLICK -> banner.linkUrl() != null;
+                case CONFIRMED_ADD -> false;
+            };
+        }
+        return campaign.publishedComplementId() != null;
+    }
+
+    @Transactional(readOnly = true)
+    public ConversionEvents.Counts results(ConversionSession session, long id, Instant from, Instant until) {
+        requireOwner(session, false);
+        campaign(session, id);
+        return events.counts(session.installationId(), id, from, until);
+    }
+
+    @Transactional(readOnly = true)
+    public ConversionInstallation.PilotPlan pilotPlan(ConversionSession session) {
+        requireStore(stores.findByStoreId(session.storeId()));
+        return requireInstallation(session).pilotPlan(Instant.now());
+    }
+
+    @Transactional
+    public void pilotAction(ConversionSession session, ConversionInstallation.PilotAction action) {
+        requireStore(stores.findByStoreIdForUpdate(session.storeId()));
+        requireInstallation(session).changePilotPlan(action, Instant.now());
     }
 
     private Owner requireOwner(ConversionSession session, boolean write) {
         // Serialize campaign writes and revocation on the same store row used by store access blocking.
         var store = requireStore(write ? stores.findByStoreIdForUpdate(session.storeId())
                 : stores.findByStoreId(session.storeId()));
-        var installation = installations.findByStoreId(session.storeId())
+        return new Owner(store.getStoreName(), store.getStoreCountryCode(), requireInstallation(session).zone());
+    }
+
+    private ConversionInstallation requireInstallation(ConversionSession session) {
+        return installations.findByStoreId(session.storeId())
                 .filter(candidate -> candidate.active() && candidate.id().equals(session.installationId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
-        return new Owner(store.getStoreName(), store.getStoreCountryCode(), installation.zone());
     }
 
     private static Store requireStore(Optional<Store> store) {

@@ -29,6 +29,8 @@ function app(hasSlot = true, language = "pt") {
     return {open: (key = "42:1") => sync(key, page), leave: () => sync("", page), render, clearSlot, send};
 }
 
+const queries = () => vi.mocked(fetch).mock.calls.filter(([, options]) => options?.method !== "POST");
+
 beforeEach(() => {
     vi.useFakeTimers({toFake: ["Date", "performance", "setTimeout", "clearTimeout"]});
     vi.stubGlobal("self", {__APP_DATA__: {id: "conversion-test"}});
@@ -49,7 +51,7 @@ it("renders one accessible link in the confirmed slot and expires against server
     expect(tree).toMatchObject({
         id: "wzhub-conversion-banner",
         style: {width: "100%", overflowWrap: "anywhere"},
-        children: expect.arrayContaining([expect.objectContaining({type: "link", href: banner.linkUrl})]),
+        children: expect.arrayContaining([expect.objectContaining({type: "link", href: expect.stringContaining("/banner-links/7/")})]),
     });
     expect(JSON.stringify(tree)).toContain("1 minuto");
     expect(JSON.stringify(tree)).not.toContain("Frete grátis");
@@ -79,7 +81,7 @@ it("keeps a short campaign visible when the server samples time after a slow out
     await vi.advanceTimersByTimeAsync(1_100);
     await opened;
 
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(queries()).toHaveLength(2);
     expect(widget.render).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(399);
     expect(widget.clearSlot).not.toHaveBeenCalled();
@@ -100,7 +102,7 @@ it("does not show a stale active response that arrives after expiry", async () =
     await vi.advanceTimersByTimeAsync(1_700);
     await opened;
 
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(queries()).toHaveLength(2);
     expect(widget.render).not.toHaveBeenCalled();
     expect(widget.send).not.toHaveBeenCalled();
     await widget.leave();
@@ -118,7 +120,7 @@ it("leaves the native button available when both samples still straddle expiry",
     const opened = widget.open();
     await vi.advanceTimersByTimeAsync(270);
     await opened;
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(queries()).toHaveLength(2);
     expect(widget.render).not.toHaveBeenCalled();
     expect(widget.send).not.toHaveBeenCalled();
     await widget.leave();
@@ -149,11 +151,11 @@ it("does not request a banner for a theme without the slot", async () => {
 });
 
 it("clears the banner on request failure, leaves checkout actions alone and recovers on refresh", async () => {
-    const fetch = vi.mocked(globalThis.fetch);
     const later = {...banner, endsAt: new Date(initialTime + 90_000).toISOString(), countdown: false};
-    fetch.mockResolvedValueOnce(ok(later) as unknown as Response)
-        .mockResolvedValueOnce({ok: false} as Response)
-        .mockResolvedValueOnce(ok(later) as unknown as Response);
+    const loadSample = vi.fn().mockResolvedValueOnce(ok(later))
+        .mockResolvedValueOnce({ok: false}).mockResolvedValueOnce(ok(later));
+    vi.mocked(globalThis.fetch).mockImplementation(async (_url, options) =>
+        options?.method === "POST" ? {ok: true} as Response : loadSample());
     const widget = app();
     await widget.open();
     await vi.advanceTimersByTimeAsync(15_000);
@@ -175,7 +177,21 @@ it("does not duplicate the same offer on repeated page events or show a late res
     await widget.open("42:2");
     reply(ok() as unknown as Response);
     await old;
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(queries()).toHaveLength(2);
     expect(widget.render).not.toHaveBeenCalled();
+    await widget.leave();
+});
+
+it("uses a stable click link per campaign view and reports one impression", async () => {
+    const widget = app();
+    await widget.open();
+    const tree = widget.render.mock.calls[0][1] as {children: {type: string; href?: string}[]};
+    const link = tree.children.find(child => child.type === "link")!;
+    expect(new URL(link.href!).pathname).toMatch(/\/42\/conversion\/products\/1\/banner-links\/7\/[a-f0-9-]{36}$/);
+    expect(link.href).not.toContain(banner.linkUrl);
+    await widget.open();
+    const kinds = vi.mocked(fetch).mock.calls.filter(([, options]) => options?.method === "POST")
+        .map(([, options]) => JSON.parse(String(options?.body)).kind);
+    expect(kinds).toEqual(["IMPRESSION"]);
     await widget.leave();
 });

@@ -218,3 +218,21 @@
 .conversion-preview-link {
     text-decoration: underline;
 }
+
+.conversion-results-period, .conversion-results-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    align-items: end;
+}
+
+.conversion-results-period label {
+    display: grid;
+    gap: 4px;
+}
+
+.conversion-results-counts dd {
+    margin: 4px 0 0;
+    font-size: 1.5rem;
+    font-weight: 600;
+}

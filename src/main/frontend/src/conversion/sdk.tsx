@@ -2,6 +2,7 @@ import { Button, Image, Link, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeComponent, NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 
 import {createBanner} from "./banner";
+import {pageEvents, reportEvent} from "./telemetry";
 
 declare const __APP_ORIGIN__: string;
 
@@ -15,7 +16,7 @@ type Offer = {
     title: string; message: string; background: string; foreground: string; locale: string; currency: string;
     chooseVariant: boolean; nativeSelection: boolean; variants: Variant[];
 };
-type Attempt = { offer: Offer; variant: Variant; token: string; row: string; timer: ReturnType<typeof setTimeout> };
+type Attempt = { page: string; offer: Offer; variant: Variant; token: string; row: string; timer: ReturnType<typeof setTimeout> };
 type CartItem = { id?: number; product_id?: number; variant_id?: number; quantity?: number; properties?: unknown };
 
 function copy(locale: string) {
@@ -50,6 +51,7 @@ function pageKey(state: NubeSDKState) {
 export function App(nube: NubeSDK) {
     const syncBanner = createBanner(nube);
     let key = "";
+    let measure = pageEvents(key);
     let generation = 0;
     let offers: Offer[] = [];
     let pending: Attempt | undefined;
@@ -62,6 +64,7 @@ export function App(nube: NubeSDK) {
             nube.clearSlot(SLOT);
             return;
         }
+        const report = measure;
         nube.render(SLOT, {
             type: "col", id: "wzhub-conversion-offers", gap: 8, children: offers.map(offer => {
                 const label = copy(offer.locale);
@@ -80,7 +83,16 @@ export function App(nube: NubeSDK) {
                 children.push(<Text color={offer.foreground}>{price}</Text>);
                 if (offer.nativeSelection) {
                     if (/^\/(?![/\\])/.test(offer.productPath)) {
-                        children.push(<Link href={offer.productPath}>{label.native}</Link>);
+                        const path = offer.productPath as `/${string}`;
+                        if (typeof nube.getBrowserAPIs === "function") {
+                            children.push(<Button id={`vc-native-${offer.campaignId}`} variant="link" onClick={() => {
+                                if (!offers.includes(offer) || pageKey(nube.getState()) !== key) return;
+                                report(offer.campaignId, "CLICK");
+                                nube.getBrowserAPIs().navigate(path);
+                            }}>{label.native}</Button>);
+                        } else {
+                            children.push(<Link href={path}>{label.native}</Link>);
+                        }
                     }
                 } else {
                     if (offer.chooseVariant) children.push(<Select name={`vc-variant-${offer.campaignId}`} label={label.variant}
@@ -107,11 +119,13 @@ export function App(nube: NubeSDK) {
                     children};
             }),
         });
+        offers.forEach(offer => measure(offer.campaignId, "IMPRESSION"));
     }
 
     function add(offer: Offer, variant?: Variant) {
         if (pending || !variant || !offers.includes(offer) || pageKey(nube.getState()) !== key ||
             outcomes.has(outcomeKey(offer)) || (offer.chooseVariant && chosen.get(offer.campaignId) !== variant.id)) return;
+        measure(offer.campaignId, "CLICK");
         const row = outcomeKey(offer);
         const token = crypto.randomUUID();
         const timer = setTimeout(() => {
@@ -120,7 +134,7 @@ export function App(nube: NubeSDK) {
             outcomes.set(row, "review");
             render();
         }, WAIT_MS);
-        pending = {offer, variant, token, row, timer};
+        pending = {page: key, offer, variant, token, row, timer};
         render();
         nube.send("cart:add", () => ({cart: {items: [{
             product_id: offer.productId, variant_id: variant.id, quantity: 1, properties: {[OFFER_PROPERTY]: token},
@@ -135,6 +149,7 @@ export function App(nube: NubeSDK) {
         clearTimeout(attempt.timer);
         pending = undefined;
         outcomes.set(attempt.row, "added");
+        reportEvent(attempt.page, attempt.offer.campaignId, "CONFIRMED_ADD", attempt.token);
         render();
     }
 
@@ -144,6 +159,7 @@ export function App(nube: NubeSDK) {
         if (next === key) return;
         const request = ++generation;
         key = next;
+        measure = pageEvents(key);
         offers = [];
         chosen.clear();
         render();
