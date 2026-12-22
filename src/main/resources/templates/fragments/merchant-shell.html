@@ -26,7 +26,7 @@
     <th:block th:unless="${newMerchantUi == true}" th:insert="~{fragments/merchant-shell-classic :: navigation(${active})}"></th:block>
 </th:block>
 <header class="merchant-topbar" th:fragment="previewNavigation(active, home)" th:with="complementsApp=${active == 'apps' or active == 'new-offer' or active == 'complements-settings' or active == 'complements-support' or active == 'complements-suggestions'},
-                        conversionApp=${active == 'conversion-list' or active == 'conversion-new' or active == 'conversion-editor'},
+                        conversionApp=${active == 'conversion-list' or active == 'conversion-new' or active == 'conversion-editor' or active == 'conversion-information'},
                         restockApp=${active == 'support' and supportInRestock == true},
                         restockPanelVisible=${restockVisible == true or (restockApp and restockSupportPanelVisible == true)},
                         currentApp=${conversionApp ? 'conversion' : (complementsApp or standaloneComplements == true ? 'complements' : (restockApp ? 'restock' : 'nc'))},
@@ -99,6 +99,8 @@
             <nav class="merchant-sidebar-nav" th:if="${conversionApp}" th:aria-label="#{merchant.shell.appnav}">
                 <a th:href="@{/conversion/campaigns}" th:aria-current="${active == 'conversion-list'} ? 'page' : (${active == 'conversion-editor'} ? 'location' : null)" th:text="#{conversion.list}"></a>
                 <a th:href="@{/conversion/campaigns/new}" th:aria-current="${active == 'conversion-new'} ? 'page'" th:text="#{conversion.new}"></a>
+                <a th:href="@{/conversion/campaigns/information}" th:aria-current="${active == 'conversion-information'} ? 'page'"
+                   th:text="#{conversion.info.title}"></a>
             </nav>
             <nav class="merchant-sidebar-nav" th:if="${!complementsApp and !conversionApp}" th:aria-label="#{merchant.nav.label}">
                 <a th:href="@{/admin}" th:classappend="${active == 'overview'} ? ' is-active'" th:aria-current="${active == 'overview'} ? 'page'"><svg th:if="${currentApp == 'nc'}" class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span th:text="#{merchant.nav.overview}">Visão geral</span></a>

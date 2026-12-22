@@ -193,7 +193,7 @@ class ConversionCampaigns {
         requireInstallation(session).changePilotPlan(action, Instant.now());
     }
 
-    private Owner requireOwner(ConversionSession session, boolean write) {
+    Owner requireOwner(ConversionSession session, boolean write) {
         // Serialize campaign writes and revocation on the same store row used by store access blocking.
         var store = requireStore(write ? stores.findByStoreIdForUpdate(session.storeId())
                 : stores.findByStoreId(session.storeId()));

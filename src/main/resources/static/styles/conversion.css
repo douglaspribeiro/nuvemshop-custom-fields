@@ -236,3 +236,54 @@
     font-size: 1.5rem;
     font-weight: 600;
 }
+
+.conversion-information {
+    display: grid;
+    gap: 1rem;
+}
+
+.conversion-information-edit {
+    min-width: 0;
+}
+
+.conversion-information-edit > summary {
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.conversion-information-edit form {
+    margin-top: .75rem;
+}
+
+.conversion-information select,
+.conversion-information input[type="url"] {
+    box-sizing: border-box;
+    min-height: 44px;
+    width: 100%;
+}
+
+.conversion-information-preview {
+    overflow-wrap: anywhere;
+    padding: .75rem;
+    margin-bottom: .75rem;
+    border: 1px solid var(--merchant-line);
+    border-radius: 8px;
+}
+
+.conversion-information-preview h3 {
+    margin: 0 0 .5rem;
+}
+
+.conversion-information-preview p {
+    white-space: pre-wrap;
+}
+
+.conversion-information-preview table {
+    table-layout: fixed;
+    width: 100%;
+}
+
+.conversion-information-preview :is(th, td) {
+    text-align: start;
+    padding: .25rem;
+}

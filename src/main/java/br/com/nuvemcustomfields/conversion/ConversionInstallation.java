@@ -45,7 +45,14 @@ class ConversionInstallation {
 
     enum PilotAction { REQUEST, CONFIRM, CANCEL }
     enum PilotPhase { PREVIEW, PENDING, ACTIVE, CANCEL_SCHEDULED, ENDED }
-    record PilotPlan(PilotPhase phase, Instant periodEnd) {}
+    record PilotPlan(PilotPhase phase, Instant periodEnd) {
+        boolean allowsAccess() {
+            return switch (phase) {
+                case PREVIEW, ACTIVE, CANCEL_SCHEDULED -> true;
+                case PENDING, ENDED -> false;
+            };
+        }
+    }
 
     PilotPlan pilotPlan(Instant now) {
         if (pilotSubscriptionStatus == null) return new PilotPlan(PilotPhase.PREVIEW, null);
@@ -57,10 +64,7 @@ class ConversionInstallation {
     }
 
     boolean pilotAccess(Instant now) {
-        return switch (pilotPlan(now).phase()) {
-            case PREVIEW, ACTIVE, CANCEL_SCHEDULED -> true;
-            case PENDING, ENDED -> false;
-        };
+        return pilotPlan(now).allowsAccess();
     }
 
     void changePilotPlan(PilotAction action, Instant now) {

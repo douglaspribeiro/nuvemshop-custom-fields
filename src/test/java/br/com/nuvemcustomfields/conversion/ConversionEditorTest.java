@@ -227,7 +227,7 @@ class ConversionEditorTest {
         return CampaignCopy.from("Título", "Mensagem", "#ffffff", "#000000");
     }
 
-    private static String render(String view, MockHttpServletRequest request, Map<String, Object> model) {
+    static String render(String view, MockHttpServletRequest request, Map<String, Object> model) {
         var templates = new ClassLoaderTemplateResolver();
         templates.setPrefix("templates/");
         templates.setSuffix(".html");
