@@ -2,6 +2,7 @@ package br.com.nuvemcustomfields.cashback;
 
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -22,9 +23,11 @@ class CashbackInstallController {
     static final String COOKIE = "__Host-cashback-oauth";
     private static final String RETRY = "Não foi possível concluir a instalação. Abra novamente o link de teste.";
     private final CashbackOAuth oauth;
+    private final CashbackPanelProperties panel;
 
-    CashbackInstallController(CashbackOAuth oauth) {
+    CashbackInstallController(CashbackOAuth oauth, CashbackPanelProperties panel) {
         this.oauth = oauth;
+        this.panel = panel;
     }
 
     @GetMapping("/cashback/install")
@@ -58,7 +61,16 @@ class CashbackInstallController {
             if (!oauth.claim(singleParameter(request, "state"), browserNonce(request))) {
                 return reply(HttpStatus.BAD_REQUEST).body(RETRY);
             }
-            oauth.install(code);
+            var installation = oauth.install(code);
+            if (panel.enabled()) {
+                if (request.getSession(false) != null) {
+                    request.changeSessionId();
+                }
+                request.getSession().setAttribute(CashbackPanelAccess.SESSION_KEY, installation);
+                return reply(HttpStatus.SEE_OTHER)
+                        .location(URI.create(request.getContextPath() + CashbackPanelAccess.OWN_PATH))
+                        .header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO)).build();
+            }
             return end(HttpStatus.OK, "Instalação de teste do Nuvem Cashback registrada.");
         } catch (CashbackOAuth.ExchangeFailed ex) {
             return end(HttpStatus.BAD_GATEWAY, RETRY);

@@ -85,6 +85,8 @@ cashback:
     token-key: ${CASHBACK_OAUTH_TOKEN_KEY:}
   webhooks:
     enabled: ${CASHBACK_WEBHOOKS_ENABLED:false}
+  panel:
+    enabled: ${CASHBACK_PANEL_ENABLED:false}
 
 nuvemshop:
   client-id: ${NUVEMSHOP_CLIENT_ID:change-me}

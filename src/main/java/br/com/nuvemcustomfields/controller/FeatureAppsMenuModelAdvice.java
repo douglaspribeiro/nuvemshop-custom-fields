@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.cashback.CashbackPanelAccess;
 import br.com.nuvemcustomfields.properties.FeatureAccessProperties;
 import br.com.nuvemcustomfields.restock.RestockAccess;
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
@@ -13,10 +14,19 @@ public class FeatureAppsMenuModelAdvice {
     private final FeatureAccessProperties features;
 
     private final RestockAccess restock;
+    private final CashbackPanelAccess cashback;
 
-    public FeatureAppsMenuModelAdvice(FeatureAccessProperties features, RestockAccess restock) {
+    public FeatureAppsMenuModelAdvice(FeatureAccessProperties features, RestockAccess restock, CashbackPanelAccess cashback) {
         this.restock = restock;
         this.features = features;
+        this.cashback = cashback;
+    }
+
+    @ModelAttribute("cashbackPanelVisible")
+    public boolean cashbackPanelVisible(HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return (path.equals("/admin") || path.startsWith("/admin/")) && !path.equals(CashbackPanelAccess.PATH)
+                && cashback.check(request.getSession(false)) == CashbackPanelAccess.Decision.ALLOWED;
     }
 
     @ModelAttribute("standaloneComplements")

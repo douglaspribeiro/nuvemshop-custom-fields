@@ -8,8 +8,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import jakarta.servlet.http.Cookie;
 import java.net.URI;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -18,7 +20,8 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 class CashbackInstallControllerTest {
     private final CashbackOAuth oauth = mock(CashbackOAuth.class);
-    private final CashbackInstallController controller = new CashbackInstallController(oauth);
+    private final CashbackInstallController controller =
+            new CashbackInstallController(oauth, new CashbackPanelProperties(false, Map.of()));
 
     @BeforeEach
     void allowTestOrigin() {
@@ -110,6 +113,27 @@ class CashbackInstallControllerTest {
         assertThat(response.getHeaders().getFirst(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
         assertThat(controller.callback(request).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         verify(oauth).install("code");
+    }
+
+    @Test
+    void panelAuthorizationRotatesAnExistingSessionWithoutChangingItsOtherAppIdentity() {
+        var request = callback();
+        var session = request.getSession();
+        session.setAttribute(AdminSessionInterceptor.STORE_SESSION_KEY, 992L);
+        String oldId = session.getId();
+        var installation = new CashbackOAuth.Installation("721", 991L, 2L);
+        when(oauth.claim("state", "browser")).thenReturn(true);
+        when(oauth.install("code")).thenReturn(installation);
+        var enabled = new CashbackInstallController(oauth, new CashbackPanelProperties(true, Map.of()));
+
+        var response = enabled.callback(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SEE_OTHER);
+        assertThat(session.getId()).isNotEqualTo(oldId);
+        assertThat(session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY)).isEqualTo(992L);
+        assertThat(session.getAttribute(CashbackPanelAccess.SESSION_KEY)).isEqualTo(installation);
+        assertThat(response.getHeaders().getLocation()).isEqualTo(URI.create("/cashback/panel"));
+        assertThat(response.getHeaders().getFirst(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
     }
 
     private static MockHttpServletRequest request() {

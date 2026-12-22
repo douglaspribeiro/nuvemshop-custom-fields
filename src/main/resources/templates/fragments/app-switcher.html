@@ -6,8 +6,9 @@
     <details class="apps-switcher">
         <summary class="apps-switcher-trigger">
             <img th:if="${current == 'nc'}" th:src="@{/images/logo.gif}" width="24" height="24" alt="">
-            <span th:unless="${current == 'nc'}" class="apps-icon" aria-hidden="true" th:text="${current == 'complements' ? '◇' : (current == 'restock' ? '♧' : '▤')}">▤</span>
-            <span class="apps-switcher-current" th:text="${current == 'complements'} ? #{complements.title} : (${current == 'restock'} ? #{complements.restock} : #{complements.nc})">Campos Personalizados</span>
+            <span th:if="${current == 'cashback'}" class="apps-icon cashback-icon" aria-hidden="true"></span>
+            <span th:unless="${current == 'nc' or current == 'cashback'}" class="apps-icon" aria-hidden="true" th:text="${current == 'complements' ? '◇' : (current == 'restock' ? '♧' : '▤')}">▤</span>
+            <span class="apps-switcher-current" th:text="${current == 'cashback'} ? #{cashback.panel.name} : (${current == 'complements'} ? #{complements.title} : (${current == 'restock'} ? #{complements.restock} : #{complements.nc}))">Campos Personalizados</span>
             <span class="apps-chevron" aria-hidden="true">⌄</span>
         </summary>
         <nav class="apps-switcher-menu" th:aria-label="#{merchant.shell.apps}">
@@ -21,6 +22,12 @@
                 <span class="apps-icon" aria-hidden="true">◇</span>
                 <span class="apps-row-name" th:text="#{complements.title}">Complementos de Produto</span>
                 <small th:text="${current == 'complements'} ? #{complements.current} : #{complements.open}">Abrir</small>
+            </a>
+            <a th:if="${cashbackPanelVisible == true}" th:href="@{/admin/apps/cashback}" class="apps-row" data-app-theme="cashback"
+               th:aria-current="${current == 'cashback'} ? 'true'">
+                <span class="apps-icon cashback-icon" aria-hidden="true"></span>
+                <span class="apps-row-name" th:text="#{cashback.panel.name}">Nuvem Cashback</span>
+                <small th:text="${current == 'cashback'} ? #{complements.current} : #{complements.open}">Abrir</small>
             </a>
             <details class="apps-discover" data-app-theme="favorites">
                 <summary><span class="apps-icon" aria-hidden="true">♡</span><span th:text="#{complements.favorites}">Favoritos</span><small th:text="#{merchant.shell.discover}">Conhecer</small></summary>

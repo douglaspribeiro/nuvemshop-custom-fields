@@ -26,3 +26,16 @@
     --app-accent-hover: #19436d;
     --app-accent-tint: #e8f1fb;
 }
+
+[data-app-theme="cashback"],
+:where(.merchant-topbar[data-app-theme="cashback"]) ~ * {
+    --app-accent: #176348;
+    --app-accent-hover: #104e39;
+    --app-accent-tint: #e5f4eb;
+}
+
+.cashback-icon::before { content:"↶"; }
+.cashback-directory-card h2 .cashback-icon,
+.merchant-nav a[data-app-theme="cashback"] { color:var(--app-accent-hover); }
+.cashback-panel .page-header h1 { color:var(--app-accent-hover); }
+.cashback-panel .panel { max-width:640px; border-inline-start:4px solid var(--app-accent); }
