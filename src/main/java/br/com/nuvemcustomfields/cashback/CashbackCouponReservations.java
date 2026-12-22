@@ -45,9 +45,25 @@ final class CashbackCouponReservations {
     }
 
     Optional<CartQuote> requote(Shop shop, String checkoutProof) {
-        return cartPlatform(shop).flatMap(platform -> verifiedCart(platform, shop, checkoutProof))
-                .map(cart -> new CartQuote(cart.revision(), cart.intent().currency(),
-                        cart.availableAfterReplacement(), cart.applicable()));
+        return cartPlatform(shop).flatMap(platform -> verifiedCart(platform, shop, checkoutProof)
+                .flatMap(cart -> requote(platform, cart)));
+    }
+
+    private Optional<CartQuote> requote(CartPlatform platform, CartChange cart) {
+        var applicable = cart.applicable();
+        if (cart.previous() != null) {
+            var previous = previousReservation(platform, cart);
+            if (previous.isEmpty()) {
+                return Optional.empty();
+            }
+            if (incompatible(cart, previous.get(), applicable)) {
+                retirePrevious(platform, cart, previous.get());
+                // A new offer needs a fresh checkout after removal and must stay unavailable while pending.
+                applicable = BigDecimal.ZERO.setScale(applicable.scale());
+            }
+        }
+        return Optional.of(new CartQuote(cart.revision(), cart.intent().currency(),
+                cart.availableAfterReplacement(), applicable));
     }
 
     Result applyCart(Shop shop, String checkoutProof) {
@@ -65,25 +81,27 @@ final class CashbackCouponReservations {
         }
         var cart = verified.get();
         var intent = cart.intent();
-        if (intent.requested().signum() == 0 || intent.requested().compareTo(cart.applicable()) != 0) {
+        var applicable = cart.applicable();
+        boolean approved = applicable.signum() > 0 && intent.requested().compareTo(applicable) == 0;
+        if (cart.previous() != null) {
+            var previous = previousReservation(platform, cart);
+            if (previous.isEmpty()) {
+                return Result.of(Status.CHANGED);
+            }
+            boolean invalid = incompatible(cart, previous.get(), applicable);
+            if ((invalid || approved) && !retirePrevious(platform, cart, previous.get())) {
+                return Result.of(Status.PENDING);
+            }
+            if (invalid && !previous.get().closed()) {
+                // Removing the old coupon changed the checkout. Obtain a new quote before issuing.
+                return Result.of(Status.CHANGED);
+            }
+        }
+        if (!approved) {
             return Result.of(Status.CHANGED);
         }
 
         try {
-            if (cart.previous() != null) {
-                var previous = platform.store().get(cart.previous()).map(Current::reservation);
-                if (previous.isEmpty() || !sameCart(intent, previous.get())
-                        || !Objects.equals(cart.expectedCoupon(), previous.get().coupon())) {
-                    return Result.of(Status.CHANGED);
-                }
-                if (!previous.get().closed()) {
-                    if (!platform.retireForCart(cart)) {
-                        return Result.of(Status.PENDING);
-                    }
-                    platform.store().close(cart.previous());
-                }
-            }
-
             var reserved = platform.store().prepare(intent);
             if (reserved.isEmpty()) {
                 return Result.of(Status.CHANGED);
@@ -110,6 +128,33 @@ final class CashbackCouponReservations {
 
     private Optional<CartChange> verifiedCart(CartPlatform platform, Shop shop, String proof) {
         return platform.verifyCart(shop, proof).filter(cart -> shop.equals(cart.intent().key().shop()));
+    }
+
+    private Optional<Reservation> previousReservation(CartPlatform platform, CartChange cart) {
+        return platform.store().get(cart.previous()).map(Current::reservation)
+                .filter(previous -> sameCart(cart.intent(), previous)
+                        && Objects.equals(cart.expectedCoupon(), previous.coupon()));
+    }
+
+    private static boolean incompatible(CartChange cart, Reservation previous, BigDecimal applicable) {
+        var terms = previous.terms();
+        return terms.discount().compareTo(applicable) > 0
+                || terms.minimumBase().compareTo(cart.intent().eligibleBase()) > 0;
+    }
+
+    private boolean retirePrevious(CartPlatform platform, CartChange cart, Reservation previous) {
+        try {
+            if (previous.closed()) {
+                return true;
+            }
+            if (platform.retireForCart(cart)) {
+                platform.store().close(previous.key());
+                return true;
+            }
+        } catch (CouponUnavailable unavailable) {
+            return false;
+        }
+        return false;
     }
 
     private static boolean sameCart(Intent intent, Reservation reservation) {
@@ -321,7 +366,8 @@ final class CashbackCouponReservations {
     enum CartApplication { APPLIED, CHANGED, UNKNOWN }
 
     interface CartPlatform extends Platform {
-        // Read an authorized cart snapshot. Application proofs bind the approved quote and current revision.
+        // Verify a current cart snapshot authorized to remove its ineligible Cashback coupon.
+        // Application proofs also bind the approved quote and current revision.
         // Include only eligible products net of discounts that remain, and only reclaimable balance from this cart.
         Optional<CartChange> verifyCart(Shop shop, String checkoutProof);
 

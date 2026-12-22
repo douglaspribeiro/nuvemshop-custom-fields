@@ -311,6 +311,58 @@ class CashbackCouponReservationsTest {
     }
 
     @Test
+    void requoteRemovesAnAppliedCashbackCouponWhenAPromotionMakesItIncompatible() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        nuvem.cartProofs.put("incompatible",
+                change(NUVEM, "150", "0", original.key(), issued.coupon(), false));
+
+        var quote = service.requote(NUVEM, "incompatible").orElseThrow();
+
+        assertThat(quote.applicable()).isZero();
+        assertThat(nuvem.cartCoupon).isNull();
+        assertThat(nuvem.coupons).isEmpty();
+        assertThat(nuvem.rows.get(original.key()).closed()).isTrue();
+        assertThat(nuvem.issueCalls).hasValue(1);
+    }
+
+    @Test
+    void keepsAnIncompatibleCouponHoldWhenRetirementIsUncertainAndRetriesSafely() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        nuvem.canRetire = false;
+        nuvem.cartProofs.put("reduced", change(NUVEM, "40", "20", original.key(), issued.coupon(), true));
+
+        assertThat(service.requote(NUVEM, "reduced").orElseThrow().applicable()).isZero();
+        assertThat(service.applyCart(NUVEM, "reduced").status()).isEqualTo(PENDING);
+        assertThat(nuvem.rows.get(original.key()).closed()).isFalse();
+        assertThat(nuvem.coupons.keySet()).containsExactly(original.key());
+
+        nuvem.canRetire = true;
+        assertThat(service.applyCart(NUVEM, "reduced").status()).isEqualTo(CHANGED);
+        assertThat(nuvem.rows.get(original.key()).closed()).isTrue();
+        assertThat(nuvem.cartCoupon).isNull();
+        assertThat(nuvem.coupons).isEmpty();
+        assertThat(nuvem.issueCalls).hasValue(1);
+    }
+
+    @Test
+    void doesNotRetireAnUnrelatedCouponDuringRequoteEvenIfCashbackIsIncompatible() {
+        nuvem.cartCoupon = "external-coupon";
+        nuvem.cartProofs.put("incompatible",
+                change(NUVEM, "150", "0", null, nuvem.cartCoupon, false));
+
+        assertThat(service.requote(NUVEM, "incompatible").orElseThrow().applicable()).isZero();
+        assertThat(service.applyCart(NUVEM, "incompatible").status()).isEqualTo(CHANGED);
+        assertThat(nuvem.cartCoupon).isEqualTo("external-coupon");
+        assertThat(nuvem.rows).isEmpty();
+    }
+
+    @Test
     void replacesThePriorDiscountAndReservationAfterAnIncreaseWithoutDuplicatingOnRetry() {
         var original = intent(NUVEM, REQUEST, CART, BRL, "20");
         nuvem.proofs.put("original", original);
