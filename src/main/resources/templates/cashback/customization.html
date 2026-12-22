@@ -1,0 +1,95 @@
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="customization"
+          th:with="manageUrl=${cashbackStandalone == true} ? @{/cashback/panel/manage} : @{/admin/apps/cashback/manage}">
+    <section class="panel" aria-labelledby="cashback-appearance-title" data-cashback-editor
+             th:attr="data-locale=${#locale.language},data-currency=${cashbackRule != null ? cashbackRule.settings().currency() : store?.storeCurrency}">
+        <h2 id="cashback-appearance-title" th:text="#{cashback.custom.appearance}"></h2>
+        <div class="cashback-management-fields">
+            <form method="post" th:action="${manageUrl}">
+                <input type="hidden" name="csrf" th:value="${cashbackWidgetCsrf}">
+                <input type="hidden" name="action" value="appearance">
+                <label>
+                    <span th:text="#{cashback.custom.color}"></span>
+                    <input name="widgetColor" type="color" th:value="${cashbackCustomization.color()}" data-cashback-color>
+                </label>
+                <button class="button primary" type="submit" th:text="#{cashback.custom.saveColor}"></button>
+            </form>
+            <div data-cashback-preview hidden>
+                <h3 th:text="#{cashback.custom.preview}"></h3>
+                <div class="cashback-widget-preview">
+                    <strong>Cashback</strong>
+                    <div class="cashback-widget-preview-balances">
+                        <span data-cashback-preview-amount></span>
+                        <span data-cashback-preview-amount></span>
+                        <span data-cashback-preview-amount></span>
+                    </div>
+                    <button type="button" tabindex="-1" aria-disabled="true" class="button primary"
+                            data-cashback-preview-button></button>
+                </div>
+            </div>
+        </div>
+    </section>
+    <section class="panel" aria-labelledby="cashback-notification-title">
+        <h2 id="cashback-notification-title" th:text="#{cashback.custom.notifications}"></h2>
+        <p th:text="#{cashback.custom.notificationHelp}"></p>
+        <details th:each="trigger : ${cashbackCustomization.triggers()}">
+            <summary th:text="#{${'cashback.custom.event.' + trigger.name()}}"></summary>
+            <div class="cashback-management-fields">
+                <form th:each="language : ${ {'pt','es'} }" method="post" th:action="${manageUrl}"
+                      th:with="saved=${cashbackCustomization.find(trigger, language)},
+                               key=${'cashback.custom.default.' + trigger.name() + '.' + language}">
+                    <input type="hidden" name="csrf" th:value="${cashbackWidgetCsrf}">
+                    <input type="hidden" name="action" value="notification">
+                    <input type="hidden" name="trigger" th:value="${trigger.name()}">
+                    <input type="hidden" name="language" th:value="${language}">
+                    <fieldset>
+                        <legend th:text="#{${'cashback.custom.language.' + language}}"></legend>
+                        <label class="cashback-inline-option">
+                            <input type="checkbox" name="selected" value="true" th:checked="${saved?.selected() == true}">
+                            <span th:text="#{cashback.custom.selectTrigger}"></span>
+                        </label>
+                        <label>
+                            <span th:text="#{cashback.custom.subject}"></span>
+                            <input type="text" name="subject" th:value="${saved != null} ? ${saved.subject()} : #{${key + '.subject'}}"
+                                   maxlength="160" required>
+                        </label>
+                        <label>
+                            <span th:text="#{cashback.custom.body}"></span>
+                            <textarea name="body" rows="4" maxlength="2000" required
+                                      th:text="${saved != null} ? ${saved.body()} : #{${key + '.body'}}"></textarea>
+                        </label>
+                        <p>
+                            <span th:text="#{cashback.custom.variables}"></span>
+                            <code th:each="token : ${trigger.placeholders()}" th:text="${token}"></code>
+                        </p>
+                        <button class="button primary" type="submit" th:text="#{cashback.custom.saveTemplate}"></button>
+                    </fieldset>
+                </form>
+            </div>
+        </details>
+    </section>
+    <section class="panel" aria-labelledby="cashback-service-title">
+        <h2 id="cashback-service-title" th:text="#{cashback.custom.service}"></h2>
+        <details id="cashback-plan">
+            <summary th:text="#{cashback.custom.plan}"></summary>
+            <p th:text="#{cashback.custom.planStatus}"></p>
+            <a href="#cashback-results" th:text="#{cashback.custom.cycle}"></a>
+        </details>
+        <details id="cashback-renewal">
+            <summary th:text="#{cashback.custom.renewal}"></summary>
+            <p th:text="#{cashback.custom.renewalStatus}"></p>
+        </details>
+        <details id="cashback-payment">
+            <summary th:text="#{cashback.custom.payment}"></summary>
+            <p th:text="#{cashback.custom.paymentStatus}"></p>
+        </details>
+        <details id="cashback-help">
+            <summary th:text="#{cashback.custom.help}"></summary>
+            <p th:text="#{cashback.custom.helpCopy}"></p>
+            <ul>
+                <li><a href="#cashback-widget-title" th:text="#{cashback.dashboard.widget}"></a></li>
+                <li><a href="#cashback-rule-title" th:text="#{cashback.manage.rules}"></a></li>
+                <li><a href="#cashback-wallet-title" th:text="#{cashback.manage.wallet}"></a></li>
+            </ul>
+        </details>
+    </section>
+</th:block>
