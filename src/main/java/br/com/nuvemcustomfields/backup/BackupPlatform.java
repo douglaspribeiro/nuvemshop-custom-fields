@@ -57,7 +57,14 @@ public interface BackupPlatform {
         }
     }
 
-    record Target(Item existing, String guard, boolean ambiguous) { }
+    record Guard(Map<Ref, String> linkRevisions, Set<Ref> keyConflicts) {
+        public Guard {
+            linkRevisions = Map.copyOf(linkRevisions);
+            keyConflicts = Set.copyOf(keyConflicts);
+        }
+    }
+
+    record Target(Item existing, Guard guard) { }
 
     record OperationId(Installation installation, String snapshot, String request) { }
     record Mutation(OperationId operation, Action action, Item desired, Target expected) { }
@@ -71,10 +78,18 @@ public interface BackupPlatform {
     Capability capability(Entity entity, Action action);
     Page readPage(Entity entity, String cursor);
 
-    /** Resolve by identity, checking natural-key collisions and all resolved links in this installation. */
+    /**
+     * Resolve by identity within the authenticated installation. Report conflicting owners of the
+     * proposed natural keys and the revisions of every resolved link. Use a null guard if identity,
+     * key ownership or the linked state cannot be established.
+     */
     Target inspect(Item desired);
 
-    /** Atomically match the expected guard and write, including absence/collisions on creation. */
+    /**
+     * Atomically compare the target revision or absence, relevant link revisions and natural-key
+     * ownership before writing. Return REJECTED if any condition fails. A preceding inspect call
+     * does not satisfy this guarantee.
+     */
     WriteResult write(Mutation mutation);
 
     /** Establish the exact effect of an exception, a lost response or an ambiguous upstream status. */

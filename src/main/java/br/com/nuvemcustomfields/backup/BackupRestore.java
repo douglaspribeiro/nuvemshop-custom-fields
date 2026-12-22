@@ -78,7 +78,7 @@ public final class BackupRestore {
         }
         Target target = platform.inspect(desired);
         Action action = target.existing() == null ? Action.RECREATE : Action.UPDATE;
-        if (target.ambiguous() || target.guard() == null) {
+        if (!hasSafeTarget(target, desired)) {
             return new Preview(operation, Status.CONFLICT, action, null, desired);
         }
         if (!canWrite(platform, action, desired)) {
@@ -214,6 +214,19 @@ public final class BackupRestore {
             links.put(link.getKey(), List.copyOf(resolved));
         }
         return links;
+    }
+
+    private boolean hasSafeTarget(Target target, Item desired) {
+        Guard guard = target.guard();
+        if (guard == null || !guard.keyConflicts().isEmpty()) {
+            return false;
+        }
+        Item existing = target.existing();
+        if (existing != null && (existing.revision() == null || existing.revision().isBlank())) {
+            return false;
+        }
+        return desired.links().values().stream().flatMap(List::stream)
+                .allMatch(ref -> !guard.linkRevisions().getOrDefault(ref, "").isBlank());
     }
 
     private boolean canWrite(BackupPlatform platform, Action action, Item desired) {

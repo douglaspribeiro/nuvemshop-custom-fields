@@ -13,7 +13,9 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -213,27 +215,83 @@ class BackupContractTest {
         assertEquals(0, a.writes);
     }
 
+    enum ChangeTiming { BEFORE_CONFIRMATION, INSIDE_WRITE }
+
+    private static Stream<Arguments> raceMatrix() {
+        return Stream.of("BR", "ES-MX").flatMap(market -> Stream.of(ChangeTiming.values())
+                .map(timing -> Arguments.of(market, timing)));
+    }
+
+    private static Stream<Arguments> collisionMatrix() {
+        return raceMatrix().flatMap(row -> Stream.of(CATEGORY, PRODUCT, PAGE, VARIANT, COUPON)
+                .map(ref -> Arguments.of(row.get()[0], row.get()[1], ref)));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"BR", "ES-MX"})
-    void preventsStaleWritesAndAmbiguousRestoration(String market) {
+    @MethodSource("raceMatrix")
+    void preventsStaleTargetWrites(String market, ChangeTiming timing) {
         Fixture api = new Fixture(market);
         BackupRestore restore = new BackupRestore(api.snapshot(), api.clock);
-        api.ambiguous = true;
-        for (Ref ref : List.of(CATEGORY, PRODUCT, PAGE, VARIANT, COUPON)) {
-            assertEquals(CONFLICT, restore.preview(api, ref.id(), ref).status());
-        }
-        api.ambiguous = false;
-        var preview = restore.preview(api, "stale", VARIANT);
+        var preview = restore.preview(api, "variant", VARIANT);
+        assertEquals(READY, preview.status());
+
         Item item = api.items.get(VARIANT);
-        api.items.put(VARIANT, replace(item, VARIANT, "other-write", Map.of("stock", "99"), item.links(), null));
+        Item changed = replace(item, VARIANT, "other-write", Map.of("stock", "99"), item.links(), null);
+        api.change(timing, () -> api.items.put(VARIANT, changed));
         assertEquals(NEEDS_PREVIEW, restore.confirm(api, preview).status());
-        assertEquals("99", api.items.get(VARIANT).fields().get("stock"));
+        assertEquals(changed, api.items.get(VARIANT));
+        assertNoWrite(api, timing);
+    }
+
+    @ParameterizedTest
+    @MethodSource("raceMatrix")
+    void preventsProductRecreationWhenLinkedCategoryChangesUnderTheSameId(String market, ChangeTiming timing) {
+        Fixture api = new Fixture(market);
+        BackupRestore restore = new BackupRestore(api.snapshot(), api.clock);
+        api.items.remove(PRODUCT);
+        var preview = restore.preview(api, "product", PRODUCT);
+        assertEquals(READY, preview.status());
+        assertEquals(Action.RECREATE, preview.action());
+
+        Item category = api.items.get(CATEGORY);
+        Item moved = replace(category, CATEGORY, "moved", category.fields(), Map.of(), null);
+        api.change(timing, () -> api.items.put(CATEGORY, moved));
+        assertEquals(NEEDS_PREVIEW, restore.confirm(api, preview).status());
+        assertEquals(moved, api.items.get(CATEGORY));
+        assertEquals(1, api.items.values().stream().filter(item -> item.ref().equals(CATEGORY)).count());
+        assertFalse(api.items.keySet().stream().anyMatch(ref -> ref.entity() == Entity.PRODUCT));
+        assertNoWrite(api, timing);
+
+        var fresh = restore.preview(api, "product-fresh", PRODUCT);
+        assertEquals(READY, fresh.status());
+        var result = restore.confirm(api, fresh);
+        assertEquals(COMPLETE, result.status());
+        assertEquals(List.of(CATEGORY), result.observed().links().get("categories"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("collisionMatrix")
+    void refusesNewNaturalKeyCollisionsWithoutChangingTheOtherItem(String market, ChangeTiming timing, Ref ref) {
+        Fixture api = new Fixture(market);
+        BackupRestore restore = new BackupRestore(api.snapshot(), api.clock);
+        Item original = api.items.remove(ref);
+        var preview = restore.preview(api, "recreate", ref);
+        assertEquals(READY, preview.status());
+        assertEquals(Action.RECREATE, preview.action());
+
+        Ref foreignRef = new Ref(ref.entity(), "foreign");
+        Item foreign = replace(original, foreignRef, "other-item", original.fields(), original.links(), null);
+        api.change(timing, () -> api.items.put(foreignRef, foreign));
+        assertEquals(NEEDS_PREVIEW, restore.confirm(api, preview).status());
+        assertEquals(foreign, api.items.get(foreignRef));
+        assertFalse(api.items.containsKey(ref));
+        assertNoWrite(api, timing);
+        assertEquals(CONFLICT, restore.preview(api, "new-preview", ref).status());
+    }
+
+    private static void assertNoWrite(Fixture api, ChangeTiming timing) {
         assertEquals(0, api.writes);
-        api.raceAtWrite = true;
-        var newPreview = restore.preview(api, "fresh", VARIANT);
-        assertEquals(NEEDS_PREVIEW, restore.confirm(api, newPreview).status());
-        assertEquals("99", api.items.get(VARIANT).fields().get("stock"));
-        assertEquals(0, api.writes);
+        assertEquals(timing == ChangeTiming.INSIDE_WRITE ? 1 : 0, api.writeCalls);
     }
 
     @ParameterizedTest
@@ -307,11 +365,10 @@ class BackupContractTest {
         boolean active = true;
         boolean documentedOnly;
         boolean extendedCoverage;
-        boolean ambiguous;
         boolean failPage;
         boolean throttled;
         boolean loseResponse;
-        boolean raceAtWrite;
+        Runnable concurrentChange;
         boolean transformMedia;
         boolean reconciliationAvailable = true;
         Ref uncertain;
@@ -380,19 +437,63 @@ class BackupContractTest {
             return new Page(rows, null);
         }
 
-        @Override
-        public Target inspect(Item desired) {
-            Ref destination = automaticallyCreated.getOrDefault(desired.ref(), desired.ref());
-            Item existing = items.get(destination);
-            boolean linksMissing = desired.links().values().stream().flatMap(List::stream)
-                    .anyMatch(ref -> !items.containsKey(ref));
-            return new Target(existing, existing == null ? "missing" : existing.revision(), ambiguous || linksMissing);
+        void change(ChangeTiming timing, Runnable change) {
+            if (timing == ChangeTiming.BEFORE_CONFIRMATION) {
+                change.run();
+            } else {
+                concurrentChange = change;
+            }
         }
 
         @Override
-        public WriteResult write(Mutation mutation) {
+        public synchronized Target inspect(Item desired) {
+            Ref destination = automaticallyCreated.getOrDefault(desired.ref(), desired.ref());
+            Item existing = items.get(destination);
+            Map<Ref, String> linkRevisions = new HashMap<>();
+            for (List<Ref> refs : desired.links().values()) {
+                for (Ref ref : refs) {
+                    Item link = items.get(ref);
+                    if (link == null || link.revision() == null) {
+                        return new Target(existing, null);
+                    }
+                    linkRevisions.put(ref, link.revision());
+                }
+            }
+
+            Set<Ref> conflicts = new HashSet<>();
+            Optional<String> key = naturalKey(desired);
+            if (key.isPresent()) {
+                for (Item candidate : items.values()) {
+                    if (candidate.ref().entity() == destination.entity() && !candidate.ref().equals(destination)
+                            && key.equals(naturalKey(candidate))) {
+                        conflicts.add(candidate.ref());
+                    }
+                }
+            }
+            return new Target(existing, new Guard(linkRevisions, conflicts));
+        }
+
+        private Optional<String> naturalKey(Item item) {
+            String key = switch (item.ref().entity()) {
+                case PRODUCT, CATEGORY, PAGE -> item.fields().get("handle");
+                case COUPON -> item.fields().get("code");
+                case VARIANT -> item.fields().get("sku");
+                default -> null;
+            };
+            return Optional.ofNullable(key).filter(value -> !value.isBlank())
+                    .map(value -> value.toLowerCase(Locale.ROOT));
+        }
+
+        @Override
+        public synchronized WriteResult write(Mutation mutation) {
             writeCalls++;
-            if (raceAtWrite || !inspect(mutation.desired()).equals(mutation.expected())) {
+            if (concurrentChange != null) {
+                Runnable change = concurrentChange;
+                concurrentChange = null;
+                change.run();
+            }
+            Target current = inspect(mutation.desired());
+            if (!current.equals(mutation.expected())) {
                 return new WriteResult(Outcome.REJECTED, null, null);
             }
             if (throttled) {
