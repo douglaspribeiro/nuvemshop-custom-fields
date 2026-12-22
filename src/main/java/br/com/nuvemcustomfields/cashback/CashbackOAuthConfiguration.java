@@ -35,6 +35,11 @@ class CashbackOAuthConfiguration {
                 clientId, secret, origin, expectedScopes, new CashbackTokenEncryption(tokenKey, random));
     }
 
+    @Bean
+    CashbackRules cashbackRules(JdbcTemplate db, CashbackOAuth oauth) {
+        return new CashbackRules(db, Clock.systemUTC(), oauth.clientId());
+    }
+
     static RestClient boundedClient(RestClient.Builder client) {
         var requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
