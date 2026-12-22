@@ -37,17 +37,19 @@ class CashbackRedemptionSettlementTest {
     }
 
     @Test
-    void expiredSweepUsesCursorAndReleasesOnlyAfterDefinitiveClosure() {
+    void expiredSweepKeepsOriginalGenerationUntilDefinitiveClosure() {
         when(platform.supports(SHOP)).thenReturn(true);
         when(platform.store()).thenReturn(store);
         when(store.expired(SHOP, 7, NOW, null, 1)).thenReturn(List.of(KEY));
         var closure = new Closed(KEY, "coupon");
-        when(platform.observe(KEY)).thenReturn(new Pending(), closure);
+        var newGeneration = new Key(SHOP, 8, KEY.request());
+        when(platform.observe(KEY)).thenReturn(new Pending(), new Closed(newGeneration, "coupon"), closure);
         when(store.release(closure)).thenReturn(RELEASED);
 
         assertThat(service.reconcileExpired(SHOP, 7, null, 1)).isEqualTo(new Sweep(List.of(PENDING), KEY.request()));
+        assertThat(service.reconcileExpired(SHOP, 7, null, 1)).isEqualTo(new Sweep(List.of(REVIEW), KEY.request()));
         verify(store, never()).release(any());
-        assertThat(service.reconcile(KEY)).isEqualTo(RELEASED);
+        assertThat(service.reconcileExpired(SHOP, 7, null, 1)).isEqualTo(new Sweep(List.of(RELEASED), KEY.request()));
         verify(store).release(closure);
     }
 

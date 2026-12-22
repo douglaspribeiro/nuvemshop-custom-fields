@@ -49,7 +49,7 @@ final class CashbackRedemptionSettlement {
         }
     }
 
-    // Bounded sweep for an authorized installation. Abandonment can also be reconciled by key.
+    // The internal caller selects the original generation, including after uninstall or reinstall.
     Sweep reconcileExpired(Shop shop, long generation, UUID after, int limit) {
         if (generation < 1 || limit < 1 || limit > 50) {
             throw new IllegalArgumentException("Limite ou geração de conciliação inválida");
@@ -116,6 +116,7 @@ final class CashbackRedemptionSettlement {
 
     interface Platform {
         boolean supports(Shop shop);
+        // If the adapter cannot prove what happened in this generation, it must report uncertainty.
         Evidence observe(Key key) throws CouponUnavailable;
         Store store();
     }

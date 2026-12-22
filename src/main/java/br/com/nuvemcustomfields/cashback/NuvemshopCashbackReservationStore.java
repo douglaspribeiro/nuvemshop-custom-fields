@@ -253,9 +253,7 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
         Key key = proof.key();
         return inScope(key, () -> {
             var installation = installation(key);
-            if (!lockInstallation(installation)) {
-                return Optional.of(Outcome.REVIEW);
-            }
+            // Terminal evidence can close a historical reservation under its own row lock.
             var stored = readStored(key, installation);
             if (stored.isEmpty() || !Objects.equals(proof.coupon(), stored.get().reservation().coupon())
                     || "CONSUMED".equals(stored.get().state())) {
@@ -276,8 +274,6 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
         }
         return db.query("""
                 SELECT r.reservation_id FROM cashback_redemptions r
-                JOIN cashback_installations i ON i.client_id = r.client_id AND i.store_id = r.store_id
-                    AND i.generation = r.generation AND i.revoked_at IS NULL
                 WHERE r.client_id = ? AND r.store_id = ? AND r.generation = ?
                     AND r.checkout_cart IS NOT NULL AND r.coupon_closed_at IS NULL
                     AND r.state IN ('RESERVED', 'INVALIDATED') AND r.coupon_expires_at <= ?

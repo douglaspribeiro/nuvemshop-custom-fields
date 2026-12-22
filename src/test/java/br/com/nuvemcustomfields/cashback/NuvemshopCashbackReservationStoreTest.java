@@ -273,7 +273,6 @@ class NuvemshopCashbackReservationStoreTest {
 
     @Test
     void releasesASealedAbandonedReservationWithoutRestoringOrDebitingCredit() throws SQLException {
-        activeInstallation();
         storedReservation("INVALIDATED", "coupon", NOW);
         when(db.update(contains("SET coupon_closed_at"), eq(TIME), eq(APP), eq(SHOP), eq(GENERATION),
                 eq(REQUEST.toString()))).thenReturn(1);
@@ -287,14 +286,33 @@ class NuvemshopCashbackReservationStoreTest {
     }
 
     @Test
-    void refusesSettlementForARevokedGenerationAndPaymentFromAnotherPlatform() {
+    void refusesDebitForARevokedGenerationAndClosureFromAnotherPlatform() {
         when(db.query(contains("FROM cashback_installations"), anyMapper(), eq(APP), eq(SHOP)))
                 .thenReturn(List.of(false));
         assertThat(store.consume(payment("coupon", NOW), NOW)).isEqualTo(REVIEW);
-        assertThat(store.release(new Closed(KEY, "coupon"))).isEqualTo(REVIEW);
         var other = new Key(new Shop(Kind.SHOPIFY, APP, "991"), GENERATION, REQUEST);
         assertThat(store.release(new Closed(other, "coupon"))).isEqualTo(UNAVAILABLE);
         verify(db, never()).query(contains("SELECT customer_id, checkout_cart"), anyMapper(), any(Object[].class));
+    }
+
+    @Test
+    void findsAndClosesTheOriginalReservationAfterReinstallation() throws SQLException {
+        var newGeneration = new Key(KEY.shop(), GENERATION + 1, REQUEST);
+        when(db.query(argThat(sql -> sql.contains("SELECT r.reservation_id")
+                        && !sql.contains("cashback_installations") && sql.contains("r.generation = ?")),
+                anyMapper(), eq(APP), eq(SHOP), eq(GENERATION), eq(TIME), eq(""), eq(10)))
+                .thenReturn(List.of(KEY));
+        storedReservation("INVALIDATED", "coupon", NOW);
+        when(db.update(contains("SET coupon_closed_at"), eq(TIME), eq(APP), eq(SHOP), eq(GENERATION),
+                eq(REQUEST.toString()))).thenReturn(1);
+
+        assertThat(store.expired(KEY.shop(), GENERATION, NOW, null, 10)).containsExactly(KEY);
+        assertThat(store.release(new Closed(newGeneration, "coupon"))).isEqualTo(REVIEW);
+        assertThat(store.release(new Closed(KEY, "coupon"))).isEqualTo(RELEASED);
+        verify(db, never()).query(contains("FROM cashback_installations"), anyMapper(), any(Object[].class));
+        verify(db, never()).update(contains("SET coupon_closed_at"), eq(TIME), eq(APP), eq(SHOP),
+                eq(GENERATION + 1), eq(REQUEST.toString()));
+        verify(db, never()).update(contains("UPDATE cashback_credits"), any(Object[].class));
     }
 
     private static Paid payment(String coupon, Instant paidAt) {
