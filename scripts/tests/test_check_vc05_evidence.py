@@ -38,7 +38,7 @@ def example(mode):
         "selection": selection,
         "single": purchase({"offer": 500}),
         "stacked": {**purchase({"offer": 500, "coupon": 100}), "competing_promotion": "coupon"},
-        "removal": {"removed": removed, "cart": quote(remaining, {})},
+        "removal": {"removed": removed, "cart": quote(remaining, {}), "expected_cart": quote(remaining, {})},
         "cancellation": {},
     }
     before = {"shirt-blue": 4, "shirt-red": 7, "bag": 3}
@@ -46,6 +46,7 @@ def example(mode):
     for label in ("restock", "no_restock"):
         case["cancellation"][label] = {
             "status": "cancelled", "location": "primary", "sold": copy.deepcopy(selection),
+            "order": quote(selection, {"offer": 500}),
             "before": before.copy(), "after_sale": after.copy(),
             "after_cancel": (before if label == "restock" else after).copy(),
         }
@@ -92,6 +93,46 @@ class CheckEvidenceTest(unittest.TestCase):
         case["removal"]["cart"]["net"] -= 500
         with self.assertRaisesRegex(ValueError, "survived"):
             check_evidence(case)
+
+    def test_flags_changed_unit_price_after_removal(self):
+        case = example("quantity")
+        cart = case["removal"]["cart"]
+        cart["lines"][0]["unit"] = 1300
+        cart["net"] = 2600
+        with self.assertRaisesRegex(ValueError, "removal:.*planned"):
+            check_evidence(case)
+
+    def test_flags_unexpected_discount_after_removal(self):
+        case = example("quantity")
+        cart = case["removal"]["cart"]
+        cart["discounts"] = {"coupon": 100}
+        cart["net"] = 1900
+        with self.assertRaisesRegex(ValueError, "removal:.*planned"):
+            check_evidence(case)
+
+    def test_checks_planned_price_and_discount_changes_after_removal(self):
+        case = example("quantity")
+        for key in ("cart", "expected_cart"):
+            cart = case["removal"][key]
+            cart["lines"][0]["unit"] = 1300
+            cart["discounts"] = {"coupon": 100}
+            cart["net"] = 2500
+        check_evidence(case)
+
+    def test_missing_planned_cart_after_removal_never_passes(self):
+        case = example("quantity")
+        del case["removal"]["expected_cart"]
+        with self.assertRaisesRegex(KeyError, "expected_cart"):
+            check_evidence(case)
+
+    def test_flags_discount_changes_in_cancelled_order(self):
+        for policy in ("restock", "no_restock"):
+            with self.subTest(policy=policy):
+                case = example("fixed-kit")
+                order = case["cancellation"][policy]["order"]
+                order["discounts"] = {"offer": 400, "coupon": 100}
+                with self.assertRaisesRegex(ValueError, f"{policy}:.*order"):
+                    check_evidence(case)
 
     def test_flags_wrong_variant_with_equal_price(self):
         case = example("mixed-combo")

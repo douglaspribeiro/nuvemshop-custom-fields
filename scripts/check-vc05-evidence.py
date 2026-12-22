@@ -92,16 +92,21 @@ def check_purchases(case):
         raise ValueError("removal: remaining cart variants or currency differ")
     if promotion in dict(quote.discounts):
         raise ValueError("removal: campaign benefit survived a disqualifying removal")
+    if quote != Quote.read(after["expected_cart"]):
+        raise ValueError("removal: remaining cart prices, discounts or net differ from the planned outcome")
 
 
 def check_stock(case):
     # Both cancellation runs use independent sales of the same selected variants.
     sold = variants(case["selection"])
+    original_order = Quote.read(case["single"]["order"])
     for label in ("restock", "no_restock"):
         run = case["cancellation"][label]
         reference(run["location"])
         if run["status"] != "cancelled" or variants(run["sold"]) != sold:
             raise ValueError(f"{label}: cancellation or sold variants differ")
+        if Quote.read(run["order"]) != original_order:
+            raise ValueError(f"{label}: cancelled order merchandise differs from the original order")
         original, after_sale, after_cancel = (
             {reference(variant): units(count) for variant, count in run[stage].items()}
             for stage in ("before", "after_sale", "after_cancel")
