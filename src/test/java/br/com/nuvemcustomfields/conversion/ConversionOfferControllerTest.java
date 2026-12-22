@@ -36,8 +36,8 @@ class ConversionOfferControllerTest {
 
     @Test
     void suppressesUnavailableUnknownSelfLinkedAndDuplicateOffers() {
-        when(campaigns.published(STORE, PARENT)).thenReturn(List.of(campaign(1, 900003), campaign(2, 900004),
-                campaign(3, PARENT), campaign(4, 900002), campaign(5, 900002)));
+        published(List.of(campaign(1, 900003), campaign(2, 900004),
+                campaign(3, PARENT), campaign(4, 900002), campaign(5, 900002)), null);
         catalogs(List.of(), List.of());
 
         var response = controller.offers(STORE, PARENT);
@@ -56,7 +56,7 @@ class ConversionOfferControllerTest {
     void eachComplementsSurfaceTakesPrecedenceForTheSameProductPair() {
         var duplicate = new ComplementStorefrontController.Item(900002, 1, "Original", null, "1",
                 null, 1, null, false, null);
-        when(campaigns.published(STORE, PARENT)).thenReturn(List.of(campaign(1, 900002)));
+        published(List.of(campaign(1, 900002)), null);
 
         catalogs(List.of(duplicate), List.of());
         assertThat(controller.offers(STORE, PARENT).getBody()).isEmpty();
@@ -68,16 +68,34 @@ class ConversionOfferControllerTest {
     void noCatalogAccessWhenTheInstallationOrPublishedOfferIsMissing() {
         assertThat(controller.offers(123, PARENT).getBody()).isEmpty();
         verifyNoInteractions(campaigns);
-        when(campaigns.published(STORE, PARENT)).thenReturn(List.of());
+        published(List.of(), null);
         assertThat(controller.offers(STORE, PARENT).getBody()).isEmpty();
         verifyNoInteractions(complements);
     }
 
     @Test
     void hidesTheWidgetWhenEligibilityCannotBeRead() {
-        when(campaigns.published(STORE, PARENT)).thenThrow(new DataAccessResourceFailureException("offline"));
+        when(campaigns.publishedOffers(STORE, PARENT)).thenThrow(new DataAccessResourceFailureException("offline"));
         assertThat(controller.offers(STORE, PARENT).getStatusCode().value()).isEqualTo(503);
         verifyNoInteractions(complements);
+    }
+
+    @Test
+    void exposesTimeLeftForAnActivePeriodAndNeverReturnsAnExpiredComplement() {
+        catalogs(List.of(), List.of());
+        published(List.of(campaign(1, 900002)), Instant.now().plusSeconds(60));
+        var response = controller.offers(STORE, PARENT);
+        assertThat(response.getBody()).hasSize(1);
+        assertThat(Long.parseLong(response.getHeaders().getFirst(ConversionOfferController.ACCESS_REMAINING)))
+                .isPositive().isLessThanOrEqualTo(60_000);
+
+        published(List.of(campaign(1, 900002)), Instant.now().minusSeconds(1));
+        assertThat(controller.offers(STORE, PARENT).getBody()).isEmpty();
+    }
+
+    private void published(List<ConversionCampaigns.PublishedCampaign> offers, Instant accessUntil) {
+        when(campaigns.publishedOffers(STORE, PARENT))
+                .thenReturn(new ConversionCampaigns.PublishedOffers(offers, accessUntil));
     }
 
     private void catalogs(List<ComplementStorefrontController.Item> integrated,

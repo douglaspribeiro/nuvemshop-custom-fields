@@ -9,6 +9,8 @@ declare const __APP_ORIGIN__: string;
 const SLOT = "before_product_detail_add_to_cart";
 const OFFER_PROPERTY = "_wzhub_conversion_offer";
 const WAIT_MS = 10000;
+const REFRESH_MS = 15_000;
+const ACCESS_REMAINING = "X-Conversion-Access-Ms";
 
 type Variant = { id: number; name: string; price: string; stock: number };
 type Offer = {
@@ -54,12 +56,25 @@ export function App(nube: NubeSDK) {
     let measure = pageEvents(key);
     let generation = 0;
     let offers: Offer[] = [];
+    let accessUntil = Infinity;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
     let pending: Attempt | undefined;
     const chosen = new Map<number, number>();
     const outcomes = new Map<string, "added" | "review">();
     const outcomeKey = (offer: Offer) => `${key}:${offer.campaignId}:${offer.productId}`;
 
+    function hasAccess() {
+        if (performance.now() < accessUntil) return true;
+        if (offers.length) {
+            offers = [];
+            nube.clearSlot(SLOT);
+        }
+        return false;
+    }
+
     function render() {
+        if (!hasAccess()) return;
         if (!offers.length) {
             nube.clearSlot(SLOT);
             return;
@@ -86,7 +101,7 @@ export function App(nube: NubeSDK) {
                         const path = offer.productPath as `/${string}`;
                         if (typeof nube.getBrowserAPIs === "function") {
                             children.push(<Button id={`vc-native-${offer.campaignId}`} variant="link" onClick={() => {
-                                if (!offers.includes(offer) || pageKey(nube.getState()) !== key) return;
+                                if (!hasAccess() || !offers.includes(offer) || pageKey(nube.getState()) !== key) return;
                                 report(offer.campaignId, "CLICK");
                                 nube.getBrowserAPIs().navigate(path);
                             }}>{label.native}</Button>);
@@ -101,7 +116,7 @@ export function App(nube: NubeSDK) {
                             label: `${item.name} · ${format.format(Number(item.price))}`, value: String(item.id),
                         }))]}
                         onChange={({value}) => {
-                            if (pending || outcome || !offers.includes(offer)) return;
+                            if (!hasAccess() || pending || outcome || !offers.includes(offer)) return;
                             chosen.set(offer.campaignId, Number(value));
                             render();
                         }} />);
@@ -123,7 +138,7 @@ export function App(nube: NubeSDK) {
     }
 
     function add(offer: Offer, variant?: Variant) {
-        if (pending || !variant || !offers.includes(offer) || pageKey(nube.getState()) !== key ||
+        if (!hasAccess() || pending || !variant || !offers.includes(offer) || pageKey(nube.getState()) !== key ||
             outcomes.has(outcomeKey(offer)) || (offer.chooseVariant && chosen.get(offer.campaignId) !== variant.id)) return;
         measure(offer.campaignId, "CLICK");
         const row = outcomeKey(offer);
@@ -153,40 +168,71 @@ export function App(nube: NubeSDK) {
         render();
     }
 
-    async function sync(state: NubeSDKState) {
-        const next = pageKey(state);
-        void syncBanner(next, state);
-        if (next === key) return;
-        const request = ++generation;
-        key = next;
-        measure = pageEvents(key);
-        offers = [];
-        chosen.clear();
-        render();
-        if (!next) return;
+    function replaceOffers(next: Offer[], deadline: number) {
+        clearTimeout(expiryTimer);
+        accessUntil = deadline;
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) next = [];
+        if (JSON.stringify(offers) !== JSON.stringify(next)) {
+            offers = next;
+            render();
+        }
+        if (offers.length && Number.isFinite(remaining)) {
+            expiryTimer = setTimeout(() => { hasAccess(); }, Math.max(1, Math.ceil(remaining)));
+        }
+    }
 
+    async function refresh(page: string) {
+        clearTimeout(refreshTimer);
+        const request = ++generation;
         try {
-            const slots = await nube.api.getAvailableSlots().getStatic();
-            if (request !== generation || !slots.some(slot => slot.slotId === SLOT)) return;
-            const [store, product] = next.split(":");
+            const [store, product] = page.split(":");
+            const startedAt = performance.now();
             const response = await fetch(`${__APP_ORIGIN__}/public/stores/${store}/conversion/products/${product}/offers`,
                 {credentials: "omit", signal: AbortSignal.timeout(5000)});
             const loaded = response.ok ? await response.json() as Offer[] : [];
+            const header = response.headers?.get(ACCESS_REMAINING);
+            const remaining = header == null ? Infinity : Number(header);
             if (request !== generation) return;
-            offers = loaded;
-            render();
+            // The duration was computed during this request. Counting from its start is a safe upper limit.
+            replaceOffers(loaded, Number.isNaN(remaining) ? 0 : startedAt + remaining);
         } catch {
-            if (request === generation) {
-                offers = [];
-                render();
+            if (request !== generation) return;
+            replaceOffers([], Infinity);
+        }
+        refreshTimer = setTimeout(() => { void refresh(page); }, REFRESH_MS);
+    }
+
+    async function sync(state: NubeSDKState, recheck = false) {
+        const next = pageKey(state);
+        void syncBanner(next, state);
+        if (next === key && !recheck) return;
+        const request = ++generation;
+        clearTimeout(refreshTimer);
+        if (next !== key) {
+            key = next;
+            measure = pageEvents(key);
+            chosen.clear();
+            replaceOffers([], Infinity);
+        }
+        if (!next) return;
+        try {
+            const slots = await nube.api.getAvailableSlots().getStatic();
+            if (request !== generation) return;
+            if (slots.some(slot => slot.slotId === SLOT)) {
+                await refresh(next);
+            } else {
+                replaceOffers([], Infinity);
             }
+        } catch {
+            if (request === generation) replaceOffers([], Infinity);
         }
     }
 
     nube.on("cart:add:success", confirm);
     nube.on("cart:update", confirm);
     // Failure events have no request identifier. An unrelated failure must not release this attempt.
-    nube.on("page:loaded", state => { void sync(state); });
+    nube.on("page:loaded", state => { void sync(state, true); });
     nube.on("location:updated", state => { void sync(state); });
     void sync(nube.getState());
 }

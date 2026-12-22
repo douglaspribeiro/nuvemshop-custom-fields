@@ -101,15 +101,23 @@ class ConversionCampaigns {
 
     @Transactional(readOnly = true)
     public List<PublishedCampaign> published(long storeId, long productId) {
-        return publishedInstallation(storeId, productId)
-                .map(installation -> campaigns.findPublishedByProduct(installation.id(), productId)
-                        .stream().filter(candidate -> candidate.publishedBanner() == null).map(PublishedCampaign::of).toList())
-                .orElseGet(List::of);
+        return publishedOffers(storeId, productId).campaigns();
+    }
+
+    @Transactional(readOnly = true)
+    public PublishedOffers publishedOffers(long storeId, long productId) {
+        var now = Instant.now();
+        return publishedInstallation(storeId, productId, now)
+                .map(installation -> new PublishedOffers(
+                        campaigns.findPublishedByProduct(installation.id(), productId).stream()
+                                .filter(candidate -> candidate.publishedBanner() == null).map(PublishedCampaign::of).toList(),
+                        installation.pilotPlan(now).periodEnd()))
+                .orElseGet(() -> new PublishedOffers(List.of(), null));
     }
 
     @Transactional(readOnly = true)
     public BannerWindow banner(long storeId, long productId, Instant now) {
-        return publishedInstallation(storeId, productId).map(installation -> {
+        return publishedInstallation(storeId, productId, now).map(installation -> {
             var published = campaigns.findPublishedByProduct(installation.id(), productId).stream()
                     .filter(candidate -> candidate.publishedBanner() != null).toList();
             var active = published.stream().filter(candidate -> candidate.publishedBanner().activeAt(now))
@@ -120,18 +128,18 @@ class ConversionCampaigns {
         }).orElseGet(() -> new BannerWindow(now, null, null, null));
     }
 
-    private Optional<ConversionInstallation> publishedInstallation(long storeId, long productId) {
+    private Optional<ConversionInstallation> publishedInstallation(long storeId, long productId, Instant now) {
         if (storeId <= 0 || productId <= 0 || stores.findByStoreId(storeId).filter(ConversionCampaigns::accessible).isEmpty()) {
             return Optional.empty();
         }
         return installations.findByStoreId(storeId).filter(ConversionInstallation::active)
-                .filter(installation -> installation.pilotAccess(Instant.now()));
+                .filter(installation -> installation.pilotAccess(now));
     }
 
     @Transactional
     public void recordEvent(long storeId, long productId, ConversionEvents.Input event) {
         var now = Instant.now();
-        publishedInstallation(storeId, productId).ifPresent(installation -> {
+        publishedInstallation(storeId, productId, now).ifPresent(installation -> {
             var candidates = campaigns.findPublishedByProduct(installation.id(), productId);
             candidates.stream().filter(campaign -> campaign.id() == event.campaignId())
                     .filter(campaign -> eligible(campaign, event.kind(), now)).findFirst()
@@ -142,7 +150,7 @@ class ConversionCampaigns {
     @Transactional(readOnly = true)
     public Optional<String> bannerLink(long storeId, long productId, long campaignId) {
         var now = Instant.now();
-        return publishedInstallation(storeId, productId).flatMap(installation ->
+        return publishedInstallation(storeId, productId, now).flatMap(installation ->
                 campaigns.findPublishedByProduct(installation.id(), productId).stream()
                         .filter(candidate -> candidate.id() == campaignId)
                         .map(ConversionCampaign::publishedBanner)
@@ -235,6 +243,8 @@ class ConversionCampaigns {
                     banner.shippingCondition());
         }
     }
+
+    record PublishedOffers(List<PublishedCampaign> campaigns, Instant accessUntil) {}
 
     public record PublishedCampaign(long id, String title, String message, String background, String foreground, Long complementId) {
         static PublishedCampaign of(ConversionCampaign campaign) {

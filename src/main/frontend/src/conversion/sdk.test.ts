@@ -141,3 +141,57 @@ describe("VC-02 NubeSDK", () => {
         expect(app.slot()).toBeUndefined();
     });
 });
+
+it("revalidates the same product on page load and ignores a stale click after losing access", async () => {
+    let access = true;
+    vi.mocked(fetch).mockImplementation(async (_url, options) =>
+        (options?.method === "POST" ? {ok: false} : access ? loaded({...product, chooseVariant: false}) : loaded()) as Response);
+    const app = harness();
+    await flush();
+    const oldAction = app.action("button")!.onClick as () => void;
+
+    access = false;
+    app.emit("page:loaded");
+    await flush();
+    oldAction();
+    expect(app.slot()).toBeUndefined();
+    expect(app.sends).not.toHaveBeenCalled();
+});
+
+it("expires a loaded offer on the open product even before refreshing the catalog", async () => {
+    vi.useFakeTimers({toFake: ["performance", "setTimeout", "clearTimeout"]});
+    vi.mocked(fetch).mockImplementation(async (_url, options) =>
+        (options?.method === "POST" ? {ok: false} : {
+            ...loaded({...product, chooseVariant: false}),
+            headers: new Headers({"X-Conversion-Access-Ms": "500"}),
+        }) as Response);
+    const app = harness();
+    await flush();
+    const oldAction = app.action("button")!.onClick as () => void;
+
+    await vi.advanceTimersByTimeAsync(499);
+    expect(app.slot()).toBeDefined();
+    await vi.advanceTimersByTimeAsync(1);
+    oldAction();
+    expect(app.slot()).toBeUndefined();
+    expect(app.sends).not.toHaveBeenCalled();
+    expect(vi.mocked(fetch).mock.calls.filter(([, options]) => options?.method !== "POST")).toHaveLength(1);
+});
+
+it("keeps native navigation and eligible additions available when the measurement POST fails", async () => {
+    vi.mocked(fetch).mockImplementation(async (_url, options) => {
+        if (options?.method === "POST") throw new TypeError("Telemetry unavailable");
+        return loaded({...product, chooseVariant: false}, {...product, campaignId: 6, nativeSelection: true}) as Response;
+    });
+    const app = harness();
+    await flush();
+    (app.action("button")!.onClick as () => void)();
+    expect(app.sends).toHaveBeenCalledWith("cart:add", expect.any(Function));
+    app.navigate(2);
+    await flush();
+    const native = (app.slot() as {children: {children: Record<string, unknown>[]}[]})
+        .children[1].children.find(child => child.type === "button");
+    (native!.onClick as () => void)();
+    expect(app.navigation).toHaveBeenCalledExactlyOnceWith(product.productPath);
+    app.emit("cart:add:success", {eventPayload: {id: 0}});
+});
