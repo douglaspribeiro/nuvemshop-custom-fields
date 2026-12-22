@@ -10,6 +10,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
@@ -18,7 +19,8 @@ class ConversionCampaignsTest {
     private final StoreRepository stores = mock(StoreRepository.class);
     private final ConversionInstallationRepository installations = mock(ConversionInstallationRepository.class);
     private final ConversionCampaignRepository repository = mock(ConversionCampaignRepository.class);
-    private final ConversionCampaigns campaigns = new ConversionCampaigns(stores, installations, repository);
+    private final ConversionEvents events = mock(ConversionEvents.class);
+    private final ConversionCampaigns campaigns = new ConversionCampaigns(stores, installations, repository, events);
     private final ConversionInstallation own = new ConversionInstallation(10, ZoneId.of("America/Sao_Paulo"));
     private final ConversionInstallation other = new ConversionInstallation(20, ZoneId.of("America/Argentina/Buenos_Aires"));
     private final ConversionSession session = new ConversionSession(10, own.id(), "token");
@@ -136,6 +138,56 @@ class ConversionCampaignsTest {
         when(repository.findOverlappingBanners(own.id(), 51, Set.of(42L), start, end)).thenReturn(List.of());
         campaigns.publish(session, 51, 1);
         assertThat(draft.enabled()).isTrue();
+    }
+
+    @Test
+    void acceptsConfirmedAdditionOnlyFromThePublishedComplementOnTheCurrentProduct() {
+        var copy = CampaignCopy.from("Oferta", "Complemento", "#ffffff", "#000000");
+        var candidate = spy(new ConversionCampaign(own.id(), copy, Set.of(42L), 43L));
+        when(candidate.id()).thenReturn(51L);
+        candidate.publish(1, Instant.now());
+        when(repository.findPublishedByProduct(own.id(), 42)).thenReturn(List.of(candidate));
+        var input = new ConversionEvents.Input(51L, ConversionEvents.Kind.CONFIRMED_ADD, UUID.randomUUID());
+
+        campaigns.recordEvent(20, 42, input);
+        campaigns.recordEvent(10, 43, input);
+        verifyNoInteractions(events);
+
+        campaigns.recordEvent(10, 42, input);
+        verify(events).record(eq(51L), eq(input.kind()), eq(input.eventId()), any(Instant.class));
+    }
+
+    @Test
+    void rejectsConfirmedAddsForBannersAndKeepsReportScopedToInstallation() {
+        var copy = CampaignCopy.from("Faixa", "Mensagem", "#ffffff", "#000000");
+        var now = Instant.now();
+        var banner = new CampaignBanner(now.minusSeconds(30), now.plusSeconds(30), null, null, false, null);
+        var candidate = spy(new ConversionCampaign(own.id(), copy, Set.of(42L), null, banner));
+        when(candidate.id()).thenReturn(51L);
+        candidate.publish(1, now);
+        when(repository.findPublishedByProduct(own.id(), 42)).thenReturn(List.of(candidate));
+        campaigns.recordEvent(10, 42, new ConversionEvents.Input(51L, ConversionEvents.Kind.CONFIRMED_ADD, UUID.randomUUID()));
+        assertThatThrownBy(() -> campaigns.results(session, 51L, now.minusSeconds(300), now))
+                .isInstanceOf(ResponseStatusException.class);
+        verifyNoInteractions(events);
+
+        when(repository.findByIdAndInstallationId(51L, own.id())).thenReturn(Optional.of(candidate));
+        when(events.counts(own.id(), 51L, now.minusSeconds(300), now)).thenReturn(new ConversionEvents.Counts(3, 1, 0));
+        assertThat(campaigns.results(session, 51L, now.minusSeconds(300), now))
+                .isEqualTo(new ConversionEvents.Counts(3, 1, 0));
+    }
+
+    @Test
+    void pendingPilotPlanDisablesPublishedSurfaceButKeepsOwnerPanelAvailable() {
+        campaigns.pilotAction(session, ConversionInstallation.PilotAction.REQUEST);
+        assertThat(campaigns.pilotPlan(session).phase()).isEqualTo(ConversionInstallation.PilotPhase.PENDING);
+        assertThat(campaigns.published(10, 42)).isEmpty();
+        verify(repository, never()).findPublishedByProduct(anyString(), anyLong());
+
+        campaigns.pilotAction(session, ConversionInstallation.PilotAction.CONFIRM);
+        assertThat(campaigns.pilotPlan(session).phase()).isEqualTo(ConversionInstallation.PilotPhase.ACTIVE);
+        campaigns.published(10, 42);
+        verify(repository).findPublishedByProduct(own.id(), 42);
     }
 
     private void stubStore(long id) {

@@ -4,10 +4,16 @@ import br.com.nuvemcustomfields.i18n.AppLocaleResolver;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.math.BigDecimal;
+import java.text.NumberFormat;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZonedDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.time.temporal.ChronoUnit;
+import org.springframework.beans.factory.annotation.Value;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -36,6 +42,9 @@ class ConversionEditor {
 
     private final ConversionCampaigns campaigns;
 
+    @Value("${conversion.pilot.monthly-reference-brl:59}")
+    private BigDecimal monthlyReferenceBrl = new BigDecimal("59");
+
     ConversionEditor(ConversionCampaigns campaigns) {
         this.campaigns = campaigns;
     }
@@ -56,6 +65,66 @@ class ConversionEditor {
                 .map(entry -> new Row(entry, entry.publishedAt() == null ? null : formatter.format(entry.publishedAt())))
                 .toList());
         return "conversion/list";
+    }
+
+    @GetMapping("/{id}/results")
+    public String results(@PathVariable long id, @RequestParam(required = false) String from,
+                          @RequestParam(required = false) String through, HttpServletRequest request,
+                          HttpServletResponse response, Model model) {
+        var grant = ConversionSession.require(request);
+        var panel = campaigns.editPage(grant, id);
+        var zone = panel.owner().zone();
+        page(panel.owner(), grant, request, model);
+        model.addAttribute("campaign", panel.entries().getFirst());
+        var today = LocalDate.now(zone);
+        var start = parseDate(from, today.minusDays(29));
+        var end = parseDate(through, today);
+        model.addAttribute("from", start);
+        model.addAttribute("through", end);
+        if (start == null || end == null || start.isAfter(end) || end.isAfter(today)
+                || ChronoUnit.DAYS.between(start, end) >= 366 || start.getYear() < 2000) {
+            response.setStatus(422);
+            model.addAttribute("error", "conversion.results.invalidPeriod");
+        } else {
+            model.addAttribute("counts", campaigns.results(grant, id, start.atStartOfDay(zone).toInstant(),
+                    end.plusDays(1).atStartOfDay(zone).toInstant()));
+        }
+        return "conversion/results";
+    }
+
+    @GetMapping("/pilot-plan")
+    public String pilotPlan(HttpServletRequest request, Model model) {
+        var grant = ConversionSession.require(request);
+        var panel = campaigns.editPage(grant, null);
+        var locale = page(panel.owner(), grant, request, model);
+        var plan = campaigns.pilotPlan(grant);
+        var format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withLocale(locale);
+        model.addAttribute("phase", plan.phase().name());
+        model.addAttribute("periodEnd", plan.periodEnd() == null ? null :
+                format.format(ZonedDateTime.ofInstant(plan.periodEnd(), panel.owner().zone())));
+        model.addAttribute("monthlyReference", NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR"))
+                .format(monthlyReferenceBrl));
+        return "conversion/pilot-plan";
+    }
+
+    @PostMapping("/pilot-plan")
+    public String changePilotPlan(@RequestParam ConversionInstallation.PilotAction action,
+                                  @RequestParam(required = false) String csrf, HttpServletRequest request,
+                                  RedirectAttributes flash) {
+        var grant = ConversionSession.require(request);
+        grant.requireCsrf(csrf);
+        campaigns.pilotAction(grant, action);
+        flash.addFlashAttribute("notice", "conversion.pilot.updated");
+        return HOME + "/pilot-plan";
+    }
+
+    private static LocalDate parseDate(String date, LocalDate fallback) {
+        if (date == null) return fallback;
+        try {
+            return LocalDate.parse(date);
+        } catch (java.time.format.DateTimeParseException error) {
+            return null;
+        }
     }
 
     @GetMapping({"/new", "/{id}/edit"})

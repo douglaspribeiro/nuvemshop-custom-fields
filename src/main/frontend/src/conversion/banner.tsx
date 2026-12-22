@@ -1,6 +1,8 @@
 import {Link, Text} from "@tiendanube/nube-sdk-jsx";
 import type {NubeComponent, NubeSDK, NubeSDKState} from "@tiendanube/nube-sdk-types";
 
+import {bannerLink, pageEvents} from "./telemetry";
+
 declare const __APP_ORIGIN__: string;
 
 const SLOT = "after_product_detail_add_to_cart";
@@ -41,6 +43,8 @@ function countdownText(remaining: number, endsAt: number, zone: string, locale: 
 
 export function createBanner(nube: NubeSDK) {
     let page = "";
+    let measure = pageEvents(page);
+    const clickIds = new Map<number, string>();
     let snapshot: string | undefined;
     let refresh: ReturnType<typeof setTimeout> | undefined;
     let tick: ReturnType<typeof setTimeout> | undefined;
@@ -76,7 +80,11 @@ export function createBanner(nube: NubeSDK) {
             }
             const href = safeLink(active.linkUrl);
             if (href && active.linkLabel) {
-                children.push(<Link href={href} style={{
+                if (!clickIds.has(active.id) && typeof globalThis.crypto?.randomUUID === "function") {
+                    clickIds.set(active.id, crypto.randomUUID());
+                }
+                const destination = bannerLink(page, active.id, clickIds.get(active.id) ?? "", href);
+                children.push(<Link href={destination} style={{
                     color: active.foreground, textDecoration: "underline", minHeight: "44px",
                 }}>{active.linkLabel}</Link>);
             }
@@ -89,6 +97,7 @@ export function createBanner(nube: NubeSDK) {
                 children,
             });
             snapshot = next;
+            measure(active.id, "IMPRESSION");
         }
 
         const nextTick = countdown ? remaining % MINUTE_MS || MINUTE_MS : remaining;
@@ -141,6 +150,8 @@ export function createBanner(nube: NubeSDK) {
     return async (key: string, state: NubeSDKState) => {
         if (key === page) return;
         page = key;
+        measure = pageEvents(page);
+        clickIds.clear();
         request?.abort();
         clearTimeout(refresh);
         clearTimeout(tick);

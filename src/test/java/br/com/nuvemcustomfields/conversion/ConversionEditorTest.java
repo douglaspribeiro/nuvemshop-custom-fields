@@ -140,6 +140,56 @@ class ConversionEditorTest {
                 "2030-01-02T09:00", "https://loja.example/oferta", "Ver regras", "Em pedidos acima de R$ 100");
     }
 
+    @Test
+    void rendersResultsForAnInclusiveStoreLocalPeriodAndLabelsCartAdds() {
+        var request = signedIn(ConversionFixture.BR);
+        var session = ConversionSession.require(request);
+        var campaign = new ConversionCampaigns.CampaignView(51, 1, copy(), Set.of(900001L),
+                null, null, true, false, Instant.parse("2026-01-01T00:00:00Z"));
+        when(campaigns.editPage(session, 51L)).thenReturn(new ConversionCampaigns.Panel(owner(ConversionFixture.BR), List.of(campaign)));
+        when(campaigns.results(session, 51L, Instant.parse("2026-01-05T03:00:00Z"), Instant.parse("2026-01-06T03:00:00Z")))
+                .thenReturn(new ConversionEvents.Counts(12, 3, 1));
+        var model = new ExtendedModelMap();
+        var response = new MockHttpServletResponse();
+        var view = editor.results(51L, "2026-01-05", "2026-01-05", request, response, model);
+        assertThat(render(view, request, model)).contains("Adições confirmadas ao carrinho", "<dd>12</dd>", "<dd>3</dd>", "<dd>1</dd>");
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void showsAnInvalidPeriodWithoutReadingAggregates() {
+        var request = signedIn(ConversionFixture.AR);
+        var session = ConversionSession.require(request);
+        var campaign = new ConversionCampaigns.CampaignView(51, 1, copy(), Set.of(900001L),
+                null, null, true, false, Instant.parse("2026-01-01T00:00:00Z"));
+        when(campaigns.editPage(session, 51L)).thenReturn(new ConversionCampaigns.Panel(owner(ConversionFixture.AR), List.of(campaign)));
+        var model = new ExtendedModelMap();
+        var response = new MockHttpServletResponse();
+        var view = editor.results(51L, "2026-01-05", "2026-01-02", request, response, model);
+        assertThat(response.getStatus()).isEqualTo(422);
+        assertThat(render(view, request, model)).contains("Elige un período válido");
+        verify(campaigns, never()).results(any(), anyLong(), any(), any());
+    }
+
+    @Test
+    void showsTheLocalPlanAndRequiresCsrfBeforeSimulatingCancellation() {
+        var request = signedIn(ConversionFixture.AR);
+        var session = ConversionSession.require(request);
+        when(campaigns.editPage(session, null)).thenReturn(new ConversionCampaigns.Panel(owner(ConversionFixture.AR), List.of()));
+        when(campaigns.pilotPlan(session)).thenReturn(new ConversionInstallation.PilotPlan(
+                ConversionInstallation.PilotPhase.ACTIVE, Instant.parse("2026-01-01T03:00:00Z")));
+        var model = new ExtendedModelMap();
+        assertThat(render(editor.pilotPlan(request, model), request, model))
+                .contains("Período mensual simulado activo", "Cancelar al fin del período", "59,00");
+        var flash = new RedirectAttributesModelMap();
+        assertThatThrownBy(() -> editor.changePilotPlan(ConversionInstallation.PilotAction.CANCEL, "wrong", request, flash))
+                .isInstanceOf(ResponseStatusException.class);
+        verify(campaigns, never()).pilotAction(any(), any());
+        assertThat(editor.changePilotPlan(ConversionInstallation.PilotAction.CANCEL, session.csrf(), request, flash))
+                .isEqualTo("redirect:/conversion/campaigns/pilot-plan");
+        verify(campaigns).pilotAction(session, ConversionInstallation.PilotAction.CANCEL);
+    }
+
     private static MockHttpServletRequest signedIn(ConversionFixture region) {
         var request = new MockHttpServletRequest();
         ConversionSession.start(request, region.storeId, region.name());
