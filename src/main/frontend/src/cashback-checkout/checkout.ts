@@ -2,7 +2,7 @@ import type { CashbackCheckoutProvider, CheckoutContext, CheckoutQuote } from ".
 
 const REQUEST_TIMEOUT_MS = 8_000;
 
-export type Checkout = { context: CheckoutContext; buyer: string | null; coupon: string | null; locale: string };
+export type Checkout = { context: CheckoutContext; buyer: string | null; coupon: string | null; locale: string; cartState?: string };
 export type CheckoutView = "loading" | "ready" | "confirm" | "applying" | "applied" | "error";
 export type QuoteAmounts = { currency: string; available: bigint; applicable: bigint };
 
@@ -30,7 +30,7 @@ function sameCheckout(first: Checkout, second: Checkout | undefined) {
   const a = first.context;
   const b = second.context;
   return a.platform === b.platform && a.appId === b.appId && a.storeId === b.storeId && a.cartId === b.cartId && a.sessionId === b.sessionId
-    && a.currency === b.currency && first.buyer === second.buyer;
+    && a.currency === b.currency && first.buyer === second.buyer && (first.cartState ?? "") === (second.cartState ?? "");
 }
 
 function verifyQuote(quote: CheckoutQuote, currency: string): Quote {
