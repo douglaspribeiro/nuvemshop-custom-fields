@@ -10,6 +10,7 @@ const sdk = {
     "avise-me-nc-sdk": "src/restock/nc-sdk.ts",
     "avise-me-sdk": "src/restock/sdk.tsx",
     "complementos-produto-sdk": "src/complements-app/sdk.tsx",
+    "vitrine-conversao-sdk": "src/conversion/sdk.tsx",
     "nuvemshop-storefront-sdk": "src/storefront/main.tsx",
     // Nome novo de proposito: nao colide com /assets/nuvemshop-checkout.js, que esta
     // em producao. A troca no Partner Portal e um passo deliberado, nao efeito de build.

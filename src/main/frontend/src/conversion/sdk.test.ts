@@ -1,0 +1,131 @@
+import type { NubeComponent, NubeSDK } from "@tiendanube/nube-sdk-types";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "./sdk";
+
+function page(id = 1) {
+    return {store: {id: 42}, location: {page: {type: "product", data: {product: {id}}}}};
+}
+
+const product = {
+    campaignId: 5, productId: 2, name: "Caderno", image: "/images/caderno.webp",
+    productPath: "/produtos/caderno", title: "Oferta", message: "Complete seu pedido",
+    locale: "pt-BR", currency: "BRL", background: "#ffffff", foreground: "#111111",
+    chooseVariant: true, nativeSelection: false,
+    variants: [{id: 20, name: "P", price: "20.00", stock: 4}, {id: 21, name: "M", price: "29.00", stock: 1}],
+};
+
+function harness(hasSlot = true) {
+    const listeners = new Map<string, (state: unknown) => void>();
+    let state = page();
+    let slot: NubeComponent | undefined;
+    const sends = vi.fn((event: string, makePayload?: () => unknown) => [event, makePayload?.()]);
+    const api = {
+        send: sends, on: (name: string, listen: (state: unknown) => void) => listeners.set(name, listen),
+        getState: () => state, api: {getAvailableSlots: () => ({
+            getStatic: async () => hasSlot ? [{slotId: "before_product_detail_add_to_cart"}] : [],
+        })},
+        render: (_slot: string, tree: NubeComponent) => { slot = tree; },
+        clearSlot: () => { slot = undefined; },
+    };
+    App(api as unknown as NubeSDK);
+    return {
+        sends, slot: () => slot,
+        action: (type: string) => {
+            const root = slot as {children: {children: Record<string, unknown>[]}[]} | undefined;
+            return root?.children[0].children.find(child => child.type === type);
+        },
+        emit: (event: string, payload: object = {}) => listeners.get(event)?.({...state, ...payload}),
+        navigate: (id: number) => {
+            state = page(id);
+            listeners.get("location:updated")?.(state);
+        },
+    };
+}
+
+async function flush() {
+    for (let index = 0; index < 12; index++) await Promise.resolve();
+}
+
+function loaded(...offers: object[]) {
+    return {ok: true, json: async () => offers};
+}
+
+beforeEach(() => {
+    vi.stubGlobal("self", {__APP_DATA__: {id: "conversion-test"}});
+    vi.stubGlobal("fetch", vi.fn(async () => loaded(product)));
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+});
+
+describe("VC-02 NubeSDK", () => {
+    it("requests only the selected variant and confirms only the correlated cart line", async () => {
+        const app = harness();
+        await flush();
+        const initial = app.action("button")!;
+        expect(initial.disabled).toBe(true);
+        (initial.onClick as Function)();
+        expect(app.sends).not.toHaveBeenCalled();
+
+        (app.action("select")!.onChange as Function)({value: "21"});
+        const button = app.action("button")!;
+        (button.onClick as Function)();
+        (button.onClick as Function)();
+        (app.action("select")!.onChange as Function)({value: "20"});
+        expect(app.sends).toHaveBeenCalledTimes(1);
+        const [, payload] = app.sends.mock.results[0].value as [string, {cart: {items: object[]}}];
+        const item = payload.cart.items[0];
+        expect(item).toMatchObject({product_id: 2, variant_id: 21, quantity: 1});
+        app.emit("cart:add:success", {eventPayload: {...item, id: 10, properties: {}}});
+        expect(app.action("button")?.disabled).toBe(true);
+        app.emit("cart:update", {cart: {items: [{...item, id: 10}]}});
+        expect(JSON.stringify(app.slot())).toContain("Complemento adicionado");
+        (button.onClick as Function)();
+        expect(app.sends).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps an uncorrelated failure or partial response uncertain and blocks a duplicate", async () => {
+        vi.useFakeTimers();
+        vi.mocked(fetch).mockResolvedValueOnce(loaded({...product, chooseVariant: false}) as Response);
+        const app = harness();
+        await flush();
+        const add = app.action("button")!.onClick as Function;
+        add();
+        app.emit("cart:add:fail");
+        app.emit("cart:update", {cart: {items: [{id: 10, product_id: 2, variant_id: 20, quantity: 1}]}});
+        expect(JSON.stringify(app.slot())).not.toContain("Complemento adicionado");
+        vi.advanceTimersByTime(10000);
+        expect(JSON.stringify(app.slot())).toContain("Confira a sacola");
+        add();
+        expect(app.sends).toHaveBeenCalledTimes(1);
+    });
+
+    it("preserves native purchase when the slot is missing and falls back to the product page for native variants", async () => {
+        const unsupported = harness(false);
+        await flush();
+        expect(fetch).not.toHaveBeenCalled();
+        expect(unsupported.slot()).toBeUndefined();
+        vi.mocked(fetch).mockResolvedValueOnce(loaded({...product, nativeSelection: true}) as Response);
+        const native = harness();
+        await flush();
+        expect(native.action("link")?.href).toBe(product.productPath);
+        expect(native.action("select")).toBeUndefined();
+        expect(native.action("button")).toBeUndefined();
+        expect(native.sends).not.toHaveBeenCalled();
+    });
+
+    it("ignores a stale catalog response after navigation", async () => {
+        let resolve!: (response: Response) => void;
+        vi.mocked(fetch).mockImplementationOnce(() => new Promise(done => { resolve = done; }))
+            .mockResolvedValueOnce(loaded() as Response);
+        const app = harness();
+        await flush();
+        app.navigate(3);
+        await flush();
+        resolve(loaded(product) as Response);
+        await flush();
+        expect(app.slot()).toBeUndefined();
+    });
+});

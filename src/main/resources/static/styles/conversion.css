@@ -183,3 +183,20 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+.conversion-form select {
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
+}
+
+.conversion-preview-offer:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+}
+
+.conversion-preview-offer img {
+    border-radius: .5rem;
+    object-fit: cover;
+}

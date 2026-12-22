@@ -46,6 +46,9 @@ class ConversionCampaign {
     @Column(name = "product_id", nullable = false)
     private Set<Long> publishedProducts = new HashSet<>();
 
+    private Long draftComplementId;
+    private Long publishedComplementId;
+
     private Instant publishedAt;
 
     @Column(nullable = false)
@@ -54,8 +57,12 @@ class ConversionCampaign {
     protected ConversionCampaign() {}
 
     ConversionCampaign(String installationId, CampaignCopy copy, Set<Long> products) {
+        this(installationId, copy, products, null);
+    }
+
+    ConversionCampaign(String installationId, CampaignCopy copy, Set<Long> products, Long complementId) {
         this.installationId = installationId;
-        edit(0, copy, products);
+        edit(0, copy, products, complementId);
     }
 
     Long id() { return id; }
@@ -63,16 +70,25 @@ class ConversionCampaign {
     CampaignCopy draft() { return draft; }
     CampaignCopy published() { return published; }
     Set<Long> draftProducts() { return Set.copyOf(draftProducts); }
+    Long draftComplementId() { return draftComplementId; }
+    Long publishedComplementId() { return publishedComplementId; }
     Instant publishedAt() { return publishedAt; }
     boolean enabled() { return enabled; }
 
     boolean pendingChanges() {
-        return published != null && (!published.equals(draft) || !publishedProducts.equals(draftProducts));
+        return published != null && (!published.equals(draft) || !publishedProducts.equals(draftProducts)
+                || !java.util.Objects.equals(draftComplementId, publishedComplementId));
     }
 
     void edit(long expectedRevision, CampaignCopy copy, Set<Long> products) {
+        edit(expectedRevision, copy, products, draftComplementId);
+    }
+
+    void edit(long expectedRevision, CampaignCopy copy, Set<Long> products, Long complementId) {
         requireRevision(expectedRevision);
-        if (!copy.equals(draft) || !products.equals(draftProducts)) {
+        if (!copy.equals(draft) || !products.equals(draftProducts)
+                || !java.util.Objects.equals(draftComplementId, complementId)) {
+            draftComplementId = complementId;
             draft = copy;
             draftProducts.clear();
             draftProducts.addAll(products);
@@ -84,6 +100,7 @@ class ConversionCampaign {
         requireRevision(expectedRevision);
         if (!enabled || pendingChanges()) {
             published = draft;
+            publishedComplementId = draftComplementId;
             publishedProducts.clear();
             publishedProducts.addAll(draftProducts);
             publishedAt = now;

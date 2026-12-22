@@ -55,7 +55,7 @@ class ConversionEditorTest {
     void showsSpanishStatusFeedbackAndTimeInTheInstallationTimeZone() {
         var request = signedIn(ConversionFixture.AR);
         var model = new ExtendedModelMap();
-        var row = new ConversionCampaigns.CampaignView(51, 1, copy(), Set.of(900001L), true, true,
+        var row = new ConversionCampaigns.CampaignView(51, 1, copy(), Set.of(900001L), null, true, true,
                 Instant.parse("2026-12-15T02:00:00Z"));
         when(campaigns.list(ConversionSession.require(request)))
                 .thenReturn(new ConversionCampaigns.Panel(owner(ConversionFixture.AR), List.of(row)));
@@ -74,7 +74,7 @@ class ConversionEditorTest {
         var grant = ConversionSession.require(request);
         when(campaigns.editPage(grant, null)).thenReturn(new ConversionCampaigns.Panel(owner(ConversionFixture.AR), List.of()));
         var form = new ConversionEditor.CampaignForm("<strong>Colección</strong>", "Mensaje", "#ffffff", "#000000",
-                List.of(900003L), 0);
+                List.of(900003L), 0, null);
         var model = new ExtendedModelMap();
         model.addAttribute("campaignForm", form);
         var response = new MockHttpServletResponse();
@@ -87,7 +87,7 @@ class ConversionEditorTest {
                 "&lt;strong&gt;Colección&lt;/strong&gt;", "data-placeholder=\"Título de la campaña\"",
                 "Escritorio", "Móvil");
         assertThat(html).doesNotContain("<strong>Colección</strong>", "Caneca de teste");
-        verify(campaigns, never()).save(any(), any(), anyLong(), any(), any());
+        verify(campaigns, never()).save(any(), any(), anyLong(), any(), any(), any());
     }
 
     @Test
@@ -107,14 +107,14 @@ class ConversionEditorTest {
         var request = signedIn(ConversionFixture.BR);
         var grant = ConversionSession.require(request);
         when(campaigns.editPage(grant, null)).thenReturn(new ConversionCampaigns.Panel(owner(ConversionFixture.BR), List.of()));
-        var form = new ConversionEditor.CampaignForm("Título", "Mensagem", "#ffffff", "#000000", List.of(900001L), 0);
+        var form = new ConversionEditor.CampaignForm("Título", "Mensagem", "#ffffff", "#000000", List.of(900001L), 0, 900002L);
         var flash = new RedirectAttributesModelMap();
         var page = editor.save(null, form, new BeanPropertyBindingResult(form, "campaignForm"), grant.csrf(), request,
                 new MockHttpServletResponse(), new ExtendedModelMap(), flash);
 
         assertThat(page).isEqualTo("redirect:/conversion/campaigns");
         assertThat(flash.getFlashAttributes().get("notice")).isEqualTo("conversion.notice.saved");
-        verify(campaigns).save(grant, null, 0, copy(), Set.of(900001L));
+        verify(campaigns).save(grant, null, 0, copy(), Set.of(900001L), 900002L);
     }
 
     private static MockHttpServletRequest signedIn(ConversionFixture region) {

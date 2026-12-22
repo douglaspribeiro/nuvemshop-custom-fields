@@ -85,9 +85,13 @@ class ConversionEditor {
                 throw new CampaignCopy.Invalid("conversion.error.products");
             }
             var products = Set.copyOf(requested);
+            var complementId = campaignForm.complementId();
+            if (complementId != null && !allowed.contains(complementId)) {
+                throw new CampaignCopy.Invalid("conversion.error.complement");
+            }
             var copy = CampaignCopy.from(campaignForm.title(), campaignForm.message(), campaignForm.background(),
                     campaignForm.foreground());
-            campaigns.save(grant, id, campaignForm.revision(), copy, products);
+            campaigns.save(grant, id, campaignForm.revision(), copy, products, complementId);
             flash.addFlashAttribute("notice", "conversion.notice.saved");
             return HOME;
         } catch (CampaignCopy.Invalid ex) {
@@ -150,7 +154,10 @@ class ConversionEditor {
                                   HttpServletRequest request, Model model) {
         page(owner, grant, request, model);
         model.addAttribute("campaignId", id);
-        model.addAttribute("catalog", ConversionFixture.forStore(grant.storeId()).products);
+        var fixture = ConversionFixture.forStore(grant.storeId());
+        model.addAttribute("catalog", fixture.products);
+        model.addAttribute("offerChoices", fixture.products.stream().map(product -> fixture.offer(product.id())).toList());
+        model.addAttribute("currency", fixture.currency);
     }
 
     private static Locale page(ConversionCampaigns.Owner owner, ConversionSession grant, HttpServletRequest request,
@@ -167,15 +174,15 @@ class ConversionEditor {
     public record Row(ConversionCampaigns.CampaignView campaign, String publishedAt) {}
 
     public record CampaignForm(String title, String message, String background, String foreground, List<Long> products,
-                               long revision) {
+                               long revision, Long complementId) {
         static CampaignForm empty() {
-            return new CampaignForm("", "", BACKGROUND, FOREGROUND, List.of(), 0);
+            return new CampaignForm("", "", BACKGROUND, FOREGROUND, List.of(), 0, null);
         }
 
         static CampaignForm of(ConversionCampaigns.CampaignView view) {
             var copy = view.draft();
             return new CampaignForm(copy.title(), copy.message(), copy.background(), copy.foreground(),
-                    List.copyOf(view.products()), view.revision());
+                    List.copyOf(view.products()), view.revision(), view.complementId());
         }
 
         public String safeBackground() { return safeColor(background, BACKGROUND); }

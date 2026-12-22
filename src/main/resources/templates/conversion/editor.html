@@ -49,6 +49,15 @@
                     <span th:text="${product.name()}"></span>
                 </label>
             </fieldset>
+            <label for="campaign-complement" th:text="#{conversion.complement}"></label>
+            <select id="campaign-complement" name="complementId" aria-describedby="conversion-compatibility">
+                <option value="" th:text="#{conversion.complement.none}"></option>
+                <option th:each="offer : ${offerChoices}" th:value="${offer.id()}" th:text="${offer.name()}"
+                        th:selected="${offer.id() == campaignForm.complementId()}"
+                        th:data-image="${offer.image()}" th:data-price="${offer.variants().getFirst().price()}"
+                        th:data-stock="${offer.available()}"></option>
+            </select>
+            <p id="conversion-compatibility" class="muted" th:text="#{conversion.complement.compatibility}"></p>
             <div class="conversion-actions">
                 <button class="button primary" type="submit" th:text="#{conversion.save}"></button>
                 <a class="button" th:href="@{/conversion/campaigns}" th:text="#{conversion.cancel}"></a>
@@ -63,13 +72,18 @@
                 <button class="button small" type="button" data-preview-size="small" aria-pressed="false"
                         aria-controls="conversion-preview" th:text="#{conversion.preview.small}"></button>
             </div>
-            <div id="conversion-preview" class="conversion-preview-frame" th:style="|--preview-bg:${campaignForm.safeBackground()};--preview-fg:${campaignForm.safeForeground()}|">
-                <p class="conversion-preview-product" th:text="#{conversion.preview.product}"></p>
+            <div id="conversion-preview" class="conversion-preview-frame" th:data-currency="${currency}" th:style="|--preview-bg:${campaignForm.safeBackground()};--preview-fg:${campaignForm.safeForeground()}|">
+                <p class="conversion-preview-product" data-preview-parent th:data-placeholder="#{conversion.preview.product}" th:text="#{conversion.preview.product}"></p>
                 <div class="conversion-preview-copy">
                     <strong data-preview-title th:data-placeholder="#{conversion.preview.title}"
                             th:text="${#strings.isEmpty(campaignForm.title())} ? #{conversion.preview.title} : ${campaignForm.title()}"></strong>
                     <p data-preview-message th:data-placeholder="#{conversion.preview.message}"
                        th:text="${#strings.isEmpty(campaignForm.message())} ? #{conversion.preview.message} : ${campaignForm.message()}"></p>
+                    <div data-preview-offer class="conversion-preview-offer" hidden>
+                        <img data-preview-image alt="" width="64" height="64" hidden>
+                        <div><strong data-preview-name></strong>
+                            <p data-preview-price th:data-unavailable="#{conversion.complement.unavailable}"></p></div>
+                    </div>
                 </div>
             </div>
         </section>
