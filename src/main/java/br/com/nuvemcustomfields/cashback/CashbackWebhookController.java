@@ -61,8 +61,8 @@ class CashbackWebhookController {
                 return ResponseEntity.badRequest().build();
             }
             event = payload.path("event").asText("");
-            store = positiveId(payload.path("store_id"));
-            order = positiveId(payload.path("id"));
+            store = NuvemshopCashbackOrders.legacyId(payload.path("store_id").asText(""));
+            order = NuvemshopCashbackOrders.legacyId(payload.path("id").asText(""));
         } catch (IOException | IllegalArgumentException ex) {
             return ResponseEntity.badRequest().build();
         }
@@ -70,18 +70,12 @@ class CashbackWebhookController {
             return ResponseEntity.badRequest().build();
         }
         try {
-            return queue.accept(route, store, order, event)
+            var orderRef = NuvemshopCashbackOrders.reference(oauth.clientId(), store, order);
+            return queue.accept(route, new CashbackPlatform.Signal(orderRef, event))
                     ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
         } catch (DataAccessException | TransactionException ex) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         }
     }
 
-    private static long positiveId(JsonNode field) {
-        String id = field.asText("");
-        if (!id.matches("[1-9][0-9]{0,18}")) {
-            throw new IllegalArgumentException("Identificador inválido");
-        }
-        return Long.parseLong(id);
-    }
 }

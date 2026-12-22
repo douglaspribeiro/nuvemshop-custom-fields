@@ -2,11 +2,8 @@ package br.com.nuvemcustomfields.cashback;
 
 import br.com.nuvemcustomfields.cashback.CashbackOrderQueue.Snapshot;
 import br.com.nuvemcustomfields.cashback.CashbackPaidOrder.Evidence;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.Currency;
 import java.util.HashSet;
 import java.util.List;
@@ -50,7 +47,7 @@ record CashbackRefundEvidence(String currencyCode, List<Entry> entries) implemen
                 if (value.signum() == 0 || entry.closedAt() == null) {
                     return Optional.empty();
                 }
-                Instant closed = CashbackOrderWorker.parseTimestamp(entry.closedAt());
+                Instant closed = entry.closedAt();
                 if (closed.isAfter(snapshot.version())) {
                     return Optional.empty();
                 }
@@ -86,14 +83,12 @@ record CashbackRefundEvidence(String currencyCode, List<Entry> entries) implemen
                 return Optional.empty();
             }
             return Optional.of(CashbackCalculation.money(refunded, currency));
-        } catch (IllegalArgumentException | ArithmeticException | DateTimeParseException ex) {
+        } catch (IllegalArgumentException | ArithmeticException ex) {
             return Optional.empty();
         }
     }
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    record Entry(String status, @JsonProperty("total_paid_diff") String paidDiff,
-            @JsonProperty("closed_at") String closedAt) {}
+    record Entry(String status, String paidDiff, Instant closedAt) {}
 
     private record Confirmed(Instant at, BigDecimal value) {}
 }
