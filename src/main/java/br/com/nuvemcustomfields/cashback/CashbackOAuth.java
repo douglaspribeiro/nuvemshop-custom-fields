@@ -3,6 +3,7 @@ package br.com.nuvemcustomfields.cashback;
 import br.com.nuvemcustomfields.dto.NuvemshopTokenResponse;
 import br.com.nuvemcustomfields.service.WebhookSecurityService;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.io.Serializable;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -109,7 +110,7 @@ public class CashbackOAuth {
     }
 
     @Transactional(timeout = 10)
-    public void install(String code) {
+    public Installation install(String code) {
         // O ID da loja só chega após a troca. Serialize as trocas do app para não
         // gravar por último um token que o provedor já substituiu em outro callback.
         db.queryForObject("SELECT id FROM cashback_oauth_lock WHERE id = 1 FOR UPDATE", Integer.class);
@@ -144,6 +145,13 @@ public class CashbackOAuth {
                 SELECT client_id, store_id, generation, ?, installed_at
                 FROM cashback_installations WHERE client_id = ? AND store_id = ?
                 """, webhookUrl(route), clientId, storeId);
+        Long generation = db.queryForObject("""
+                SELECT generation FROM cashback_installations WHERE client_id = ? AND store_id = ?
+                """, Long.class, clientId, storeId);
+        if (generation == null || generation <= 0) {
+            throw new IllegalStateException("Instalação Cashback sem geração vigente.");
+        }
+        return new Installation(clientId, storeId, generation);
     }
 
     private NuvemshopTokenResponse exchange(String code) {
@@ -195,6 +203,7 @@ public class CashbackOAuth {
     }
 
     record Attempt(URI authorization, String browserNonce) {}
+    public record Installation(String clientId, long storeId, long generation) implements Serializable {}
     private record TokenRequest(
             @JsonProperty("client_id") String clientId,
             @JsonProperty("client_secret") String clientSecret,

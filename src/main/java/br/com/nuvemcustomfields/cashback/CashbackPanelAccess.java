@@ -14,6 +14,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class CashbackPanelAccess {
     public static final String PATH = "/admin/apps/cashback";
+    static final String OWN_PATH = "/cashback/panel";
+    static final String SESSION_KEY = "cashbackPanelInstallation";
     private final JdbcTemplate db;
     private final ObjectProvider<CashbackOAuth> oauth;
     private final CashbackPanelProperties properties;
@@ -39,7 +41,18 @@ public class CashbackPanelAccess {
                 || session.getAttribute(RestockAccess.SESSION) != null) {
             return Decision.DENIED;
         }
+        return checkInstallation(storeId, null);
+    }
 
+    Decision checkOwnSession(HttpSession session) {
+        if (!properties.enabled() || session == null
+                || !(session.getAttribute(SESSION_KEY) instanceof CashbackOAuth.Installation installation)) {
+            return Decision.DENIED;
+        }
+        return checkInstallation(installation.storeId(), installation);
+    }
+
+    private Decision checkInstallation(long storeId, CashbackOAuth.Installation sessionInstallation) {
         var subscription = properties.testSubscriptions().get(storeId);
         if (subscription == null || subscription.generation() <= 0 || subscription.validUntil() == null
                 || !subscription.validUntil().isAfter(clock.instant())) {
@@ -47,6 +60,10 @@ public class CashbackPanelAccess {
         }
         CashbackOAuth app = oauth.getIfAvailable();
         if (app == null || !app.clientId().equals(subscription.clientId())) {
+            return Decision.DENIED;
+        }
+        if (sessionInstallation != null && (!app.clientId().equals(sessionInstallation.clientId())
+                || subscription.generation() != sessionInstallation.generation())) {
             return Decision.DENIED;
         }
 

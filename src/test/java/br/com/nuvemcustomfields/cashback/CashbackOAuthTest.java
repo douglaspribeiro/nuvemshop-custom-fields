@@ -3,6 +3,7 @@ package br.com.nuvemcustomfields.cashback;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.inOrder;
@@ -120,20 +121,33 @@ class CashbackOAuthTest {
         when(encryption.encrypt(CLIENT_ID, 991L, "replacement-token")).thenReturn("second-ciphertext");
         when(encryption.encrypt(CLIENT_ID, 992L, "other-token")).thenReturn("other-ciphertext");
 
-        oauth.install("first-code");
-        oauth.install("repeat-code");
-        oauth.install("other-code");
+        when(db.queryForObject(contains("SELECT generation FROM cashback_installations"),
+                eq(Long.class), eq(CLIENT_ID), eq(991L))).thenReturn(1L, 2L);
+        when(db.queryForObject(contains("SELECT generation FROM cashback_installations"),
+                eq(Long.class), eq(CLIENT_ID), eq(992L))).thenReturn(1L);
+
+        assertThat(oauth.install("first-code")).isEqualTo(new CashbackOAuth.Installation(CLIENT_ID, 991, 1));
+        assertThat(oauth.install("repeat-code")).isEqualTo(new CashbackOAuth.Installation(CLIENT_ID, 991, 2));
+        assertThat(oauth.install("other-code")).isEqualTo(new CashbackOAuth.Installation(CLIENT_ID, 992, 1));
 
         var inOrder = inOrder(db);
         inOrder.verify(db).queryForObject(LOCK, Integer.class);
         UUID initialRoute = verifyWrite(inOrder, 991L, "first-ciphertext");
+        verifyGenerationRead(inOrder, 991L);
         inOrder.verify(db).queryForObject(LOCK, Integer.class);
         UUID replacementRoute = verifyWrite(inOrder, 991L, "second-ciphertext");
+        verifyGenerationRead(inOrder, 991L);
         inOrder.verify(db).queryForObject(LOCK, Integer.class);
         UUID otherStoreRoute = verifyWrite(inOrder, 992L, "other-ciphertext");
+        verifyGenerationRead(inOrder, 992L);
         assertThat(java.util.List.of(initialRoute, replacementRoute, otherStoreRoute)).doesNotHaveDuplicates();
         verifyNoMoreInteractions(db);
         server.verify();
+    }
+
+    private void verifyGenerationRead(InOrder order, long store) {
+        order.verify(db).queryForObject(contains("SELECT generation FROM cashback_installations"),
+                eq(Long.class), eq(CLIENT_ID), eq(store));
     }
 
     @ParameterizedTest

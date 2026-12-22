@@ -97,6 +97,20 @@ class CashbackPanelAccessTest {
     }
 
     @Test
+    void independentSessionRequiresTheSameAppAndGenerationAndCannotBorrowAnIdentity() {
+        when(provider.getIfAvailable()).thenReturn(oauth);
+        when(oauth.clientId()).thenReturn("721");
+        var access = access(true, Map.of(991L, ACTIVE));
+        var session = merchant(991L);
+        assertThat(access.checkOwnSession(session)).isEqualTo(DENIED);
+        session.setAttribute(CashbackPanelAccess.SESSION_KEY, new CashbackOAuth.Installation("722", 991L, 2L));
+        assertThat(access.checkOwnSession(session)).isEqualTo(DENIED);
+        session.setAttribute(CashbackPanelAccess.SESSION_KEY, new CashbackOAuth.Installation("721", 991L, 1L));
+        assertThat(access.checkOwnSession(session)).isEqualTo(DENIED);
+        verifyNoInteractions(db);
+    }
+
+    @Test
     void bindsExplicitTestSubscriptionsByStore() {
         var source = new MapConfigurationPropertySource(Map.of(
                 "cashback.panel.enabled", "true",

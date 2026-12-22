@@ -255,6 +255,18 @@ class MerchantHomeViewTest {
                 .doesNotContain("apps-switcher", "href=\"/admin/apps/cashback\"");
     }
 
+    @Test
+    void independentCashbackUsesItsOwnLinksEvenWithOtherAppModelFlags() {
+        String html = render("cashback/panel", "es-AR", Map.of("cashbackStandalone", true,
+                "cashbackPanelVisible", true, "productComplementsVisible", true, "restockVisible", true));
+        assertThat(html).contains("class=\"merchant-brand\" href=\"/cashback/panel\"",
+                "href=\"/cashback/panel\" aria-current=\"page\"", "El canje está desactivado en este entorno.")
+                .doesNotContain("class=\"apps-switcher\"", "href=\"/admin", "Plan FREE");
+        assertThat(render("cashback/unavailable", "es-AR",
+                Map.of("cashbackStandalone", true, "cashbackPanelTemporary", false)))
+                .contains("href=\"/cashback/install\"").doesNotContain("href=\"/admin\"");
+    }
+
     private static double contrast(String first, String second) {
         double a = luminance(first);
         double b = luminance(second);

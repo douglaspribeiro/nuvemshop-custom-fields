@@ -13,7 +13,12 @@
     <section class="panel">
         <h1 th:text="#{cashback.panel.unavailable}">Cashback indisponível</h1>
         <p th:text="${cashbackPanelTemporary} ? #{cashback.panel.temporary} : #{cashback.panel.denied}"></p>
-        <a class="button primary" th:href="@{/admin}" th:text="#{cashback.panel.back}">Voltar ao painel da loja</a>
+        <a class="button primary" th:unless="${cashbackStandalone == true}"
+           th:href="@{/admin}" th:text="#{cashback.panel.back}">Voltar ao painel da loja</a>
+        <a class="button primary" th:if="${cashbackStandalone == true and cashbackPanelTemporary != true}"
+           th:href="@{/cashback/install}" th:text="#{common.install}">Instalar ou reconectar</a>
+        <a class="button primary" th:if="${cashbackStandalone == true and cashbackPanelTemporary == true}"
+           th:href="@{/cashback/panel}" th:text="#{cashback.panel.retry}">Tentar novamente</a>
     </section>
 </main>
 </body>
