@@ -55,6 +55,6 @@ class CashbackRefundEvidenceTest {
     }
 
     static Entry paid(String amount, long seconds) {
-        return new Entry("PAID", amount, PAID.plusSeconds(seconds).toString());
+        return new Entry("PAID", amount, PAID.plusSeconds(seconds));
     }
 }

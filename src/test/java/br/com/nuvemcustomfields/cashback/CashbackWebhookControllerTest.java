@@ -23,8 +23,10 @@ class CashbackWebhookControllerTest {
     @Test
     void confirmsOnlyAfterDurableAcceptanceAndRetriesOnStorageFailure() throws Exception {
         var body = body("991", "order/paid");
+        when(oauth.clientId()).thenReturn("721");
         when(oauth.verifiesWebhook(body, SIGNATURE)).thenReturn(true);
-        when(queue.accept(ROUTE, 991L, 81L, "order/paid"))
+        when(queue.accept(ROUTE, new CashbackPlatform.Signal(
+                NuvemshopCashbackOrders.reference("721", 991, 81), "order/paid")))
                 .thenThrow(new DataAccessResourceFailureException("unavailable")).thenReturn(true);
 
         assertThat(controller.receive(ROUTE, request(body, SIGNATURE)).getStatusCode())
@@ -90,6 +92,7 @@ class CashbackWebhookControllerTest {
             request.addHeader("x-linkedstore-hmac-sha256", signature);
         }
         when(oauth.matchesOrigin(true, "cashback.test", 443)).thenReturn(true);
+        when(oauth.clientId()).thenReturn("721");
         return request;
     }
 }

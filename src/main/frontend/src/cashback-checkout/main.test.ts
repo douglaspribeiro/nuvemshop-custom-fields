@@ -46,9 +46,11 @@ function fixture(initial = state()) {
   } as unknown as NubeSDK;
   const quote = vi.fn<CashbackCheckoutProvider["quote"]>().mockResolvedValue(QUOTE);
   const apply = vi.fn<CashbackCheckoutProvider["apply"]>().mockResolvedValue("applied");
+  const supportsCheckout = vi.fn<CashbackCheckoutProvider["supportsCheckout"]>().mockReturnValue(true);
   return {
-    nube, quote, apply, render, send, listeners, ui,
-    start() { createCashbackCheckoutApp({ enabled: true, provider: { quote, apply } })(nube); },
+    nube, quote, apply, supportsCheckout, render, send, listeners, ui,
+    start() { createCashbackCheckoutApp({ enabled: true, appId: "cashback-721",
+      provider: { quote, apply, supportsCheckout } })(nube); },
     change(value: NubeSDKState, event?: string) {
       current = value;
       if (event) listeners.get(event)?.(current);
@@ -95,7 +97,8 @@ describe("Checkout Cashback", () => {
     expect(f.text().replace(/\s/g, " ")).toContain("Você pode usar neste pedido R$ 20,00");
     expect(f.text().replace(/\s/g, " ")).toContain("Saldo após o pagamento se você usar o cashback R$ 30,00");
     expect(f.quote).toHaveBeenCalledWith({
-      storeId: 991, cartId: "cart-1", sessionId: "session-a", currency: "BRL",
+      platform: "nuvemshop", appId: "cashback-721", storeId: "991", cartId: "cart-1",
+      sessionId: "session-a", currency: "BRL",
     }, expect.any(AbortSignal));
     expect(f.apply).not.toHaveBeenCalled();
 
@@ -104,7 +107,7 @@ describe("Checkout Cashback", () => {
     click();
     expect(f.button("Aplicando cashback…").disabled).toBe(true);
     expect(f.apply).toHaveBeenCalledTimes(1);
-    expect(f.apply).toHaveBeenCalledWith(expect.objectContaining({ storeId: 991 }),
+    expect(f.apply).toHaveBeenCalledWith(expect.objectContaining({ storeId: "991" }),
       "quote-1", null, expect.any(AbortSignal));
     f.change(state("CASH-1"), "coupon:add:success");
     await vi.waitFor(() => expect(f.text()).toContain("Cashback aplicado ao pedido."));
@@ -292,5 +295,42 @@ describe("Checkout Cashback", () => {
     await vi.waitFor(() => expect(f.text()).toContain("Você pode continuar a compra."));
     expect(f.text()).not.toContain("Saldo disponível");
     expect(f.apply).not.toHaveBeenCalled();
+  });
+
+  it("ignores an old quote and its button after a same-cart update", async () => {
+    const f = fixture();
+    f.quote.mockResolvedValueOnce(QUOTE)
+      .mockResolvedValueOnce({ ...QUOTE, id: "quote-new", applicableMinor: "1800" });
+    f.start();
+    await vi.waitFor(() => expect(f.text().replace(/\s/g, " ")).toContain("R$ 20,00"));
+    const oldClick = f.button("Usar cashback").onClick!;
+    f.change(state(), "cart:update");
+    oldClick();
+    await vi.waitFor(() => expect(f.text().replace(/\s/g, " ")).toContain("R$ 18,00"));
+    expect(f.apply).not.toHaveBeenCalled();
+  });
+
+  it("revalidates the cart when an already confirmed application response arrives after a change", async () => {
+    const f = fixture();
+    const previous = deferred<"applied">();
+    f.quote.mockResolvedValueOnce(QUOTE)
+      .mockResolvedValueOnce({ ...QUOTE, id: "quote-new", applicableMinor: "1800" });
+    f.apply.mockReturnValueOnce(previous.promise);
+    const initial = state();
+    const changed = {
+      ...initial,
+      cart: { ...initial.cart, items: [{ id: 123, quantity: 1 }] },
+    } as unknown as NubeSDKState;
+
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    f.change(changed, "cart:update");
+    previous.resolve("applied");
+
+    await vi.waitFor(() => expect(f.quote).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(f.text().replace(/\s/g, " ")).toContain("R$ 18,00"));
+    expect(f.text()).not.toContain("Cashback aplicado ao pedido.");
+    expect(f.apply).toHaveBeenCalledTimes(1);
   });
 });

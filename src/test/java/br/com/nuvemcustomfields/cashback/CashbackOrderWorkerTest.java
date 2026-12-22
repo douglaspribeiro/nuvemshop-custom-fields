@@ -61,8 +61,9 @@ class CashbackOrderWorkerTest {
     private final RestClient.Builder client = RestClient.builder();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(client).build();
     private final RestClient api = client.build();
-    private final CashbackOrderWorker worker = new CashbackOrderWorker(queue, oauth, api,
-            Clock.fixed(NOW, ZoneOffset.UTC), false);
+    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final CashbackOrderWorker worker = new CashbackOrderWorker(queue,
+            new NuvemshopCashbackOrders(oauth, api, clock), clock, false);
 
     @BeforeEach
     void claim() {
@@ -193,8 +194,8 @@ class CashbackOrderWorkerTest {
         creditWorker().processNext();
 
         var evidence = new CashbackRefundEvidence("BRL", List.of(
-                new CashbackRefundEvidence.Entry("PAID", "10500", "2026-12-22T11:40:00Z"),
-                new CashbackRefundEvidence.Entry("PAID", "-4000", "2026-12-22T11:41:00Z")));
+                new CashbackRefundEvidence.Entry("PAID", "10500", Instant.parse("2026-12-22T11:40:00Z")),
+                new CashbackRefundEvidence.Entry("PAID", "-4000", Instant.parse("2026-12-22T11:41:00Z"))));
         verify(queue).finish(CLAIM, new Snapshot(PAID.version(), "open", "partially_refunded", PAID.paidAt()),
                 null, evidence);
         server.verify();
@@ -267,7 +268,7 @@ class CashbackOrderWorkerTest {
     }
 
     private CashbackOrderWorker creditWorker() {
-        return new CashbackOrderWorker(queue, oauth, api, Clock.fixed(NOW, ZoneOffset.UTC), true);
+        return new CashbackOrderWorker(queue, new NuvemshopCashbackOrders(oauth, api, clock), clock, true);
     }
 
     @Test
@@ -330,13 +331,14 @@ class CashbackOrderWorkerTest {
     void acceptsHttpDateAndFallsBackWhenHeadersAreMissingOrInvalid() {
         var date = new HttpHeaders();
         date.set(HttpHeaders.RETRY_AFTER, "Tue, 22 Dec 2026 12:01:00 GMT");
-        assertThat(CashbackOrderWorker.providerDelay(NOW, date)).isEqualTo(NOW.plusSeconds(60));
+        assertThat(NuvemshopCashbackOrders.providerDelay(NOW, date)).isEqualTo(NOW.plusSeconds(60));
         date.set(HttpHeaders.RETRY_AFTER, "indefinido");
-        assertThat(CashbackOrderWorker.providerDelay(NOW, date)).isEqualTo(NOW);
-        assertThat(CashbackOrderWorker.providerDelay(NOW, null)).isEqualTo(NOW);
+        assertThat(NuvemshopCashbackOrders.providerDelay(NOW, date)).isEqualTo(NOW);
+        assertThat(NuvemshopCashbackOrders.providerDelay(NOW, null)).isEqualTo(NOW);
     }
 
     private void credential() {
+        when(oauth.clientId()).thenReturn("721");
         when(queue.credential(CLAIM)).thenReturn(Optional.of(new Credential("protected", "read_orders,read_customers", NOW)));
         when(oauth.orderCredential(991, "protected")).thenReturn("order-token");
     }

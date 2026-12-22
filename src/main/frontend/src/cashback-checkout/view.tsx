@@ -1,5 +1,6 @@
 import { Box, Button, Text, Toast } from "@tiendanube/nube-sdk-jsx";
 import type { NubeComponent } from "@tiendanube/nube-sdk-types";
+import type { CheckoutPresentation } from "./checkout";
 
 const pt = {
   loading: "Consultando seu cashback…",
@@ -34,9 +35,6 @@ const es: typeof pt = {
   retry: "Consultar cashback de nuevo",
 };
 
-export type CheckoutView = "loading" | "ready" | "confirm" | "applying" | "applied" | "error";
-export type QuoteAmounts = { currency: string; available: bigint; applicable: bigint };
-
 function texts(locale: string) {
   return locale.startsWith("es") ? es : pt;
 }
@@ -51,14 +49,7 @@ function currencyText(minor: bigint, locale: string, currency: string) {
     .join("");
 }
 
-export function CashbackCheckoutView({ view, locale, amounts, onUse, onKeep, onRetry }: {
-  view: CheckoutView;
-  locale: string;
-  amounts?: QuoteAmounts;
-  onUse: () => void;
-  onKeep: () => void;
-  onRetry: () => void;
-}) {
+export function CashbackCheckoutView({ view, locale, amounts, onUse, onKeep, onRetry }: CheckoutPresentation) {
   const copy = texts(locale);
   const canUse = amounts !== undefined && amounts.applicable > 0n;
   const components: NubeComponent[] = [<Text key="cashback-title" heading={3}>Cashback</Text>];

@@ -1,5 +1,7 @@
 export type CheckoutContext = Readonly<{
-  storeId: number;
+  platform: "nuvemshop" | "shopify";
+  appId: string;
+  storeId: string;
   cartId: string;
   sessionId: string;
   currency: string;
@@ -17,6 +19,7 @@ export type CheckoutQuote = Readonly<{
  * SDK context is correlation data. A quote references an authorized snapshot and expires.
  */
 export interface CashbackCheckoutProvider {
+  supportsCheckout(context: CheckoutContext): boolean;
   quote(context: CheckoutContext, signal: AbortSignal): Promise<CheckoutQuote | null>;
   // Revalidate the quote, identity, cart and current coupon together, and apply at most once.
   // "applied" requires confirmation of the quoted amount in checkout.
