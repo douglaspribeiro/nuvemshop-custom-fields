@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
 record CampaignBanner(Instant startsAt, Instant endsAt, String linkUrl, String linkLabel,
                       Boolean countdown, String shippingCondition) {
     private static final Pattern FREE_SHIPPING = Pattern.compile(
-            "\\b(?:frete|env[ií]o)\\s+(?:gr[áa]tis|gratuit[oa]|sin costo)\\b");
+            "\\b(?:frete|env[ií]o)\\s+(?:gr[áa]tis|gratuit[oa]|sem\\s+(?:custos?|cobrança)|sin\\s+cost[eo]s?)\\b",
+            Pattern.UNICODE_CHARACTER_CLASS);
 
     static CampaignBanner from(String starts, String ends, String url, String label, boolean countdown,
                                String condition, CampaignCopy copy, ZoneId zone) {

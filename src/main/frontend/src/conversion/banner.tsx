@@ -99,16 +99,16 @@ export function createBanner(nube: NubeSDK) {
         let delay = REFRESH_MS;
         try {
             const [shop, product] = key.split(":");
-            const started = performance.now();
             const response = await fetch(`${__APP_ORIGIN__}/public/stores/${shop}/conversion/products/${product}/banner`,
                 {credentials: "omit", signal: AbortSignal.any([pageRequest.signal, AbortSignal.timeout(5000)])});
+            const receivedAt = performance.now();
             if (!response.ok) throw new Error("Banner unavailable");
             const window: BannerWindow = await response.json();
             if (pageRequest.signal.aborted) return;
             const origin = Date.parse(window.serverNow);
             if (!Number.isFinite(origin)) throw new Error("Invalid campaign time");
-            // Elapsed time must not depend on the shopper's editable wall clock.
-            const now = () => origin + performance.now() - started;
+            // The server sampled this timestamp during the request. Count local elapsed time from receipt.
+            const now = () => origin + performance.now() - receivedAt;
             paint(window, locale, now);
             const nextStart = window.nextStartsAt ? Date.parse(window.nextStartsAt) - now() : NaN;
             if (Number.isFinite(nextStart)) delay = Math.min(delay, Math.max(250, Math.ceil(nextStart)));

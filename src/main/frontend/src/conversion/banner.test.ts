@@ -64,6 +64,29 @@ it("renders one accessible link in the confirmed slot and expires against server
     await widget.leave();
 });
 
+it("keeps a short campaign visible when the server samples time after a slow outgoing request", async () => {
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+        await new Promise(resolve => setTimeout(resolve, 1_000));
+        const response = ok();
+        return {...response, json: async () => {
+            const window = await response.json();
+            await new Promise(resolve => setTimeout(resolve, 100));
+            return window;
+        }} as Response;
+    });
+    const widget = app();
+    const opened = widget.open();
+    await vi.advanceTimersByTimeAsync(1_100);
+    await opened;
+
+    expect(widget.render).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(399);
+    expect(widget.clearSlot).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(widget.clearSlot).toHaveBeenCalledExactlyOnceWith(SLOT);
+    await widget.leave();
+});
+
 it("waits for the published window and shows the declared shipping condition in Spanish", async () => {
     const fetch = vi.mocked(globalThis.fetch);
     fetch.mockResolvedValueOnce(ok(null, new Date(initialTime + 500).toISOString()) as unknown as Response)

@@ -46,7 +46,8 @@ class CampaignBannerTest {
 
     @Test
     void requiresConditionForExplicitFreeShippingInPortugueseAndSpanish() {
-        for (var message : new String[]{"Frete grátis", "Envío gratuito"}) {
+        for (var message : new String[]{"Frete grátis", "Frete sem custo", "Frete sem cobrança",
+                "Envío gratuito", "Envío sin costo", "Envío sin coste"}) {
             var copy = CampaignCopy.from("Campanha", message, "#ffffff", "#000000");
             assertThatThrownBy(() -> CampaignBanner.from("2030-01-01T09:00", "2030-01-01T10:30", null, null,
                     false, " ", copy, SHOP)).hasMessage("conversion.error.banner.shipping");
