@@ -222,8 +222,8 @@ class MerchantHomeViewTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"pt-BR,Instalação conectada,Atual", "es-AR,Instalación conectada,Actual"})
-    void cashbackUsesItsOwnIdentityAndKeepsOtherAppsSelectable(String locale, String installed, String current) {
+    @CsvSource({"pt-BR,Resultados do Cashback,Atual", "es-AR,Resultados de Cashback,Actual"})
+    void cashbackUsesItsOwnIdentityAndKeepsOtherAppsSelectable(String locale, String results, String current) {
         var switches = Map.<String, Object>of("cashbackPanelVisible", true, "productComplementsVisible", true,
                 "restockVisible", true);
         String html = render("cashback/panel", locale, switches);
@@ -231,7 +231,7 @@ class MerchantHomeViewTest {
                 "class=\"merchant-brand-mark cashback-icon\"", "href=\"#merchant-home-main\"",
                 "aria-controls=\"merchant-home-menu\"", "href=\"/admin/apps/cashback\" aria-current=\"page\"",
                 "href=\"/admin/apps/complements\" class=\"apps-row\"", "href=\"/avise-me/painel\" class=\"apps-row\"",
-                "Nuvem Cashback", installed, current);
+                "Nuvem Cashback", results, current);
         assertThat(html).containsPattern("data-app-theme=\"cashback\"\\s+aria-current=\"true\"")
                 .doesNotContain("href=\"/admin/billing\"", "cashback-directory-card");
         assertThat(html).isEqualTo(render("cashback/panel", locale, switches));
@@ -251,8 +251,8 @@ class MerchantHomeViewTest {
         assertThat(render("admin/classic/apps", "pt-BR", Map.of("newMerchantUi", false)))
                 .doesNotContain("href=\"/admin/apps/cashback\"");
         assertThat(render("cashback/unavailable", "es-AR", Map.of("cashbackPanelTemporary", true)))
-                .contains("No se pudo confirmar el acceso ahora.", "Volver al panel de la tienda")
-                .doesNotContain("apps-switcher", "href=\"/admin/apps/cashback\"");
+                .contains("No se pudo confirmar el acceso ahora.", "Intentar de nuevo", "href=\"/admin/apps/cashback\"")
+                .doesNotContain("apps-switcher");
     }
 
     @Test
@@ -260,7 +260,7 @@ class MerchantHomeViewTest {
         String html = render("cashback/panel", "es-AR", Map.of("cashbackStandalone", true,
                 "cashbackPanelVisible", true, "productComplementsVisible", true, "restockVisible", true));
         assertThat(html).contains("class=\"merchant-brand\" href=\"/cashback/panel\"",
-                "href=\"/cashback/panel\" aria-current=\"page\"", "El canje está desactivado en este entorno.")
+                "href=\"/cashback/panel\" aria-current=\"page\"", "Widget autorizado para mostrar ofertas cuando el canje esté disponible.")
                 .doesNotContain("class=\"apps-switcher\"", "href=\"/admin", "Plan FREE");
         assertThat(render("cashback/unavailable", "es-AR",
                 Map.of("cashbackStandalone", true, "cashbackPanelTemporary", false)))
@@ -362,7 +362,15 @@ class MerchantHomeViewTest {
         context.setVariables(Map.of("store", store, "usage", new PlanUsage(PlanType.FREE, 0, 1, 0, 5),
                 "configuredFields", 0, "merchantNews", List.of(), "newMerchantUi", true,
                 "backofficeStoreMode", false, "appsMenuVisible", false, "productComplementsVisible", false));
+        if ("cashback/panel".equals(view)) {
+            var start = java.time.LocalDateTime.parse("2026-12-01T00:00:00");
+            context.setVariable("cashbackDashboard", new EmptyDashboard(false, start, start.plusMonths(1), List.of(), null));
+            context.setVariable("cashbackWidgetCsrf", "example-token");
+        }
         context.setVariables(model);
         return engine.process(view, selectors, context);
     }
+    public record EmptyDashboard(boolean paused, java.time.LocalDateTime start, java.time.LocalDateTime end,
+                                 List<?> metrics, Long creditLimit) {}
+
 }

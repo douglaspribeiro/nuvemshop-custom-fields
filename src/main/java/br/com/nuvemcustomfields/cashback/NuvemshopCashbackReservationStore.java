@@ -67,7 +67,7 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
         }
 
         long buyer = NuvemshopCashbackOrders.legacyId(intent.buyer());
-        if (cartHeld(installation, intent.cart())) {
+        if (widgetPaused(intent.key()) || cartHeld(installation, intent.cart())) {
             return Optional.empty();
         }
         var policy = rules.effectiveAt(installation, now()).map(CashbackRules.Version::settings);
@@ -113,6 +113,19 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
             }
             return new Reservation(intent.key(), terms, null, false);
         });
+    }
+
+    @Override
+    public boolean widgetPaused(Key key) {
+        if (key.shop().platform() != Kind.NUVEMSHOP || !app.equals(key.shop().appId())) {
+            return true;
+        }
+        var scope = installation(key);
+        return db.query("""
+                SELECT 1 FROM cashback_installations
+                WHERE client_id = ? AND store_id = ? AND generation = ? AND revoked_at IS NULL
+                    AND widget_paused_generation = generation
+                """, (row, index) -> true, app, scope.storeId(), scope.generation()).stream().anyMatch(Boolean.TRUE::equals);
     }
 
     private boolean cartHeld(Installation installation, String cart) {

@@ -363,6 +363,29 @@ class CashbackCouponReservationsTest {
     }
 
     @Test
+    void pausingHidesNewOffersAndPreservesAnExistingCompatibleCoupon() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        var replacement = change(NUVEM, "150", "30", original.key(), issued.coupon(), true);
+        nuvem.cartProofs.put("replacement", replacement);
+        nuvem.paused = true;
+
+        assertThat(service.requote(NUVEM, "replacement")).isEmpty();
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(CHANGED);
+        assertThat(nuvem.cartCoupon).isEqualTo(issued.coupon());
+        assertThat(nuvem.rows.keySet()).containsExactly(original.key());
+        assertThat(service.reserve(NUVEM, "original").status()).isEqualTo(ISSUED);
+
+        nuvem.paused = false;
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(APPLIED);
+        nuvem.paused = true;
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(APPLIED);
+        assertThat(nuvem.issueCalls).hasValue(2);
+    }
+
+    @Test
     void replacesThePriorDiscountAndReservationAfterAnIncreaseWithoutDuplicatingOnRetry() {
         var original = intent(NUVEM, REQUEST, CART, BRL, "20");
         nuvem.proofs.put("original", original);
@@ -496,6 +519,7 @@ class CashbackCouponReservationsTest {
         private final Supplier<Instant> time;
         private BigDecimal balance;
         private boolean active = true;
+        private boolean paused;
         private boolean supported = true;
         private boolean timeout;
         private boolean badResponse;
@@ -513,6 +537,7 @@ class CashbackCouponReservationsTest {
 
         @Override public boolean supports(Shop requested) { return supported && shop.equals(requested); }
         @Override public Store store() { return this; }
+        @Override public boolean widgetPaused(Key key) { return paused; }
 
         @Override
         public Optional<Intent> verify(Shop shop, String checkoutProof) {
@@ -591,7 +616,7 @@ class CashbackCouponReservationsTest {
             if (current != null) {
                 return Optional.of(current).filter(intent::matches);
             }
-            if (rows.values().stream().anyMatch(row -> !row.closed() && row.terms().cart().equals(intent.cart()))) {
+            if (paused || rows.values().stream().anyMatch(row -> !row.closed() && row.terms().cart().equals(intent.cart()))) {
                 return Optional.empty();
             }
             BigDecimal reserved = rows.values().stream().filter(row -> !row.closed())
