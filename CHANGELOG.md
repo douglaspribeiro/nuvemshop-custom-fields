@@ -3,6 +3,12 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [2.2.0] - 2026-12-23
+
+### Features
+
+- lista assinaturas com pendências e facilita o contato com lojistas no backoffice (`6a0a0dc5`)
+
 ## [2.1.2] - 2026-12-23
 
 ### Correções
