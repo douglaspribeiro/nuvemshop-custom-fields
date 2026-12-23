@@ -3,6 +3,12 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [2.1.2] - 2026-12-23
+
+### Correções
+
+- corrige conflito de collations na fila do Avise-me (`44adaeae`)
+
 ## [2.1.1] - 2026-12-22
 
 ### Correções
