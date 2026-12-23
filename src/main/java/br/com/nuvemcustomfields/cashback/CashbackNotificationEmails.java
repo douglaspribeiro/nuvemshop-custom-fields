@@ -5,7 +5,7 @@ import br.com.nuvemcustomfields.cashback.CashbackCustomization.Trigger;
 import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
 import br.com.nuvemcustomfields.entity.Store;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
-import br.com.nuvemcustomfields.repository.StoreRepository;
+import br.com.nuvemcustomfields.service.NuvemshopApiClient;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import java.math.BigDecimal;
@@ -20,33 +20,50 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-@Service
 public class CashbackNotificationEmails {
     private final JdbcTemplate db;
-    private final StoreRepository stores;
+    private final CashbackOAuth oauth;
+    private final NuvemshopApiClient api;
 
-    CashbackNotificationEmails(JdbcTemplate db, StoreRepository stores) {
+    CashbackNotificationEmails(JdbcTemplate db, CashbackOAuth oauth, NuvemshopApiClient api) {
         this.db = db;
-        this.stores = stores;
+        this.oauth = oauth;
+        this.api = api;
     }
 
-    // The caller owns event timing, retries, and delivery. Preparation has no side effects.
-    @Transactional(readOnly = true, timeout = 3)
+    // The caller owns event timing and delivery. Resolve the market outside database transactions.
     public Optional<Message> prepare(Installation scope, long orderId, Trigger trigger, Instant at) {
-        return stores.findActiveByStoreId(scope.storeId())
-                .map(Store::getStoreCountryCode)
+        return verifiedMarket(scope)
+                .flatMap(locale -> prepareForMarket(scope, orderId, trigger, at, locale));
+    }
+
+    private Optional<Locale> verifiedMarket(Installation scope) {
+        if (!oauth.clientId().equals(scope.clientId())) {
+            return Optional.empty();
+        }
+        return db.queryForList("""
+                SELECT token_ciphertext FROM cashback_installations
+                WHERE client_id = ? AND store_id = ? AND generation = ? AND revoked_at IS NULL
+                """, String.class, scope.clientId(), scope.storeId(), scope.generation()).stream().findFirst()
+                .map(token -> {
+                    var store = new Store();
+                    store.setStoreId(scope.storeId());
+                    store.setAccessToken(oauth.orderCredential(scope.storeId(), token));
+                    return api.getStoreProfile(store).countryCode();
+                })
                 .filter(country -> country.strip().matches("[A-Za-z]{2}"))
-                .flatMap(country -> prepareForMarket(scope, orderId, trigger, at, marketLocale(country)));
+                .map(CashbackNotificationEmails::marketLocale);
     }
 
     private Optional<Message> prepareForMarket(Installation scope, long orderId, Trigger trigger, Instant at,
                                                Locale locale) {
         LocalDateTime now = LocalDateTime.ofInstant(at, ZoneOffset.UTC);
         return db.query("""
-                SELECT c.customer_email, c.currency, c.remaining_amount, c.available_at, c.expires_at, p.subject, p.body
+                SELECT c.customer_email, c.currency, c.available_at, c.expires_at, p.subject, p.body,
+                       CASE WHEN c.state = 'AVAILABLE'
+                            THEN GREATEST(0, c.remaining_amount - (%s))
+                            ELSE c.remaining_amount END AS balance
                 FROM cashback_credits c
                 JOIN cashback_installations i ON i.client_id = c.client_id AND i.store_id = c.store_id
                     AND i.generation = c.generation AND i.revoked_at IS NULL
@@ -55,12 +72,13 @@ public class CashbackNotificationEmails {
                 WHERE c.client_id = ? AND c.store_id = ? AND c.generation = ? AND c.order_id = ?
                     AND p.event_type = ? AND p.language = ? AND p.selected = TRUE
                     AND c.state = ? AND c.remaining_amount > 0 AND c.expires_at > ?
-                """, (row, index) -> new CreditMessage(row.getString("customer_email"), row.getString("currency"),
-                row.getBigDecimal("remaining_amount"), row.getObject("available_at", LocalDateTime.class),
+                """.formatted(CashbackWallet.RESERVED_FOR_CREDIT), (row, index) -> new CreditMessage(
+                row.getString("customer_email"), row.getString("currency"), row.getBigDecimal("balance"), row.getObject("available_at", LocalDateTime.class),
                 row.getObject("expires_at", LocalDateTime.class),
                 new Template(trigger, locale.getLanguage(), true, row.getString("subject"), row.getString("body"))),
                 scope.clientId(), scope.storeId(), scope.generation(), orderId, trigger.name(), locale.getLanguage(),
                 trigger == Trigger.PENDING ? "PENDING" : "AVAILABLE", now).stream().findFirst()
+                .filter(credit -> credit.amount().signum() > 0)
                 .filter(credit -> trigger != Trigger.PENDING || now.isBefore(credit.availableAt()))
                 .filter(credit -> isMailbox(credit.recipient()))
                 .map(credit -> credit.render(locale));
