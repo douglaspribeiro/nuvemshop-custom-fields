@@ -3,7 +3,9 @@ package br.com.nuvemcustomfields.cashback;
 import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -84,7 +86,7 @@ public class CashbackCustomization {
         return color.toUpperCase(Locale.ROOT);
     }
 
-    enum Trigger {
+    public enum Trigger {
         PENDING(Set.of("saldo", "moeda", "data_liberacao")),
         AVAILABLE(Set.of("saldo", "moeda", "data_vencimento")),
         EXPIRING(Set.of("saldo", "moeda", "data_vencimento"));
@@ -128,7 +130,9 @@ public class CashbackCustomization {
             return value.strip();
         }
 
-
+        String render(String text, Map<String, String> values) {
+            return PLACEHOLDER.matcher(text).replaceAll(match -> Matcher.quoteReplacement(values.get(match.group(1))));
+        }
     }
 
     record Preferences(String color, List<Template> templates) {
