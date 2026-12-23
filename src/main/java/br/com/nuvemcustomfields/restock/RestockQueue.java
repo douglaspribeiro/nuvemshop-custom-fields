@@ -40,11 +40,14 @@ class RestockQueue {
 
     void reconcile() {
         // A worker may stop after SMTP acceptance but before finalizing the request.
+        // MySQL can assign different collations to source_key and the request UUID.
+        // Compare generated keys exactly. H2 ignores the MySQL executable comment.
         db.update("""
                 update restock_requests r set email_state='ACCEPTED' where email_state='UNKNOWN'
                 and exists (select 1 from store_email_history h where h.store_id=r.store_id and h.state='ACCEPTED'
-                and h.source_key in (concat('restock:',r.id,':',r.email_attempts),
-                                     concat('restock:',r.id,':',r.email_attempts-1)))
+                and h.source_key /*! COLLATE utf8mb4_bin */ in (
+                    concat('restock:',r.id,':',r.email_attempts),
+                    concat('restock:',r.id,':',r.email_attempts-1)))
                 """);
         var batch = db.query("""
                 select * from restock_requests where active=1 and next_check<=current_timestamp

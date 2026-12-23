@@ -8,6 +8,8 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import java.util.*;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -127,9 +129,11 @@ class RestockFlowTest {
         assertThat(db.queryForObject("select store_id from store_email_history",Long.class)).isEqualTo(2);
     }
 
-    @Test void confirmedSmtpHistoryRecoversAfterWorkerRestartWithoutSendingAgain() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void confirmedSmtpHistoryRecoversAfterWorkerRestartWithoutSendingAgain(int attempts) throws Exception {
         signup();
-        db.update("update restock_requests set email_state='UNKNOWN'");
+        db.update("update restock_requests set email_state='UNKNOWN',email_attempts=?",attempts);
         db.update("insert into store_email_history(store_id,state,source_key) select store_id,'ACCEPTED',concat('restock:',id,':0') from restock_requests");
         stock(1,0);
         reconcileNow();
