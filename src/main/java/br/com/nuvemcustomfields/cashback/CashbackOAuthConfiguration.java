@@ -1,6 +1,7 @@
 package br.com.nuvemcustomfields.cashback;
 
 import br.com.nuvemcustomfields.properties.NuvemshopProperties;
+import br.com.nuvemcustomfields.service.NuvemshopApiClient;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.security.SecureRandom;
@@ -33,6 +34,11 @@ class CashbackOAuthConfiguration {
         var random = new SecureRandom();
         return new CashbackOAuth(db, boundedClient(client), Clock.systemUTC(), random,
                 clientId, secret, origin, expectedScopes, new CashbackTokenEncryption(tokenKey, random));
+    }
+
+    @Bean
+    CashbackNotificationEmails cashbackNotificationEmails(JdbcTemplate db, CashbackOAuth oauth, NuvemshopApiClient api) {
+        return new CashbackNotificationEmails(db, oauth, api);
     }
 
     @Bean
