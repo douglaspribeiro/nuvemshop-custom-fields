@@ -1,0 +1,17 @@
+.renewal-filters, .renewal-row {padding: 18px 20px; border: 1px solid #d6e4df; border-radius: 12px; background: white; margin-bottom: 10px;}
+.renewal-filters {display: flex; align-items: end; flex-wrap: wrap; gap: 16px; background: #edf7f2;}
+.renewal-filters label {flex: 1; min-width: 180px;}
+.renewal-filters span {padding-bottom: 10px;}
+.renewal-filters label, .renewal-row label {font-size: .85rem; font-weight: 600;}
+.renewal-filters input, .renewal-filters select, .renewal-row input {display: block; margin-top: 5px; padding: 10px; background: white; border: 1px solid #aec8be; border-radius: 7px; width: 100%;}
+.renewal-info {display: grid; grid-template-columns: 2fr 1.2fr 1fr 1fr minmax(165px, 1.4fr); align-items: center; gap: 14px; overflow-wrap: anywhere;}
+.renewal-info small {display: block; color: #526962; line-height: 1.7;}
+.renewal-info .identity {color: #145945;}
+.renewal-row form:not([hidden]) {display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 14px; border-top: 1px solid #d6e4df;}
+.renewal-row form p {flex-basis: 100%; margin-bottom: 0;}
+@media (max-width: 850px) {
+    .renewal-info {grid-template-columns: repeat(2,minmax(0,1fr));}
+    .renewal-info > :last-child {grid-column: 1/-1;}
+}
+.renewal-actions {display: grid; gap: 8px; text-align: center;}
+.renewal-actions .button {white-space: normal;}

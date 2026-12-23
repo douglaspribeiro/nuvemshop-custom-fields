@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Assinaturas com pendências · Backoffice</title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+    <link rel="stylesheet" th:href="@{/styles/backoffice.css(v=${assetVersion})}">
+    <link rel="stylesheet" th:href="@{/styles/former-subscribers.css(v=${assetVersion})}">
+    <th:block th:replace="~{fragments/local-time :: script}"></th:block>
+</head>
+<body class="backoffice-page">
+<main class="backoffice-shell">
+    <header class="backoffice-header compact">
+        <div>
+            <p class="eyebrow">Backoffice · Renovações</p>
+            <h1>Assinaturas com pendências</h1>
+            <p><strong th:text="${contacts}"></strong> com aviso de renovação disponível entre
+                <span th:text="${#lists.size(rows)}"></span> lojas listadas.</p>
+        </div>
+        <nav class="backoffice-nav">
+            <a th:href="@{/backoffice}">Visão geral</a>
+            <a th:href="@{/backoffice/stores}">Lojas</a>
+            <a th:href="@{/backoffice/payments}">Pagamentos</a>
+            <a th:href="@{/backoffice/winback}">Reconquistas</a>
+        </nav>
+    </header>
+    <div class="renewal-filters">
+        <label>Loja ou ID <input id="search" type="search" placeholder="Buscar loja"></label>
+        <label>Situação
+            <select id="filter">
+                <option value="">Todas</option>
+                <option value="contact">Com aviso de renovação</option>
+                <option value="PAST_DUE">Em atraso</option>
+                <option value="ERROR">Erro no gateway</option>
+                <option value="EXPIRED">Expiradas</option>
+                <option value="review">Sem aviso de cobrança</option>
+            </select>
+        </label>
+        <span aria-live="polite">Resultados · <strong id="count" th:text="${#lists.size(rows)}"></strong></span>
+    </div>
+    <p class="muted">A expiração indica a volta ao plano gratuito ou o fim do período pago.
+        O traço indica que a assinatura ainda não expirou ou que a data não foi registrada.</p>
+    <article class="renewal-row" th:each="row : ${rows}"
+             th:attr="data-status=${row.situation},data-expired=${row.expired != null},data-group=${row.message != null ? 'contact' : 'review'}">
+        <div class="renewal-info">
+            <div>
+                <a class="identity" th:href="@{/backoffice/stores/{id}(id=${row.id})}"><strong th:text="${row.name ?: 'Loja sem nome'}"></strong> · <span th:text="${row.id}"></span></a>
+                <small th:text="|${row.country ?: '—'} · ${row.plan ?: '—'} · ${row.provider ?: '—'}|"></small>
+            </div>
+            <div th:switch="${row.situation}">
+                <strong th:case="'PAST_DUE'">Em atraso</strong>
+                <strong th:case="'ERROR'">Erro no gateway</strong>
+                <strong th:case="'EXPIRED'">Expirada</strong>
+                <small th:if="${row.failure != null}">Falha em <span th:attr="data-local-time=${row.failure}" data-time-format="date" th:text="${#temporals.format(row.failure,'dd/MM/yyyy','America/Sao_Paulo')}"></span></small>
+            </div>
+            <div><small>Início da assinatura</small>
+                <span th:attr="data-local-time=${row.start}" data-time-format="date" th:text="${row.start == null ? '—' : #temporals.format(row.start,'dd/MM/yyyy','America/Sao_Paulo')}"></span></div>
+            <div><small>Expirou em</small>
+                <span th:attr="data-local-time=${row.expired}" data-time-format="date" th:text="${row.expired == null ? '—' : #temporals.format(row.expired,'dd/MM/yyyy','America/Sao_Paulo')}"></span></div>
+            <div class="renewal-actions">
+            <a class="button primary small" th:href="@{/backoffice/stores/{id}#store-email(id=${row.id})}">E-mail e WhatsApp</a>
+            <a class="button small" th:href="@{/backoffice/stores/{id}/configuration(id=${row.id})}">Ver configuração</a>
+            <div th:if="${row.reason != null}" class="muted">
+                <span th:text="${row.reason}"></span>
+                <small th:if="${row.grace != null}">Até <span th:attr="data-local-time=${row.grace}" data-time-format="datetime" th:text="${#temporals.format(row.grace,'dd/MM/yyyy HH:mm','America/Sao_Paulo')}"></span></small>
+            </div>
+            <button th:if="${row.message != null}" type="button" class="button" aria-expanded="false">Aviso por WhatsApp</button>
+            </div>
+        </div>
+        <form hidden th:if="${row.message != null}" data-renewal-contact th:attr="data-message=${row.message},data-country=${row.country}">
+            <p th:text="${row.message}"></p>
+            <label>Telefone conferido no contrato atual do gateway
+                <input type="tel" required maxlength="32" autocomplete="off" placeholder="+55 (11) 99999-9999">
+            </label>
+            <button class="button" type="submit">Abrir WhatsApp</button>
+        </form>
+    </article>
+    <p id="empty" th:hidden="${!#lists.isEmpty(rows)}">Nenhuma loja encontrada.</p>
+</main>
+<script th:src="@{/js/renewal-whatsapp.js(v=${assetVersion})}"></script>
+<script th:src="@{/js/former-subscribers.js(v=${assetVersion})}"></script>
+</body>
+</html>

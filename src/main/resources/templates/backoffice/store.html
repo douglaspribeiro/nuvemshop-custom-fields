@@ -225,6 +225,13 @@
             </form>
         </section>
         <section class="panel" id="store-email">
+            <h2>Contato por WhatsApp</h2>
+            <form class="form" data-renewal-contact data-message="" th:attr="data-country=${store.storeCountryCode}">
+                <label>Telefone com código do país
+                    <input type="tel" required maxlength="32" autocomplete="off" placeholder="+55 (11) 99999-9999">
+                </label>
+                <button class="button" type="submit">Abrir conversa no WhatsApp</button>
+            </form>
             <h2>Enviar e-mail ao administrador da loja</h2>
             <p class="muted">Envie uma mensagem para o e-mail cadastrado da loja.</p>
             <p>Destinatário: <strong th:text="${store.storeEmail ?: 'Não cadastrado'}">E-mail da loja</strong></p>
@@ -291,6 +298,6 @@
         </form>
     </section>
 </main>
-<script th:if="${renewalWhatsAppMessage != null}" th:src="@{/js/renewal-whatsapp.js(v=${assetVersion})}"></script>
+<script th:src="@{/js/renewal-whatsapp.js(v=${assetVersion})}"></script>
 </body>
 </html>

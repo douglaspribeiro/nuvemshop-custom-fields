@@ -127,6 +127,10 @@ public class PaymentSubscription {
     private String cancellationReason;
     @Column(name = "cancellation_requested_at")
     private Instant cancellationRequestedAt;
+    @Column(name = "cancellation_by_backoffice", nullable = false)
+    private boolean cancellationByBackoffice;
+    public boolean isCancellationByBackoffice() { return cancellationByBackoffice; }
+    public void setCancellationByBackoffice(boolean value) { cancellationByBackoffice = value; touch(); }
     @Column(name = "cancellation_effective_at")
     private Instant cancellationEffectiveAt;
     @Column(name = "last_synced_at")

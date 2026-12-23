@@ -293,6 +293,8 @@ public class PaymentSubscriptionService {
         local.setCurrency("BRL");
         local.setAmountValue(quote.firstAmount());
         local.setStatus(PaymentSubscriptionStatus.PENDING);
+        local.setCancellationRequestedAt(null);
+        local.setCancellationByBackoffice(false);
         local.setPendingStartedAt(Instant.now());
         local.setProviderStatus("new");
         local.setCheckoutUrl(null);
@@ -583,6 +585,8 @@ public class PaymentSubscriptionService {
         subscription.setProviderEnvironment(gateway.environment());
         subscription.setProviderPriceId(gateway.priceId(store, plan));
         subscription.setStatus(PaymentSubscriptionStatus.PENDING);
+        subscription.setCancellationRequestedAt(null);
+        subscription.setCancellationByBackoffice(false);
         subscription.setPendingStartedAt(Instant.now());
         subscription.setProviderStatus("pending");
         subscription.setCheckoutUrl(null);
@@ -904,11 +908,15 @@ public class PaymentSubscriptionService {
 
     @Transactional(noRollbackFor = PaymentGatewayException.class)
     public void cancel(Long storeId) {
-        cancel(storeId, null);
+        cancel(storeId, null, true);
     }
 
     @Transactional(noRollbackFor = PaymentGatewayException.class)
     public void cancel(Long storeId, String reason) {
+        cancel(storeId, reason, false);
+    }
+
+    private void cancel(Long storeId, String reason, boolean byBackoffice) {
         if (reason != null && reason.strip().length() > 2000)
             throw new IllegalArgumentException("Motivo do cancelamento inválido.");
         stores.findByStoreIdForUpdate(storeId);
@@ -928,6 +936,8 @@ public class PaymentSubscriptionService {
         }
         if (reason != null && !reason.isBlank()) local.setCancellationReason(reason.strip());
         local.setCancellationPending(true);
+        if (local.getCancellationRequestedAt() == null || !byBackoffice)
+            local.setCancellationByBackoffice(byBackoffice);
         local.setCancellationRequestedAt(Instant.now());
         subscriptions.saveAndFlush(local);
         try {
