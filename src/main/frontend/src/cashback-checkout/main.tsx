@@ -2,13 +2,12 @@ import type { NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 import { safeState } from "../shared/config";
 import { mountCashbackCheckout, type Checkout, type CheckoutSurface } from "./checkout";
 import type { CashbackCheckoutProvider } from "./provider";
+import { LOCALES } from "./presentation";
 import { CashbackCheckoutNotice, CashbackCheckoutView } from "./view";
 
 const SLOT = "after_line_items_price";
 const NOTICE_SLOT = "corner_bottom_right";
-const LOCALES: Readonly<Record<string, string>> = {
-  BRL: "pt-BR", ARS: "es-AR", MXN: "es-MX", COP: "es-CO", CLP: "es-CL",
-};
+
 
 function checkoutFrom(state: NubeSDKState | null, appId: string): Checkout | undefined {
   const page = state?.location?.page;

@@ -15,6 +15,7 @@ const sdk = {
     // em producao. A troca no Partner Portal e um passo deliberado, nao efeito de build.
     "nuvemshop-checkout-sdk": "src/checkout/main.tsx",
     "nuvemshop-cashback-checkout-sdk": "src/cashback-checkout/main.tsx",
+    "cashback-widget-preview": "src/cashback-checkout/preview.ts",
   },
   format: ["esm"],
   target: "esnext",
