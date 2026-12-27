@@ -11,8 +11,6 @@ import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
-import br.com.nuvemcustomfields.cashback.CashbackPanelAccess.MerchantOperator;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 // Called inside the order queue transaction, with the current installation already locked.
@@ -159,117 +157,52 @@ final class CashbackRefunds {
         if (cash.compareTo(redemption.captured()) < 0 && !redemption.merchandiseOnly()) {
             return Optional.of(Review.REFUND_ALLOCATION_UNCERTAIN);
         }
-        if (cash.compareTo(before.cash()) > 0) {
-            var allocations = allocations(job, redemption);
-            if (allocations.isEmpty()) {
-                return Optional.of(Review.REFUND_REDEMPTION_REVIEW);
-            }
-            var used = allocations.stream().map(Allocation::amount).reduce(ZERO, BigDecimal::add);
-            var target = proportional(used, cash, redemption.captured(), redemption.currency());
-            var changes = new ArrayList<Restoration>();
-            for (Allocation allocation : allocations) {
-                var eligible = target.min(allocation.amount());
-                target = target.subtract(eligible);
-                var credit = credit(job, allocation.order()).orElse(null);
-                if (credit == null || credit.customer() != redemption.customer()
-                        || !credit.currency().equals(redemption.currency()) || eligible.compareTo(allocation.accounted()) < 0) {
-                    return Optional.of(Review.REFUND_REDEMPTION_REVIEW);
-                }
-                changes.add(new Restoration(allocation, credit, eligible.subtract(allocation.accounted())));
-            }
-            for (Restoration change : changes) {
-                var allocation = change.allocation();
-                if (change.amount().signum() > 0) {
-                    requireOne(db.update("""
-                            UPDATE cashback_redemption_allocations SET refund_accounted = ?
-                            WHERE client_id = ? AND store_id = ? AND generation = ? AND reservation_id = ?
-                                AND credit_order_id = ? AND refund_accounted = ?
-                            """, allocation.accounted().add(change.amount()), app, job.store(), job.generation(),
-                            redemption.reservation(), allocation.order(), allocation.accounted()));
-                }
-                record(job, allocation.order(), "RESTORATION", cash, change.amount(), ZERO, ZERO,
-                        change.credit().currency(), now);
-            }
-        }
-        return Optional.of(Review.REFUND_REDEMPTION_REVIEW);
-    }
-
-    boolean approve(MerchantOperator operator, long order, UUID request, String reason, BigDecimal amount,
-            LocalDateTime now) {
-        var scope = operator.installation();
-        var job = new OrderRef(scope.storeId(), scope.generation(), order);
-        var existing = db.query("""
-                SELECT refund_order_id, operator_name, reason, amount FROM cashback_manual_restorations
-                WHERE client_id = ? AND store_id = ? AND generation = ? AND request_id = ?
-                """, (row, index) -> row.getLong(1) == order && operator.name().equals(row.getString(2))
-                && reason.equals(row.getString(3)) && amount.compareTo(row.getBigDecimal(4)) == 0,
-                app, job.store(), job.generation(), request.toString());
-        if (!existing.isEmpty()) {
-            return existing.getFirst();
-        }
-
-        var redemption = redemption(job).orElse(null);
-        var cash = progress(job, "RESTORATION").cash();
-        if (redemption == null || cash.signum() <= 0
-                || amount.stripTrailingZeros().scale() > redemption.currency().getDefaultFractionDigits()) {
-            return false;
+        if (cash.compareTo(before.cash()) == 0) {
+            return Optional.empty();
         }
 
         var allocations = allocations(job, redemption);
-        var outstanding = amount;
+        if (allocations.isEmpty()) {
+            return Optional.of(Review.REFUND_REDEMPTION_REVIEW);
+        }
+        var used = allocations.stream().map(Allocation::amount).reduce(ZERO, BigDecimal::add);
+        var target = proportional(used, cash, redemption.captured(), redemption.currency());
         var changes = new ArrayList<Restoration>();
         for (Allocation allocation : allocations) {
+            var eligible = target.min(allocation.amount());
+            target = target.subtract(eligible);
             var credit = credit(job, allocation.order()).orElse(null);
             if (credit == null || credit.customer() != redemption.customer()
-                    || !credit.currency().equals(redemption.currency())) {
-                return false;
+                    || !credit.currency().equals(redemption.currency()) || eligible.compareTo(allocation.accounted()) < 0) {
+                return Optional.of(Review.REFUND_REDEMPTION_REVIEW);
             }
-            if (!"AVAILABLE".equals(credit.state()) || !now.isBefore(credit.expiresAt())) {
-                continue;
-            }
-            var room = credit.granted().add(credit.manualDelta()).subtract(reversedAmount(job, allocation.order()))
-                    .subtract(credit.remaining()).subtract(netConsumed(job, allocation.order())).max(ZERO);
-            var approved = db.queryForObject("""
-                    SELECT COALESCE(SUM(amount), 0) FROM cashback_manual_restoration_items
-                    WHERE client_id = ? AND store_id = ? AND generation = ? AND refund_order_id = ? AND credit_order_id = ?
-                    """, BigDecimal.class, app, job.store(), job.generation(), order, allocation.order());
-            var legacy = db.queryForObject("""
-                    SELECT COALESCE(SUM(balance_delta), 0) FROM cashback_refund_adjustments
-                    WHERE client_id = ? AND store_id = ? AND generation = ? AND refund_order_id = ?
-                        AND credit_order_id = ? AND kind = 'RESTORATION'
-                    """, BigDecimal.class, app, job.store(), job.generation(), order, allocation.order());
-            var restored = allocation.accounted().subtract(approved).subtract(legacy).max(ZERO)
-                    .min(room).min(outstanding);
-            if (restored.signum() > 0) {
-                changes.add(new Restoration(allocation, credit, restored));
-                outstanding = outstanding.subtract(restored);
-            }
-        }
-        if (outstanding.signum() != 0) {
-            return false;
+            changes.add(new Restoration(allocation, credit, eligible.subtract(allocation.accounted())));
         }
 
-        requireOne(db.update("""
-                INSERT INTO cashback_manual_restorations
-                    (client_id, store_id, generation, request_id, refund_order_id, operator_name, reason,
-                     currency, amount, verified_cash, recorded_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, app, job.store(), job.generation(), request.toString(), order, operator.name(), reason,
-                redemption.currency().getCurrencyCode(), amount, cash, now));
         for (Restoration change : changes) {
             var allocation = change.allocation();
             var credit = change.credit();
-            updateCredit(job, allocation.order(), credit.state(), credit.remaining().add(change.amount()));
-            requireOne(db.update("""
-                    INSERT INTO cashback_manual_restoration_items
-                        (client_id, store_id, generation, request_id, refund_order_id, credit_order_id, amount)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """, app, job.store(), job.generation(), request.toString(), order, allocation.order(),
-                    change.amount()));
-            CashbackLedger.writeMovement(db, app, job.store(), allocation.order(), "RESTORATION",
-                    request + ":" + allocation.order(), credit.currency().getCurrencyCode(), change.amount(), now);
+            var restored = ZERO;
+            if (change.amount().signum() > 0) {
+                requireOne(db.update("""
+                        UPDATE cashback_redemption_allocations SET refund_accounted = ?
+                        WHERE client_id = ? AND store_id = ? AND generation = ? AND reservation_id = ?
+                            AND credit_order_id = ? AND refund_accounted = ?
+                        """, allocation.accounted().add(change.amount()), app, job.store(), job.generation(),
+                        redemption.reservation(), allocation.order(), allocation.accounted()));
+                if ("AVAILABLE".equals(credit.state()) && now.isBefore(credit.expiresAt())) {
+                    // After accounting for this refund, the other redemptions still consume the credit.
+                    var room = credit.granted().add(credit.manualDelta()).subtract(reversedAmount(job, allocation.order()))
+                            .subtract(credit.remaining()).subtract(netConsumed(job, allocation.order())).max(ZERO);
+                    restored = change.amount().min(room);
+                    if (restored.signum() > 0) {
+                        updateCredit(job, allocation.order(), credit.state(), credit.remaining().add(restored));
+                    }
+                }
+            }
+            record(job, allocation.order(), "RESTORATION", cash, change.amount(), restored, ZERO, credit.currency(), now);
         }
-        return true;
+        return Optional.empty();
     }
 
     private void invalidateOrderReservation(OrderRef job, LocalDateTime now) {
