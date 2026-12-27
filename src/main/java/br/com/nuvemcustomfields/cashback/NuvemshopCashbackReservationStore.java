@@ -66,16 +66,17 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
     public Optional<Quote> quote(Intent intent) {
         return inScope(intent.key(), () -> {
             var installation = installation(intent.key());
-            return eligibleBuyer(intent, installation).flatMap(buyer -> effectiveRule(intent, installation).map(rule -> {
-                var credits = availableCredits(intent, installation, buyer);
-                var quotedAt = now();
-                var balance = credits.stream()
-                        .filter(credit -> credit.expiresAt().isAfter(quotedAt))
-                        .map(credit -> credit.available().max(BigDecimal.ZERO))
-                        .reduce(BigDecimal.ZERO, BigDecimal::add);
-                var amount = CashbackCalculation.redemptionCeiling(rule, intent.currency(), intent.eligibleBase(), balance);
-                return new Quote(intent.currency(), CashbackCalculation.money(balance, intent.currency()), amount);
-            }));
+            return eligibleBuyer(intent, installation).filter(buyer -> !widgetPaused(intent.key()))
+                    .flatMap(buyer -> effectiveRule(intent, installation).map(rule -> {
+                    var credits = availableCredits(intent, installation, buyer);
+                    var quotedAt = now();
+                    var balance = credits.stream()
+                            .filter(credit -> credit.expiresAt().isAfter(quotedAt))
+                            .map(credit -> credit.available().max(BigDecimal.ZERO))
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+                    var amount = CashbackCalculation.redemptionCeiling(rule, intent.currency(), intent.eligibleBase(), balance);
+                    return new Quote(intent.currency(), CashbackCalculation.money(balance, intent.currency()), amount);
+                }));
         });
     }
 

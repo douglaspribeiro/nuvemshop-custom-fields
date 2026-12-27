@@ -202,6 +202,17 @@ class NuvemshopCashbackReservationStoreTest {
     }
 
     @Test
+    void pausedWidgetHidesAnInitialQuoteWithoutReadingOrReservingCredit() {
+        activeInstallation();
+        when(db.query(contains("widget_paused_generation = generation"), anyMapper(), eq(APP), eq(SHOP), eq(GENERATION)))
+                .thenReturn(List.of(true));
+
+        assertThat(store.quote(INTENT)).isEmpty();
+        verify(db, never()).query(contains(BALANCE), anyMapper(), any(Object[].class));
+        verify(db, never()).update(contains("INSERT INTO cashback_redemptions"), any(Object[].class));
+    }
+
+    @Test
     void readsPauseUnderInstallationLockAndPreservesOnlyTheAdmittedReplacement() {
         activeInstallation();
         available(amount("20"));
