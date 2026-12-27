@@ -22,7 +22,8 @@ export interface CashbackCheckoutProvider {
   supportsCheckout(context: CheckoutContext): boolean;
   // Map a server-side debt block to null without exposing amounts.
   quote(context: CheckoutContext, signal: AbortSignal): Promise<CheckoutQuote | null>;
-  // Revalidate the quote, identity, cart and current coupon together, and apply at most once.
+  // Revalidate the quote, cart revision, discounts and identity against the provider's current checkout.
+  // Atomically replace the expected coupon and apply at most once, even if the client aborts.
   // If new debt blocks a previously quoted amount, return "changed" without altering the coupon.
   // "applied" requires confirmation of the quoted amount in checkout.
   apply(

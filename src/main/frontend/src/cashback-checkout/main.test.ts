@@ -327,7 +327,7 @@ describe("Checkout Cashback", () => {
     expect(f.apply).not.toHaveBeenCalled();
   });
 
-  it("revalidates the cart when an already confirmed application response arrives after a change", async () => {
+  it.each([true, false])("revalidates a late application after the SDK cart changes, event sent first: %s", async (eventSent) => {
     const f = fixture();
     const previous = deferred<"applied">();
     f.quote.mockResolvedValueOnce(QUOTE)
@@ -342,12 +342,13 @@ describe("Checkout Cashback", () => {
     f.start();
     await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
     f.button("Usar cashback").onClick!();
-    f.change(changed, "cart:update");
+    f.change(changed, eventSent ? "cart:update" : undefined);
     previous.resolve("applied");
 
     await vi.waitFor(() => expect(f.quote).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(f.text().replace(/\s/g, " ")).toContain("R$ 18,00"));
     expect(f.text()).not.toContain("Cashback aplicado ao pedido.");
+    expect(f.ui.has("corner_bottom_right")).toBe(false);
     expect(f.apply).toHaveBeenCalledTimes(1);
   });
 
@@ -400,6 +401,57 @@ describe("Checkout Cashback", () => {
     expect(f.text()).not.toContain("Cashback aplicado ao pedido.");
     expect(f.button("Usar cashback")).toBeDefined();
     expect(f.ui.has("corner_bottom_right")).toBe(false);
+  });
+
+  it("offers a higher quote after a subtotal increase and replaces only after renewed confirmation", async () => {
+    const initial = state("cashback-anterior");
+    const f = fixture(initial);
+    f.quote.mockResolvedValueOnce(QUOTE)
+      .mockResolvedValueOnce({ ...QUOTE, id: "quote-higher", applicableMinor: "3000" });
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    const oldConfirmation = f.button("Substituir cupom e usar cashback").onClick!;
+
+    const changed = { ...initial, cart: { ...initial.cart,
+      prices: { ...initial.cart.prices, subtotal: 15000 } } };
+    f.change(changed, "cart:update");
+    oldConfirmation();
+    await vi.waitFor(() => expect(f.text().replace(/\s/g, " ")).toContain("R$ 30,00"));
+    expect(f.apply).not.toHaveBeenCalled();
+
+    f.button("Usar cashback").onClick!();
+    const confirm = f.button("Substituir cupom e usar cashback").onClick!;
+    confirm();
+    confirm();
+    await vi.waitFor(() => expect(f.text()).toContain("Cashback aplicado ao pedido."));
+    expect(f.apply).toHaveBeenCalledExactlyOnceWith(expect.anything(), "quote-higher", "cashback-anterior",
+      expect.any(AbortSignal));
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it("invalidates the pending application when only a competing promotion changes", async () => {
+    const initial = state();
+    const f = fixture(initial);
+    const oldApplication = deferred<"applied">();
+    f.apply.mockReturnValueOnce(oldApplication.promise);
+    f.quote.mockResolvedValueOnce(QUOTE)
+      .mockResolvedValueOnce({ ...QUOTE, id: "incompatible", applicableMinor: "0" });
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    const signal = f.apply.mock.calls[0][3];
+
+    f.change({ ...initial, cart: { ...initial.cart, prices: {
+      ...initial.cart.prices, discount_promotion: 1000,
+    } } }, "cart:update");
+    oldApplication.resolve("applied");
+
+    expect(signal.aborted).toBe(true);
+    await vi.waitFor(() => expect(f.text()).toContain("Neste pedido, o cashback não está disponível."));
+    expect(() => f.button("Usar cashback")).toThrow();
+    expect(f.text()).not.toContain("Cashback aplicado ao pedido.");
+    expect(f.apply).toHaveBeenCalledTimes(1);
   });
 
   it("re-quotes when a real cart change arrives first in location:updated and then in cart:update with the same new state", async () => {
