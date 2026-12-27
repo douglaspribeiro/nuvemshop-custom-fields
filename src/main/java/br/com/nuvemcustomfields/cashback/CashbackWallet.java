@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 public class CashbackWallet {
     private static final BigDecimal ZERO = BigDecimal.ZERO;
-    private static final String RESERVED = """
+    static final String RESERVED_FOR_CREDIT = """
             COALESCE((SELECT SUM(a.amount)
                 FROM cashback_redemption_allocations a
                 JOIN cashback_redemptions r ON r.client_id = a.client_id AND r.store_id = a.store_id
@@ -117,7 +117,7 @@ public class CashbackWallet {
                     GROUP BY r.currency
                 ) wallet
                 GROUP BY currency ORDER BY currency
-                """.formatted(RESERVED), (row, index) -> new Balance(row.getString("currency"),
+                """.formatted(RESERVED_FOR_CREDIT), (row, index) -> new Balance(row.getString("currency"),
                 row.getBigDecimal("pending"), row.getBigDecimal("available"), row.getBigDecimal("redeemed"),
                 row.getObject("next_expiration", LocalDateTime.class)),
                 now, now, scope.clientId(), scope.storeId(), scope.generation(), buyer,
@@ -171,7 +171,7 @@ public class CashbackWallet {
                 FROM cashback_credits c
                 WHERE c.client_id = ? AND c.store_id = ? AND c.generation = ? AND c.order_id = ?
                 FOR UPDATE
-                """.formatted(RESERVED), (row, index) -> credit(row), scope.clientId(), scope.storeId(),
+                """.formatted(RESERVED_FOR_CREDIT), (row, index) -> credit(row), scope.clientId(), scope.storeId(),
                 scope.generation(), order).stream().findFirst().orElseThrow(IllegalArgumentException::new);
 
         LocalDateTime at = now();
