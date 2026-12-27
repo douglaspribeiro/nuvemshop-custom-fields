@@ -145,7 +145,7 @@ final class CashbackRefunds {
         CashbackLedger.writeMovement(db, app, job.store(), job.order(), "EXPIRATION", Long.toString(job.order()),
                 credit.currency().getCurrencyCode(), credit.remaining().negate(), now);
         return new Credit(credit.customer(), credit.currency(), credit.base(), credit.captured(), credit.granted(),
-                ZERO, "EXPIRED", credit.expiresAt());
+                ZERO, "EXPIRED", credit.expiresAt(), credit.manualDelta());
     }
 
     private Optional<Review> restore(OrderRef job, Snapshot order, CashbackRefundEvidence evidence, Redemption redemption,
@@ -227,7 +227,7 @@ final class CashbackRefunds {
             if (!"AVAILABLE".equals(credit.state()) || !now.isBefore(credit.expiresAt())) {
                 continue;
             }
-            var room = credit.granted().subtract(reversedAmount(job, allocation.order()))
+            var room = credit.granted().add(credit.manualDelta()).subtract(reversedAmount(job, allocation.order()))
                     .subtract(credit.remaining()).subtract(netConsumed(job, allocation.order())).max(ZERO);
             var approved = db.queryForObject("""
                     SELECT COALESCE(SUM(amount), 0) FROM cashback_manual_restoration_items
@@ -308,14 +308,14 @@ final class CashbackRefunds {
     private Optional<Credit> credit(OrderRef job, long order) {
         return db.query("""
                 SELECT customer_id, currency, eligible_base, captured_amount, granted_amount, remaining_amount,
-                    state, expires_at
+                    state, expires_at, manual_delta
                 FROM cashback_credits
                 WHERE client_id = ? AND store_id = ? AND generation = ? AND order_id = ?
                 FOR UPDATE
                 """, (row, index) -> new Credit(row.getLong("customer_id"), Currency.getInstance(row.getString("currency")),
                         row.getBigDecimal("eligible_base"), row.getBigDecimal("captured_amount"),
                         row.getBigDecimal("granted_amount"), row.getBigDecimal("remaining_amount"),
-                        row.getString("state"), row.getObject("expires_at", LocalDateTime.class)),
+                        row.getString("state"), row.getObject("expires_at", LocalDateTime.class), row.getBigDecimal("manual_delta")),
                 app, job.store(), job.generation(), order).stream().findFirst();
     }
 
@@ -396,7 +396,7 @@ final class CashbackRefunds {
     }
 
     private record Credit(long customer, Currency currency, BigDecimal base, BigDecimal captured, BigDecimal granted,
-            BigDecimal remaining, String state, LocalDateTime expiresAt) {}
+            BigDecimal remaining, String state, LocalDateTime expiresAt, BigDecimal manualDelta) {}
 
     private record Redemption(String reservation, long customer, Currency currency, BigDecimal captured,
             boolean merchandiseOnly) {}

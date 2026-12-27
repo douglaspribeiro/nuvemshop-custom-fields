@@ -4,8 +4,8 @@ import br.com.nuvemcustomfields.complements.ComplementInstallations;
 import br.com.nuvemcustomfields.config.MerchantUiModelInterceptor;
 import br.com.nuvemcustomfields.restock.RestockAccess;
 import jakarta.servlet.http.HttpSession;
-import java.time.Clock;
 import java.security.Principal;
+import java.time.Clock;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
@@ -56,6 +56,12 @@ public class CashbackPanelAccess {
     CashbackOAuth.Installation installation(long storeId) {
         var subscription = properties.testSubscriptions().get(storeId);
         return new CashbackOAuth.Installation(subscription.clientId(), storeId, subscription.generation());
+    }
+
+    boolean canAdjust(CashbackOAuth.Installation scope) {
+        var subscription = properties.testSubscriptions().get(scope.storeId());
+        return subscription != null && subscription.walletAdjustments()
+                && scope.equals(installation(scope.storeId()));
     }
 
     private Decision checkInstallation(long storeId, CashbackOAuth.Installation sessionInstallation) {

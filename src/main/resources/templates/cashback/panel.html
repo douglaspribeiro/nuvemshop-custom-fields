@@ -106,6 +106,7 @@
             <button type="submit" class="btn" th:text="#{cashback.restoration.logout}">Encerrar sessão de operador</button>
         </form>
     </section>
+    <th:block th:replace="~{cashback/management :: management}"></th:block>
 </main>
 <th:block th:replace="~{fragments/merchant-shell :: footer}"></th:block>
 </body>

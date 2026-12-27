@@ -194,7 +194,7 @@ final class NuvemshopCashbackOrders implements CashbackOrderSource {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record Customer(String id) {}
+    private record Customer(String id, String email) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record ProviderOrder(String id, @JsonProperty("store_id") String store, String status,
@@ -209,7 +209,7 @@ final class NuvemshopCashbackOrders implements CashbackOrderSource {
             @JsonProperty("promotional_discount") Promotion promotion) {
 
         Evidence credit() {
-            return paidEvidence(customer == null ? null : customer.id(), currency, products, subtotal,
+            return paidEvidence(customer, currency, products, subtotal,
                     total, paidTotal, paidWithFees, shipping, discount, gatewayDiscount, couponDiscount, couponId,
                     coupon, promotion);
         }
@@ -237,13 +237,13 @@ final class NuvemshopCashbackOrders implements CashbackOrderSource {
     private record Promotion(@JsonProperty("total_discount_amount") String total, List<Object> contents,
             @JsonProperty("promotions_applied") List<Object> applied) {}
 
-    private static Evidence paidEvidence(String customerId, String currencyCode, List<Item> products,
+    private static Evidence paidEvidence(Customer customer, String currencyCode, List<Item> products,
             String subtotal, String total, String paidTotal, String paidWithFees, String shipping,
             String discount, String gatewayDiscount, String couponDiscount, String couponId,
             List<Object> coupon, Promotion promotion) {
         long buyer;
         try {
-            buyer = Long.parseLong(customerId);
+            buyer = Long.parseLong(customer == null ? null : customer.id());
         } catch (NumberFormatException ex) {
             return Review.CREDIT_CUSTOMER_UNVERIFIED;
         }
@@ -275,7 +275,7 @@ final class NuvemshopCashbackOrders implements CashbackOrderSource {
             }
             var amounts = new Amounts(currency, productsBeforeDiscount, orderDiscount, freight,
                     charged.subtract(paid), Redemption.NONE_CONFIRMED);
-            return new Merchandise(buyer, amounts);
+            return new Merchandise(buyer, amounts, CashbackWallet.normalizedEmail(customer.email()));
         } catch (IllegalArgumentException | ArithmeticException ex) {
             return Review.CREDIT_AMOUNTS_UNRECONCILED;
         }
