@@ -35,10 +35,11 @@ public class CashbackNotificationEmails {
     // The caller owns event timing and delivery. Resolve the market outside database transactions.
     public Optional<Message> prepare(Installation scope, long orderId, Trigger trigger, Instant at) {
         return verifiedMarket(scope)
-                .flatMap(locale -> prepareForMarket(scope, orderId, trigger, at, locale));
+                .flatMap(market -> prepareForMarket(scope, orderId, trigger, at, market.locale()))
+                .map(Prepared::message);
     }
 
-    private Optional<Locale> verifiedMarket(Installation scope) {
+    Optional<Market> verifiedMarket(Installation scope) {
         if (!oauth.clientId().equals(scope.clientId())) {
             return Optional.empty();
         }
@@ -53,11 +54,12 @@ public class CashbackNotificationEmails {
                     return api.getStoreProfile(store).countryCode();
                 })
                 .filter(country -> country.strip().matches("[A-Za-z]{2}"))
-                .map(CashbackNotificationEmails::marketLocale);
+                .map(country -> country.strip().toUpperCase(Locale.ROOT))
+                .map(country -> new Market(country, marketLocale(country)));
     }
 
-    private Optional<Message> prepareForMarket(Installation scope, long orderId, Trigger trigger, Instant at,
-                                               Locale locale) {
+    Optional<Prepared> prepareForMarket(Installation scope, long orderId, Trigger trigger, Instant at,
+                                        Locale locale) {
         LocalDateTime now = LocalDateTime.ofInstant(at, ZoneOffset.UTC);
         return db.query("""
                 SELECT c.customer_email, c.currency, c.available_at, c.expires_at, p.subject, p.body,
@@ -81,7 +83,9 @@ public class CashbackNotificationEmails {
                 .filter(credit -> credit.amount().signum() > 0)
                 .filter(credit -> trigger != Trigger.PENDING || now.isBefore(credit.availableAt()))
                 .filter(credit -> isMailbox(credit.recipient()))
-                .map(credit -> credit.render(locale));
+                .map(credit -> new Prepared(credit.render(locale),
+                        (trigger == Trigger.PENDING ? credit.availableAt() : credit.expiresAt())
+                                .toInstant(ZoneOffset.UTC)));
     }
 
     private static Locale marketLocale(String country) {
@@ -90,7 +94,7 @@ public class CashbackNotificationEmails {
         return "es".equals(language.getLanguage()) ? Locale.of("es", region) : language;
     }
 
-    private static boolean isMailbox(String value) {
+    static boolean isMailbox(String value) {
         if (value == null || value.isBlank()) {
             return false;
         }
@@ -120,6 +124,10 @@ public class CashbackNotificationEmails {
                     template.render(template.body(), values));
         }
     }
+
+    record Market(String country, Locale locale) {}
+
+    record Prepared(Message message, Instant validUntil) {}
 
     public record Message(String recipient, String subject, String text) {
         @Override

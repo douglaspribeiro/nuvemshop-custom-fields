@@ -89,6 +89,9 @@ cashback:
     enabled: ${CASHBACK_CREDITS_ENABLED:false}
   panel:
     enabled: ${CASHBACK_PANEL_ENABLED:false}
+  notifications:
+    enabled: ${CASHBACK_NOTIFICATIONS_ENABLED:false}
+    suppression-ready: ${CASHBACK_NOTIFICATIONS_SUPPRESSION_READY:false}
 
 nuvemshop:
   client-id: ${NUVEMSHOP_CLIENT_ID:change-me}
