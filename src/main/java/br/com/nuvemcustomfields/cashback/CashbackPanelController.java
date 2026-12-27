@@ -41,17 +41,14 @@ class CashbackPanelController {
 
     private final CashbackRefundPolicy policies;
 
-    private final CashbackManualRestorations restorations;
-
     CashbackPanelController(CashbackPanelAccess access, StoreRepository stores, CashbackOAuth oauth,
-            CashbackRefundPolicy policies, CashbackOperatorSession operators, CashbackManualRestorations restorations,
+            CashbackRefundPolicy policies, CashbackOperatorSession operators,
             CashbackDashboard dashboard, CashbackRules rules, CashbackWallet wallet,
             CashbackCustomization customization) {
         this.access = access;
         this.stores = stores;
         this.oauth = oauth;
         this.policies = policies;
-        this.restorations = restorations;
         this.dashboard = dashboard;
         this.rules = rules;
         this.wallet = wallet;
@@ -112,82 +109,6 @@ class CashbackPanelController {
                 mode, CashbackPanelAccess.OWN_PATH);
     }
 
-    @PostMapping({CashbackPanelAccess.PATH + "/operator", CashbackPanelAccess.OWN_PATH + "/operator"})
-    ResponseEntity<Void> operator(HttpServletRequest request, @RequestParam String csrf,
-            @RequestParam String operatorId, @RequestParam String key) {
-        var session = request.getSession(false);
-        boolean own = ownRoute(request);
-        var installation = request.isSecure() && request.getQueryString() == null && validCsrf(session, csrf)
-                ? authorizedInstallation(request, own) : null;
-        if (installation == null) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        }
-        if (!operators.authenticate(session, installation, operatorId, key)) {
-            return redirect(own, "?restoration=login-failed");
-        }
-        resetOperatorForm(request, session);
-        return redirect(own);
-    }
-
-    @PostMapping({CashbackPanelAccess.PATH + "/operator/end", CashbackPanelAccess.OWN_PATH + "/operator/end"})
-    ResponseEntity<Void> endOperator(HttpServletRequest request, @RequestParam String csrf) {
-        var session = request.getSession(false);
-        boolean own = ownRoute(request);
-        if (!validCsrf(session, csrf) || authorizedInstallation(request, own) == null) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        }
-        operators.end(session);
-        resetOperatorForm(request, session);
-        return redirect(own);
-    }
-
-    @PostMapping({CashbackPanelAccess.PATH + "/restoration", CashbackPanelAccess.OWN_PATH + "/restoration"})
-    ResponseEntity<Void> restore(HttpServletRequest request, @RequestParam UUID requestId,
-            @RequestParam String token, @RequestParam long order, @RequestParam String reason,
-            @RequestParam String amount) {
-        boolean own = ownRoute(request);
-        var installation = request.isSecure() ? authorizedInstallation(request, own) : null;
-        if (installation == null) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        }
-        var authorization = operators.authorization(request.getSession(false), installation);
-        if (authorization == null || !authorization.formToken().equals(token)) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        }
-        if (!amount.matches("[0-9]{1,15}([.,][0-9]{1,4})?") || !restorations.restore(authorization.operator(),
-                order, requestId, reason, new BigDecimal(amount.replace(',', '.')))) {
-            return redirect(own, "?restoration=unavailable");
-        }
-        return redirect(own, "?restoration=recorded");
-    }
-
-    private boolean ownRoute(HttpServletRequest request) {
-        return request.getRequestURI().startsWith(request.getContextPath() + CashbackPanelAccess.OWN_PATH + "/");
-    }
-
-    private CashbackOAuth.Installation authorizedInstallation(HttpServletRequest request, boolean own) {
-        var session = request.getSession(false);
-        if (own) {
-            return oauth.matchesOrigin(request.isSecure(), request.getServerName(), request.getServerPort())
-                    && access.checkOwnSession(session) == CashbackPanelAccess.Decision.ALLOWED
-                    ? (CashbackOAuth.Installation) session.getAttribute(CashbackPanelAccess.SESSION_KEY) : null;
-        }
-        if (access.check(session) != CashbackPanelAccess.Decision.ALLOWED) {
-            return null;
-        }
-        long storeId = MerchantUiModelInterceptor.storeId(session);
-        return stores.findActiveByStoreId(storeId).isPresent() ? access.installation(storeId) : null;
-    }
-
-    private static ResponseEntity<Void> redirect(boolean own) {
-        return redirect(own, "");
-    }
-
-    private static ResponseEntity<Void> redirect(boolean own, String suffix) {
-        var path = own ? CashbackPanelAccess.OWN_PATH : CashbackPanelAccess.PATH;
-        return ResponseEntity.status(HttpStatus.SEE_OTHER).location(URI.create(path + suffix)).build();
-    }
-
     private ResponseEntity<Void> save(CashbackOAuth.Installation installation, CashbackRefundPolicy.Mode mode,
             String path) {
         return policies.save(installation, mode)
@@ -202,16 +123,6 @@ class CashbackPanelController {
         model.addAttribute("refundPolicyCsrf", session.getAttribute(POLICY_CSRF));
         model.addAttribute("refundPolicyPath", path + "/refund-policy");
         model.addAttribute("refundPolicyMode", policies.current(installation));
-        if (operators.configured(installation)) {
-            model.addAttribute("restorationOperatorPath", path + "/operator");
-            var authorization = operators.authorization(session, installation);
-            if (authorization != null) {
-                model.addAttribute("restorationPath", path + "/restoration");
-                model.addAttribute("restorationEndPath", path + "/operator/end");
-                model.addAttribute("restorationToken", authorization.formToken());
-                model.addAttribute("restorationRequest", UUID.randomUUID());
-            }
-        }
     }
 
     private boolean validCsrf(HttpSession session, String csrf) {

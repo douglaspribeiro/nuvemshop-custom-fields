@@ -2,6 +2,8 @@ package br.com.nuvemcustomfields.cashback;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -38,6 +40,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.ui.ExtendedModelMap;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
@@ -52,14 +55,13 @@ class CashbackPanelControllerTest {
     private final StoreRepository stores = mock(StoreRepository.class);
     private final CashbackOAuth oauth = mock(CashbackOAuth.class);
     private final CashbackRefundPolicy policies = mock(CashbackRefundPolicy.class);
-    private final CashbackManualRestorations restorations = mock(CashbackManualRestorations.class);
     private final CashbackDashboard dashboard = mock(CashbackDashboard.class);
     private final CashbackRules rules = mock(CashbackRules.class);
     private final CashbackWallet wallet = mock(CashbackWallet.class);
     private final CashbackOperatorSession operators = CashbackOperatorSessionTest.sessionsAt(CashbackOperatorSessionTest.NOW);
     private final CashbackCustomization customization = mock(CashbackCustomization.class);
     private final CashbackPanelController controller =
-            new CashbackPanelController(access, stores, oauth, policies, operators, restorations, dashboard, rules,
+            new CashbackPanelController(access, stores, oauth, policies, operators, dashboard, rules,
                     wallet, customization);
     private final FeatureAppsMenuModelAdvice menu = new FeatureAppsMenuModelAdvice(
             mock(FeatureAccessProperties.class), mock(RestockAccess.class), access);
@@ -106,31 +108,12 @@ class CashbackPanelControllerTest {
         verify(policies).save(installation, CashbackRefundPolicy.Mode.DEBT);
     }
 
-    @Test
-    void standaloneRestorationRequiresOriginAndNamedOperatorToken() {
-        var request = new MockHttpServletRequest("POST", CashbackPanelAccess.OWN_PATH + "/restoration");
-        secure(request);
-        var installation = new CashbackOAuth.Installation("721", 991L, 2L);
-        var session = request.getSession();
-        session.setAttribute(CashbackPanelAccess.SESSION_KEY, installation);
-        var command = java.util.UUID.randomUUID();
+    @ParameterizedTest
+    @CsvSource({CashbackPanelAccess.PATH, CashbackPanelAccess.OWN_PATH})
+    void formerManualRestorationRouteIsNoLongerAvailable(String path) throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
 
-        assertThat(controller.restore(request, command, "token", 81, "Parcial", "2,50").getStatusCode())
-                .isEqualTo(HttpStatus.FORBIDDEN);
-        when(oauth.matchesOrigin(true, "cashback.test", 443)).thenReturn(true);
-        when(access.checkOwnSession(session)).thenReturn(CashbackPanelAccess.Decision.ALLOWED);
-        assertThat(controller.restore(request, command, "token", 81, "Parcial", "2,50").getStatusCode())
-                .isEqualTo(HttpStatus.FORBIDDEN);
-        var operator = new CashbackPanelAccess.MerchantOperator(installation, "cashback:ana");
-        assertThat(operators.authenticate(session, installation, "ana", CashbackOperatorSessionTest.key("ana"))).isTrue();
-        var token = operators.authorization(session, installation).formToken();
-        assertThat(controller.restore(request, command, "wrong", 81, "Parcial", "2,50").getStatusCode())
-                .isEqualTo(HttpStatus.FORBIDDEN);
-        verifyNoInteractions(restorations);
-        when(restorations.restore(operator, 81L, command, "Parcial", new java.math.BigDecimal("2.50")))
-                .thenReturn(true);
-        assertThat(controller.restore(request, command, token, 81, "Parcial", "2,50").getHeaders().getLocation())
-                .isEqualTo(URI.create("/cashback/panel?restoration=recorded"));
+        mvc.perform(post(path + "/restoration")).andExpect(status().isNotFound());
     }
 
     @ParameterizedTest
@@ -172,7 +155,7 @@ class CashbackPanelControllerTest {
 
         var install = new CashbackInstallController(oauth, settings);
         var panel = new CashbackPanelController(new CashbackPanelAccess(db, registry.getBeanProvider(CashbackOAuth.class),
-                settings, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth, policies, operators, restorations,
+                settings, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth, policies, operators,
                 dashboard, rules, wallet, customization);
         var callback = new MockHttpServletRequest("GET", "/cashback/oauth/callback");
         secure(callback);
@@ -446,6 +429,8 @@ class CashbackPanelControllerTest {
                         "name=\"currency\" type=\"text\"", "BRL", "04/12/2026 00:00 UTC", "adjustment-ref", "#ABCDE1", "{{data_liberacao}}", "cashback-payment", "cashback-help")
                 .contains(own ? "/cashback/panel/manage" : "/admin/apps/cashback/manage")
                 .contains(own ? "data-currency=\"MXN\"" : "data-currency=\"BRL\"")
+                .contains(own ? "El cashback usado se devuelve automáticamente" : "O cashback utilizado volta automaticamente")
+                .doesNotContain(own ? "/cashback/panel/restoration" : "/admin/apps/cashback/restoration")
                 .contains(own ? "Ejemplo genérico, sin la moneda de la tienda." : "Exemplo genérico, sem a moeda da loja.");
     }
 

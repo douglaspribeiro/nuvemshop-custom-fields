@@ -61,6 +61,7 @@
     </section>
     <section class="panel" aria-labelledby="cashback-refund-policy-title">
         <h2 id="cashback-refund-policy-title" th:text="#{cashback.refund.title}">Estornos de cashback</h2>
+        <p th:text="#{cashback.refund.restorationHelp}"></p>
         <form method="post" th:action="@{${refundPolicyPath}}">
             <input type="hidden" name="csrf" th:value="${refundPolicyCsrf}">
             <label for="cashback-refund-policy" th:text="#{cashback.refund.label}">Cashback já gasto</label>
@@ -72,38 +73,6 @@
             </select>
             <p id="cashback-refund-policy-help" th:text="#{cashback.refund.help}"></p>
             <button type="submit" class="btn" th:text="#{cashback.refund.save}">Salvar</button>
-        </form>
-    </section>
-    <section class="panel" th:if="${restorationOperatorPath != null}" aria-labelledby="cashback-restoration-title">
-        <h2 id="cashback-restoration-title" th:text="#{cashback.restoration.title}">Restituir cashback</h2>
-        <p role="status" th:if="${param.restoration != null and param.restoration[0] == 'recorded'}"
-           th:text="#{cashback.restoration.recorded}"></p>
-        <p role="alert" th:if="${param.restoration != null and param.restoration[0] == 'unavailable'}"
-           th:text="#{cashback.restoration.unavailable}"></p>
-        <p role="alert" th:if="${param.restoration != null and param.restoration[0] == 'login-failed'}"
-           th:text="#{cashback.restoration.loginFailed}"></p>
-        <form method="post" th:if="${restorationPath == null}" th:action="@{${restorationOperatorPath}}">
-            <input type="hidden" name="csrf" th:value="${refundPolicyCsrf}">
-            <label for="cashback-operator" th:text="#{cashback.restoration.operator}">Operador</label>
-            <input id="cashback-operator" name="operatorId" required maxlength="48" autocomplete="username">
-            <label for="cashback-operator-key" th:text="#{cashback.restoration.key}">Chave individual</label>
-            <input id="cashback-operator-key" name="key" type="password" required maxlength="43" autocomplete="current-password">
-            <button type="submit" class="btn" th:text="#{cashback.restoration.login}">Autenticar operador</button>
-        </form>
-        <form method="post" th:if="${restorationPath != null}" th:action="@{${restorationPath}}">
-            <input type="hidden" name="token" th:value="${restorationToken}">
-            <input type="hidden" name="requestId" th:value="${restorationRequest}">
-            <label for="cashback-restoration-order" th:text="#{cashback.restoration.order}">ID do pedido reembolsado</label>
-            <input id="cashback-restoration-order" name="order" inputmode="numeric" pattern="[0-9]+" maxlength="19" required>
-            <label for="cashback-restoration-amount" th:text="#{cashback.restoration.amount}">Valor na moeda do pedido</label>
-            <input id="cashback-restoration-amount" name="amount" inputmode="decimal" maxlength="20" required>
-            <label for="cashback-restoration-reason" th:text="#{cashback.restoration.reason}">Motivo da restituição</label>
-            <textarea id="cashback-restoration-reason" name="reason" maxlength="500" required></textarea>
-            <button type="submit" class="btn" th:text="#{cashback.restoration.confirm}">Registrar restituição</button>
-        </form>
-        <form method="post" th:if="${restorationEndPath != null}" th:action="@{${restorationEndPath}}">
-            <input type="hidden" name="csrf" th:value="${refundPolicyCsrf}">
-            <button type="submit" class="btn" th:text="#{cashback.restoration.logout}">Encerrar sessão de operador</button>
         </form>
     </section>
     <th:block th:replace="~{cashback/management :: management}"></th:block>
