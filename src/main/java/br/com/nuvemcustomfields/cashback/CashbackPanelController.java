@@ -327,13 +327,22 @@ class CashbackPanelController {
     record ManagementForm(String query, String currency, String earn, String minimum, Integer waiting,
                           Integer validity, String cap, Long expectedVersion, String order, String reference,
                           String amount, String reason) {
+        private static final BigDecimal MAX_EARN_PERCENT = BigDecimal.valueOf(20);
+        private static final BigDecimal MAX_REDEMPTION_PERCENT = BigDecimal.valueOf(50);
+
         CashbackRules.Settings settings() {
             if (currency == null || !currency.matches("[A-Z]{3}") || waiting == null || validity == null
                     || waiting > 3650 || validity > 3650 || expectedVersion == null || expectedVersion < 0) {
                 throw new IllegalArgumentException();
             }
-            return new CashbackRules.Settings(Currency.getInstance(currency), decimal(earn), decimal(minimum),
-                    waiting, validity, decimal(cap));
+            var earnPercent = decimal(earn);
+            var redemptionPercent = decimal(cap);
+            if (earnPercent.compareTo(BigDecimal.ONE) < 0 || earnPercent.compareTo(MAX_EARN_PERCENT) > 0
+                    || redemptionPercent.compareTo(MAX_REDEMPTION_PERCENT) > 0) {
+                throw new IllegalArgumentException();
+            }
+            return new CashbackRules.Settings(Currency.getInstance(currency), earnPercent, decimal(minimum),
+                    waiting, validity, redemptionPercent);
         }
     }
 

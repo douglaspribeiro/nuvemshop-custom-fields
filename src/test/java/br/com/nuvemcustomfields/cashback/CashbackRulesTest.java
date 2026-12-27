@@ -95,13 +95,13 @@ class CashbackRulesTest {
     @Test
     void selectsVersionAtPaymentTimeAndKeepsTheRuleUsedForAudit() throws SQLException {
         Instant paidAt = NOW.minusSeconds(60);
-        mockEffectiveRow(paidAt, 1, paidAt.minusSeconds(300), "5", 7, 30);
+        mockEffectiveRow(paidAt, 1, paidAt.minusSeconds(300), "21", 7, 30);
         mockEffectiveRow(NOW, 2, NOW, "8", 12, 16);
 
         var oldPayment = rules.evaluateGrant(INSTALLATION, new Snapshot(NOW, "open", "paid", paidAt), ORDER);
         var newPayment = rules.evaluateGrant(INSTALLATION, new Snapshot(NOW, "open", "paid", NOW), ORDER);
 
-        assertThat(oldPayment.credit()).isEqualTo(new BigDecimal("4.50"));
+        assertThat(oldPayment.credit()).isEqualTo(new BigDecimal("18.90"));
         assertThat(oldPayment.rule().number()).isEqualTo(1);
         assertThat(oldPayment.rule().settings().waitingDays()).isEqualTo(7);
         assertThat(newPayment.credit()).isEqualTo(new BigDecimal("7.20"));

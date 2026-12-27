@@ -256,6 +256,40 @@ class CashbackPanelControllerTest {
     }
 
     @ParameterizedTest
+    @CsvSource({
+        "0,25,false", "0.9999,25,false", "20.0001,25,false", "21,25,false",
+        "5,50.0001,false", "5,51,false", "1,0,true", "20,50,true"
+    })
+    void enforcesApprovedProgramLimitsWhenPublishingRules(String earn, String cap, boolean allowed) {
+        var request = request(CashbackPanelAccess.PATH + "/manage");
+        var scope = new CashbackOAuth.Installation("721", 991L, 2L);
+        when(access.check(request.getSession())).thenReturn(CashbackPanelAccess.Decision.ALLOWED);
+        when(access.installation(991L)).thenReturn(scope);
+        var store = new Store();
+        store.setStoreId(991L);
+        when(stores.findActiveByStoreId(991L)).thenReturn(Optional.of(store));
+        var model = new ExtendedModelMap();
+        controller.panel(request, new MockHttpServletResponse(), model);
+        var csrf = model.get("cashbackWidgetCsrf").toString();
+        var form = new CashbackPanelController.ManagementForm(null, "BRL", earn, "10", 3, 30,
+                cap, 0L, null, null, null, null);
+        var response = new MockHttpServletResponse();
+        var redirect = new RedirectAttributesModelMap();
+
+        var result = controller.manage(request, response, model, redirect, csrf, "rules", form);
+
+        if (allowed) {
+            assertThat(result).isInstanceOf(RedirectView.class);
+            verify(rules).addVersion(scope, form.settings(), 0L);
+        } else {
+            assertThat(result).isEqualTo("cashback/panel");
+            assertThat(response.getStatus()).isEqualTo(400);
+            assertThat(model).containsEntry("cashbackManagementError", "cashback.manage.invalid.rules");
+            verify(rules, org.mockito.Mockito.never()).addVersion(any(), any(), any());
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"false", "true"})
     void adjustmentRequiresAnIndividualPrincipalBoundToTheInstallationOnEitherRoute(boolean own) {
         String path = own ? CashbackPanelAccess.OWN_PATH : CashbackPanelAccess.PATH;
