@@ -38,4 +38,14 @@
 .cashback-directory-card h2 .cashback-icon,
 .merchant-nav a[data-app-theme="cashback"] { color:var(--app-accent-hover); }
 .cashback-panel .page-header h1 { color:var(--app-accent-hover); }
-.cashback-panel .panel { max-width:640px; border-inline-start:4px solid var(--app-accent); }
+.cashback-panel .panel { border-inline-start:4px solid var(--app-accent); }
+
+.cashback-currency + .cashback-currency { margin-block-start:var(--space-5, 1.25rem); }
+.cashback-metrics {
+    display:grid;
+    grid-template-columns:repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap:var(--space-4, 1rem);
+    margin-block:var(--space-3, .75rem);
+}
+.cashback-metrics > div { min-width:0; overflow-wrap:anywhere; }
+.cashback-metrics dd { margin:0; font-size:1.25rem; font-weight:600; font-variant-numeric:tabular-nums; }

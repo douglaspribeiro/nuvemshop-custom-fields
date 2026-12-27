@@ -82,6 +82,9 @@ final class CashbackCouponReservations {
                 return Optional.empty();
             }
         }
+        if (platform.store().widgetPaused(cart.intent().key())) {
+            return Optional.empty();
+        }
         return Optional.of(new CartQuote(cart.revision(), cart.intent().currency(),
                 cart.availableAfterReplacement(), applicable));
     }
@@ -103,21 +106,27 @@ final class CashbackCouponReservations {
         var intent = cart.intent();
         var applicable = cart.applicable();
         boolean approved = applicable.signum() > 0 && intent.requested().compareTo(applicable) == 0;
+        ReservationPreparation preparation = () -> platform.store().prepare(intent);
         if (cart.previous() != null) {
             var previous = previousReservation(platform, cart);
             if (previous.isEmpty()) {
                 return Result.of(Status.CHANGED);
             }
-            boolean invalid = incompatible(cart, previous.get(), applicable);
-            if (invalid || approved) {
-                var retirement = retirePrevious(platform, cart, previous.get());
+            var prior = previous.get();
+            if (!prior.closed() && incompatible(cart, prior, applicable)) {
+                var retirement = retirePrevious(platform, cart, prior);
+                return Result.of(retirement == Retirement.PENDING ? Status.PENDING : Status.CHANGED);
+            }
+            if (approved) {
+                var admitted = platform.store().admitReplacement(intent, prior.key());
+                if (admitted.isEmpty()) {
+                    return Result.of(Status.CHANGED);
+                }
+                var retirement = retirePrevious(platform, cart, prior);
                 if (retirement != Retirement.RETIRED) {
                     return Result.of(retirement == Retirement.BLOCKED ? Status.CHANGED : Status.PENDING);
                 }
-            }
-            if (invalid && !previous.get().closed()) {
-                // Removing the old coupon changed the checkout. Obtain a new quote before issuing.
-                return Result.of(Status.CHANGED);
+                preparation = admitted.get();
             }
         }
         if (!approved) {
@@ -125,7 +134,7 @@ final class CashbackCouponReservations {
         }
 
         try {
-            var reserved = platform.store().prepare(intent);
+            var reserved = preparation.prepare();
             if (reserved.isEmpty()) {
                 return Result.of(Status.CHANGED);
             }
@@ -343,12 +352,21 @@ final class CashbackCouponReservations {
 
     enum Retirement { BLOCKED, PENDING, RETIRED }
 
+    @FunctionalInterface
+    interface ReservationPreparation {
+        Optional<Reservation> prepare();
+    }
+
     interface Store {
         boolean canRedeem(Intent intent);
         // Serialize the debt check, bounded provider retirement and release of the hold.
         Retirement retireForReplacement(Intent intent, Key previous, BooleanSupplier retireCoupon);
         Optional<Quote> quote(Intent intent);
+        default boolean widgetPaused(Key key) { return false; }
         Optional<Reservation> prepare(Intent intent);
+
+        // Commit admission before retirement so the same replacement can resume after an uncertain response.
+        Optional<ReservationPreparation> admitReplacement(Intent intent, Key previous);
         Optional<Current> get(Key key);
         boolean attach(Key key, String coupon);
         void close(Key key);

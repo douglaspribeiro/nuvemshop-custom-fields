@@ -6,6 +6,7 @@ import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Intent;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Key;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Quote;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Reservation;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.ReservationPreparation;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Retirement;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Store;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Terms;
@@ -65,25 +66,64 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
     public Optional<Quote> quote(Intent intent) {
         return inScope(intent.key(), () -> {
             var installation = installation(intent.key());
-            return eligibleBuyer(intent, installation).flatMap(buyer -> effectiveRule(intent, installation).map(rule -> {
-                var credits = availableCredits(intent, installation, buyer);
-                var quotedAt = now();
-                var balance = credits.stream()
-                        .filter(credit -> credit.expiresAt().isAfter(quotedAt))
-                        .map(credit -> credit.available().max(BigDecimal.ZERO))
-                        .reduce(BigDecimal.ZERO, BigDecimal::add);
-                var amount = CashbackCalculation.redemptionCeiling(rule, intent.currency(), intent.eligibleBase(), balance);
-                return new Quote(intent.currency(), CashbackCalculation.money(balance, intent.currency()), amount);
-            }));
+            return eligibleBuyer(intent, installation).filter(buyer -> !widgetPaused(intent.key()))
+                    .flatMap(buyer -> effectiveRule(intent, installation).map(rule -> {
+                    var credits = availableCredits(intent, installation, buyer);
+                    var quotedAt = now();
+                    var balance = credits.stream()
+                            .filter(credit -> credit.expiresAt().isAfter(quotedAt))
+                            .map(credit -> credit.available().max(BigDecimal.ZERO))
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+                    var amount = CashbackCalculation.redemptionCeiling(rule, intent.currency(), intent.eligibleBase(), balance);
+                    return new Quote(intent.currency(), CashbackCalculation.money(balance, intent.currency()), amount);
+                }));
         });
     }
 
     @Override
     public Optional<Reservation> prepare(Intent intent) {
-        return inScope(intent.key(), () -> prepare(intent, installation(intent.key())));
+        return inScope(intent.key(), () -> prepare(intent, installation(intent.key()), false));
     }
 
-    private Optional<Reservation> prepare(Intent intent, Installation installation) {
+    @Override
+    public Optional<ReservationPreparation> admitReplacement(Intent intent, Key previous) {
+        var key = intent.key();
+        if (!key.shop().equals(previous.shop()) || key.generation() != previous.generation() || key.equals(previous)) {
+            return Optional.empty();
+        }
+        return inScope(key, () -> {
+            var scope = installation(key);
+            var buyer = eligibleBuyer(intent, scope);
+            if (buyer.isEmpty()) {
+                return Optional.empty();
+            }
+            // The installation lock orders both new admissions and changes to the pause setting.
+            var admitted = db.query("""
+                    SELECT previous_reservation_id = ? AND customer_id = ? AND checkout_cart = ?
+                        AND checkout_session = ? AND currency = ? AND discount_amount = ?
+                    FROM cashback_replacement_admissions
+                    WHERE client_id = ? AND store_id = ? AND generation = ? AND reservation_id = ?
+                    """, (row, index) -> row.getBoolean(1), previous.request().toString(), buyer.get(),
+                    bytes(intent.cart()), bytes(intent.session()), intent.currency().getCurrencyCode(), intent.requested(),
+                    app, scope.storeId(), scope.generation(), key.request().toString()).stream().findFirst();
+            if (admitted.isPresent() ? !admitted.get() : widgetPaused(key)) {
+                return Optional.empty();
+            }
+            if (admitted.isEmpty()) {
+                requireOne(db.update("""
+                        INSERT INTO cashback_replacement_admissions
+                            (client_id, store_id, generation, reservation_id, previous_reservation_id,
+                                customer_id, checkout_cart, checkout_session, currency, discount_amount)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, app, scope.storeId(), scope.generation(), key.request().toString(),
+                        previous.request().toString(), buyer.get(), bytes(intent.cart()), bytes(intent.session()),
+                        intent.currency().getCurrencyCode(), intent.requested()));
+            }
+            return Optional.of(() -> inScope(key, () -> prepare(intent, scope, true)));
+        });
+    }
+
+    private Optional<Reservation> prepare(Intent intent, Installation installation, boolean replacementAdmitted) {
         var eligible = eligibleBuyer(intent, installation);
         if (eligible.isEmpty()) {
             return Optional.empty();
@@ -94,7 +134,7 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
             return existing.map(Current::reservation).filter(intent::matches);
         }
 
-        if (cartHeld(installation, intent.cart())) {
+        if ((!replacementAdmitted && widgetPaused(intent.key())) || cartHeld(installation, intent.cart())) {
             return Optional.empty();
         }
         var policy = effectiveRule(intent, installation);
@@ -162,6 +202,19 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
     // Refund processing takes the same installation lock before it can add debt.
     private boolean blockedByDebt(Installation installation, long buyer) {
         return CashbackRefundPolicy.blocksRedemption(db, app, installation.storeId(), buyer);
+    }
+
+    @Override
+    public boolean widgetPaused(Key key) {
+        if (key.shop().platform() != Kind.NUVEMSHOP || !app.equals(key.shop().appId())) {
+            return true;
+        }
+        var scope = installation(key);
+        return db.query("""
+                SELECT 1 FROM cashback_installations
+                WHERE client_id = ? AND store_id = ? AND generation = ? AND revoked_at IS NULL
+                    AND widget_paused_generation = generation
+                """, (row, index) -> true, app, scope.storeId(), scope.generation()).stream().anyMatch(Boolean.TRUE::equals);
     }
 
     private boolean cartHeld(Installation installation, String cart) {
