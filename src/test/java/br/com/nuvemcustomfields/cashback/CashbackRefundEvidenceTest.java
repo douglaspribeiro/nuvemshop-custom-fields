@@ -28,6 +28,17 @@ class CashbackRefundEvidenceTest {
     }
 
     @Test
+    void partitionsCumulativeRefundsAtTheFinancialPolicyChange() {
+        var evidence = new CashbackRefundEvidence("BRL", List.of(
+                paid("10000", 0), paid("-2800", 15), paid("-1200", 30)));
+        var captured = new BigDecimal("100.00");
+
+        assertThat(evidence.refundedBefore(BRL, captured, PARTIAL, PAID.plusSeconds(30)))
+                .contains(new BigDecimal("28.00"));
+        assertThat(evidence.refunded(BRL, captured, PARTIAL)).contains(new BigDecimal("40.00"));
+    }
+
+    @Test
     void refusesUnanchoredHistoryDuplicateRefundsAndChronologyOutsideTheReadRevision() {
         var refund = paid("-4000", 30);
         var captured = new BigDecimal("100.00");
@@ -55,6 +66,6 @@ class CashbackRefundEvidenceTest {
     }
 
     static Entry paid(String amount, long seconds) {
-        return new Entry("PAID", amount, PAID.plusSeconds(seconds).toString());
+        return new Entry("PAID", amount, PAID.plusSeconds(seconds));
     }
 }

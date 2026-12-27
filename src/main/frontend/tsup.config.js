@@ -14,6 +14,7 @@ const sdk = {
     // Nome novo de proposito: nao colide com /assets/nuvemshop-checkout.js, que esta
     // em producao. A troca no Partner Portal e um passo deliberado, nao efeito de build.
     "nuvemshop-checkout-sdk": "src/checkout/main.tsx",
+    "nuvemshop-cashback-checkout-sdk": "src/cashback-checkout/main.tsx",
   },
   format: ["esm"],
   target: "esnext",

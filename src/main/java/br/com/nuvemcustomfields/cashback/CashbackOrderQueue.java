@@ -34,7 +34,15 @@ public class CashbackOrderQueue {
     }
 
     @Transactional(timeout = 2)
-    public boolean accept(UUID route, long store, long order, String event) {
+    public boolean accept(UUID route, CashbackPlatform.Signal signal) {
+        var orderRef = signal.order();
+        var shop = orderRef.shop();
+        // V124–V129 represent Nuvemshop only. Resolve other platforms before sharing the ledger.
+        if (shop.platform() != CashbackPlatform.Kind.NUVEMSHOP || !app.equals(shop.appId())) {
+            return false;
+        }
+        long store = NuvemshopCashbackOrders.legacyId(shop.externalId());
+        long order = NuvemshopCashbackOrders.legacyId(orderRef.externalId());
         var generation = db.query("""
                 SELECT generation, scopes FROM cashback_installations
                 WHERE client_id = ? AND store_id = ? AND webhook_route = ? AND revoked_at IS NULL
@@ -44,6 +52,7 @@ public class CashbackOrderQueue {
         if (generation.isEmpty()) {
             return false;
         }
+        var receipt = signal.inGeneration(generation.get());
         var now = Timestamp.from(clock.instant());
         db.update("""
                 INSERT INTO cashback_order_jobs (client_id, store_id, generation, order_id, next_attempt)
@@ -52,13 +61,13 @@ public class CashbackOrderQueue {
                     next_attempt = IF(%1$s, ?, next_attempt),
                     attempts = IF(%1$s, 0, attempts),
                     state = IF(%1$s, 'PENDING', state)
-                """.formatted(REOPEN_ON_SIGNAL), app, store, generation.get(), order, now, now);
+                """.formatted(REOPEN_ON_SIGNAL), app, store, receipt.generation(), order, now, now);
         db.update("""
                 INSERT INTO cashback_order_receipts (job_id, event, first_received_at, last_received_at)
                 SELECT id, ?, ?, ? FROM cashback_order_jobs
                 WHERE client_id = ? AND store_id = ? AND generation = ? AND order_id = ?
                 ON DUPLICATE KEY UPDATE received_count = received_count + 1, last_received_at = ?
-                """, event, now, now, app, store, generation.get(), order, now);
+                """, receipt.signal().topic(), now, now, app, store, receipt.generation(), order, now);
         return true;
     }
 

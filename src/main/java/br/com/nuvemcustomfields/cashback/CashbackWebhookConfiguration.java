@@ -32,8 +32,10 @@ class CashbackWebhookConfiguration {
     CashbackOrderWorker cashbackOrderWorker(CashbackOrderQueue queue, CashbackOAuth oauth,
             RestClient.Builder client, NuvemshopProperties nuvemshop,
             @Value("${cashback.credits.enabled:false}") boolean creditsEnabled) {
-        return new CashbackOrderWorker(queue, oauth, CashbackOAuthConfiguration.boundedClient(
-                client.clone().defaultHeader("User-Agent", nuvemshop.userAgent())), Clock.systemUTC(), creditsEnabled);
+        var clock = Clock.systemUTC();
+        var source = new NuvemshopCashbackOrders(oauth, CashbackOAuthConfiguration.boundedClient(
+                client.clone().defaultHeader("User-Agent", nuvemshop.userAgent())), clock);
+        return new CashbackOrderWorker(queue, source, clock, creditsEnabled);
     }
 
     @Bean
