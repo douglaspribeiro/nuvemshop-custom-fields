@@ -17,6 +17,7 @@ import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Credit;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Intent;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Key;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Quote;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Retirement;
 import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
 import br.com.nuvemcustomfields.cashback.CashbackPlatform.Kind;
 import br.com.nuvemcustomfields.cashback.CashbackPlatform.Shop;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
@@ -132,6 +134,38 @@ class NuvemshopCashbackReservationStoreTest {
             calls.verify(db).query(contains("FROM cashback_debt_movements"), anyMapper(), eq(APP), eq(SHOP), eq(BUYER));
         }
         verifyNoInteractions(rules);
+    }
+
+    @Test
+    void refusesToContactTheProviderOrReleaseTheOldReservationWhenDebtExists() {
+        activeInstallation();
+        var provider = mock(BooleanSupplier.class);
+        var previous = new Key(KEY.shop(), GENERATION, UUID.randomUUID());
+        when(db.query(contains("FROM cashback_debt_movements"), anyMapper(), eq(APP), eq(SHOP), eq(BUYER)))
+                .thenReturn(List.of("ARS"));
+
+        assertThat(store.retireForReplacement(INTENT, previous, provider)).isEqualTo(Retirement.BLOCKED);
+        verifyNoInteractions(provider);
+        verify(db, never()).update(contains("SET coupon_closed_at"), any(Object[].class));
+    }
+
+    @Test
+    void checksDebtAndKeepsTheInstallationLockThroughRetirementAndRelease() {
+        activeInstallation();
+        var provider = mock(BooleanSupplier.class);
+        when(provider.getAsBoolean()).thenReturn(true);
+        var previous = new Key(KEY.shop(), GENERATION, UUID.randomUUID());
+
+        assertThat(store.retireForReplacement(INTENT, previous, provider)).isEqualTo(Retirement.RETIRED);
+        InOrder calls = inOrder(manager, db, provider);
+        calls.verify(manager).getTransaction(any());
+        calls.verify(db).query(argThat(sql -> sql.contains("FROM cashback_installations") && sql.contains("FOR UPDATE")),
+                anyMapper(), eq(APP), eq(SHOP));
+        calls.verify(db).query(contains("FROM cashback_debt_movements"), anyMapper(), eq(APP), eq(SHOP), eq(BUYER));
+        calls.verify(provider).getAsBoolean();
+        calls.verify(db).update(contains("SET coupon_closed_at"), eq(TIME), eq(APP), eq(SHOP), eq(GENERATION),
+                eq(previous.request().toString()));
+        calls.verify(manager).commit(tx);
     }
 
     @Test

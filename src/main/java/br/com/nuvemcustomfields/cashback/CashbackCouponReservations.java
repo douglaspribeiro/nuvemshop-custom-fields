@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 final class CashbackCouponReservations {
     private final boolean enabled;
@@ -72,9 +73,13 @@ final class CashbackCouponReservations {
                 return Optional.empty();
             }
             if (incompatible(cart, previous.get(), applicable)) {
-                retirePrevious(platform, cart, previous.get());
+                if (retirePrevious(platform, cart, previous.get()) == Retirement.BLOCKED) {
+                    return Optional.empty();
+                }
                 // A new offer needs a fresh checkout after removal and must stay unavailable while pending.
                 applicable = BigDecimal.ZERO.setScale(applicable.scale());
+            } else if (!platform.store().canRedeem(cart.intent())) {
+                return Optional.empty();
             }
         }
         return Optional.of(new CartQuote(cart.revision(), cart.intent().currency(),
@@ -104,8 +109,11 @@ final class CashbackCouponReservations {
                 return Result.of(Status.CHANGED);
             }
             boolean invalid = incompatible(cart, previous.get(), applicable);
-            if ((invalid || approved) && !retirePrevious(platform, cart, previous.get())) {
-                return Result.of(Status.PENDING);
+            if (invalid || approved) {
+                var retirement = retirePrevious(platform, cart, previous.get());
+                if (retirement != Retirement.RETIRED) {
+                    return Result.of(retirement == Retirement.BLOCKED ? Status.CHANGED : Status.PENDING);
+                }
             }
             if (invalid && !previous.get().closed()) {
                 // Removing the old coupon changed the checkout. Obtain a new quote before issuing.
@@ -159,19 +167,15 @@ final class CashbackCouponReservations {
                 || terms.minimumBase().compareTo(cart.intent().eligibleBase()) > 0;
     }
 
-    private boolean retirePrevious(CartPlatform platform, CartChange cart, Reservation previous) {
-        try {
-            if (previous.closed()) {
-                return true;
-            }
-            if (platform.retireForCart(cart)) {
-                platform.store().close(previous.key());
-                return true;
-            }
-        } catch (CouponUnavailable unavailable) {
-            return false;
+    private Retirement retirePrevious(CartPlatform platform, CartChange cart, Reservation previous) {
+        if (previous.closed()) {
+            return platform.store().canRedeem(cart.intent()) ? Retirement.RETIRED : Retirement.BLOCKED;
         }
-        return false;
+        try {
+            return platform.store().retireForReplacement(cart.intent(), previous.key(), () -> platform.retireForCart(cart));
+        } catch (CouponUnavailable unavailable) {
+            return Retirement.PENDING;
+        }
     }
 
     private static boolean sameCart(Intent intent, Reservation reservation) {
@@ -337,8 +341,12 @@ final class CashbackCouponReservations {
                 && reference.getBytes(StandardCharsets.UTF_8).length <= 512;
     }
 
+    enum Retirement { BLOCKED, PENDING, RETIRED }
+
     interface Store {
         boolean canRedeem(Intent intent);
+        // Serialize the debt check, bounded provider retirement and release of the hold.
+        Retirement retireForReplacement(Intent intent, Key previous, BooleanSupplier retireCoupon);
         Optional<Quote> quote(Intent intent);
         Optional<Reservation> prepare(Intent intent);
         Optional<Current> get(Key key);
@@ -394,6 +402,7 @@ final class CashbackCouponReservations {
 
         // Compare the current checkout with the approved snapshot before removing the predecessor.
         // True also seals its issuance and proves no current, future or pending paid use. Idempotent by key.
+        // Uses a bounded deadline within the store transaction and never calls back into the store.
         boolean retireForCart(CartChange cart) throws CouponUnavailable;
 
         // Compare and replace a single coupon atomically against the authorized revision and expected coupon.

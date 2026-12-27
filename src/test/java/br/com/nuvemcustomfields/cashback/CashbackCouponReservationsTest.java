@@ -24,6 +24,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
@@ -395,6 +396,40 @@ class CashbackCouponReservationsTest {
     }
 
     @Test
+    void debtCommittedWhileReadingPreviousReservationPreservesCurrentCoupon() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        nuvem.cartProofs.put("replacement",
+                change(NUVEM, "150", "30", original.key(), issued.coupon(), true));
+        assertThat(service.requote(NUVEM, "replacement").orElseThrow().applicable()).isEqualByComparingTo("30");
+
+        nuvem.afterGet = () -> nuvem.inDebt = true;
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(CHANGED);
+        assertThat(nuvem.rows.keySet()).containsExactly(original.key());
+        assertThat(nuvem.cartCoupon).isEqualTo(issued.coupon());
+        assertThat(nuvem.rows.get(original.key()).closed()).isFalse();
+        assertThat(nuvem.issueCalls).hasValue(1);
+    }
+
+    @Test
+    void debtCommittedWhileReadingIncompatibleCouponPreventsItsRemovalDuringRequote() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        nuvem.cartProofs.put("reduced",
+                change(NUVEM, "40", "0", original.key(), issued.coupon(), true));
+
+        nuvem.afterGet = () -> nuvem.inDebt = true;
+        assertThat(service.requote(NUVEM, "reduced")).isEmpty();
+        assertThat(nuvem.cartCoupon).isEqualTo(issued.coupon());
+        assertThat(nuvem.coupons.keySet()).containsExactly(original.key());
+        assertThat(nuvem.rows.get(original.key()).closed()).isFalse();
+    }
+
+    @Test
     void replacesThePriorDiscountAndReservationAfterAnIncreaseWithoutDuplicatingOnRetry() {
         var original = intent(NUVEM, REQUEST, CART, BRL, "20");
         nuvem.proofs.put("original", original);
@@ -621,6 +656,18 @@ class CashbackCouponReservationsTest {
         }
 
         @Override
+        public synchronized Retirement retireForReplacement(Intent intent, Key previous, BooleanSupplier retireCoupon) {
+            if (!canRedeem(intent)) {
+                return Retirement.BLOCKED;
+            }
+            if (!retireCoupon.getAsBoolean()) {
+                return Retirement.PENDING;
+            }
+            close(previous);
+            return Retirement.RETIRED;
+        }
+
+        @Override
         public Optional<Quote> quote(Intent intent) {
             return Optional.of(new Quote(intent.currency(), balance,
                     CashbackCalculation.redemptionCeiling(RULE, intent.currency(), intent.eligibleBase(), balance)));
@@ -628,7 +675,7 @@ class CashbackCouponReservationsTest {
 
         @Override
         public synchronized Optional<Reservation> prepare(Intent intent) {
-            if (!active) {
+            if (!canRedeem(intent)) {
                 return Optional.empty();
             }
             var current = rows.get(intent.key());
@@ -651,7 +698,7 @@ class CashbackCouponReservationsTest {
         @Override
         public synchronized Optional<Current> get(Key key) {
             var current = Optional.ofNullable(rows.get(key)).map(row ->
-                    new Current(row, active && !row.closed() && row.terms().expiresAt().isAfter(time.get())));
+                    new Current(row, active && !inDebt && !row.closed() && row.terms().expiresAt().isAfter(time.get())));
             afterGet.run();
             return current;
         }

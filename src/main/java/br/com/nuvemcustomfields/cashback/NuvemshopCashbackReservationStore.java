@@ -6,6 +6,7 @@ import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Intent;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Key;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Quote;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Reservation;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Retirement;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Store;
 import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Terms;
 import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
@@ -22,6 +23,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -195,19 +197,42 @@ final class NuvemshopCashbackReservationStore implements Store {
     }
 
     @Override
+    public Retirement retireForReplacement(Intent intent, Key previous, BooleanSupplier retireCoupon) {
+        var key = intent.key();
+        if (!key.shop().equals(previous.shop()) || key.generation() != previous.generation()) {
+            return Retirement.BLOCKED;
+        }
+        return inScope(key, () -> {
+            var installation = installation(key);
+            if (eligibleBuyer(intent, installation).isEmpty()) {
+                return Optional.of(Retirement.BLOCKED);
+            }
+            if (!retireCoupon.getAsBoolean()) {
+                return Optional.of(Retirement.PENDING);
+            }
+            close(previous, installation);
+            return Optional.of(Retirement.RETIRED);
+        }).orElse(Retirement.BLOCKED);
+    }
+
+    @Override
     public void close(Key key) {
         inScope(key, () -> {
             var installation = installation(key);
             lockInstallation(installation);
-            db.update("""
-                    UPDATE cashback_redemptions
-                    SET coupon_closed_at = ?, state = IF(state = 'RESERVED', 'RELEASED', state)
-                    WHERE client_id = ? AND store_id = ? AND generation = ? AND reservation_id = ?
-                        AND checkout_cart IS NOT NULL AND coupon_closed_at IS NULL
-                        AND state IN ('RESERVED', 'INVALIDATED')
-                    """, utc(now()), app, installation.storeId(), installation.generation(), key.request().toString());
+            close(key, installation);
             return Optional.empty();
         });
+    }
+
+    private void close(Key key, Installation installation) {
+        db.update("""
+                UPDATE cashback_redemptions
+                SET coupon_closed_at = ?, state = IF(state = 'RESERVED', 'RELEASED', state)
+                WHERE client_id = ? AND store_id = ? AND generation = ? AND reservation_id = ?
+                    AND checkout_cart IS NOT NULL AND coupon_closed_at IS NULL
+                    AND state IN ('RESERVED', 'INVALIDATED')
+                """, utc(now()), app, installation.storeId(), installation.generation(), key.request().toString());
     }
 
     private Optional<Current> read(Key key, Installation installation, boolean active) {
