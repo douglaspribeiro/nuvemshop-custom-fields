@@ -133,7 +133,7 @@ class CashbackSubscriptionTest {
         fixture.gateway.failAfterSubmit = false;
 
         assertThatThrownBy(() -> sub.reconcile(new Result(command, Outcome.CONFIRMED, "pay",
-                BigDecimal.ONE, currency, fixture.clock.instant()))).isInstanceOf(IllegalStateException.class);
+                BigDecimal.ONE, currency, fixture.clock.instant(), null))).isInstanceOf(IllegalStateException.class);
         assertThat(sub.hasAccess()).isFalse();
         fixture.deliver(command, Outcome.CONFIRMED, "pay");
         assertThat(fixture.gateway.commands).containsOnlyKeys(command.operation());
@@ -159,6 +159,62 @@ class CashbackSubscriptionTest {
         assertThat(sub.hasAccess()).isTrue();
     }
 
+    @ParameterizedTest
+    @CsvSource({"BR,EFI,BRL", "MX,CREEM,MXN"})
+    void requiresNewConsentWhenReturningToAnEarlierPlan(String country, PaymentProviderType type, String currency) {
+        var fixture = new Fixture(country, type, currency);
+        var sub = fixture.sub;
+        var oldConsent = fixture.consent(fixture.monthly, false);
+        fixture.deliver(sub.enroll(fixture.monthly, oldConsent), Outcome.CONFIRMED, "start");
+        var pro = new Offer(Plan.PRO, Term.MONTHLY, new BigDecimal("35"), currency);
+        fixture.deliver(sub.changePlan(pro, fixture.consent(pro, false)), Outcome.CONFIRMED, "pro");
+
+        assertThatThrownBy(() -> sub.changePlan(fixture.monthly, oldConsent)).isInstanceOf(IllegalStateException.class);
+        var newConsent = fixture.consent(fixture.monthly, false);
+        fixture.deliver(sub.changePlan(fixture.monthly, newConsent), Outcome.CONFIRMED, "start-again");
+        assertThat(sub.status()).isEqualTo(Status.ACTIVE);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"BR,EFI,BRL", "MX,CREEM,MXN"})
+    void confirmsFullReversalWhenPartialRefundResponseIsLost(String country, PaymentProviderType type, String currency) {
+        var fixture = new Fixture(country, type, currency);
+        var sub = fixture.sub;
+        fixture.deliver(sub.enroll(fixture.monthly, fixture.consent(fixture.monthly, true)),
+                Outcome.CONFIRMED, "original");
+        var refund = sub.refund("original", new BigDecimal("8"));
+        fixture.gateway.failAfterSubmit = true;
+        assertThatThrownBy(() -> sub.dispatch(true, fixture.gateway)).isInstanceOf(IllegalStateException.class);
+
+        assertThat(sub.reconcileReversal(fixture.reversal("original", "20"))).isTrue();
+        assertThat(sub.status()).isEqualTo(Status.REVERSED);
+        assertThat(sub.hasAccess()).isFalse();
+        assertThat(sub.reconcile(fixture.result(refund, Outcome.CONFIRMED, "original"))).isFalse();
+        assertThat(sub.reconcileReversal(fixture.reversal("original", "20"))).isFalse();
+        assertThat(sub.cancel().action()).isEqualTo(Action.CANCEL);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"BR,EFI,BRL", "MX,CREEM,MXN"})
+    void foldsPartialRefundConfirmationAndCumulativeEventsWithoutAddingTheSameAmountTwice(
+            String country, PaymentProviderType type, String currency) {
+        var fixture = new Fixture(country, type, currency);
+        var sub = fixture.sub;
+        fixture.deliver(sub.enroll(fixture.monthly, fixture.consent(fixture.monthly, true)),
+                Outcome.CONFIRMED, "original");
+        assertThat(sub.reconcileReversal(fixture.reversal("original", "3"))).isTrue();
+        var refund = sub.refund("original", new BigDecimal("8"));
+        assertThat(sub.dispatch(true, fixture.gateway)).isTrue();
+        assertThat(sub.reconcileReversal(fixture.reversal("original", "11"))).isTrue();
+        assertThat(sub.reconcile(fixture.result(refund, Outcome.CONFIRMED, "original"))).isTrue();
+        assertThat(sub.reconcileReversal(fixture.reversal("original", "11"))).isFalse();
+        assertThat(sub.hasAccess()).isTrue();
+
+        fixture.deliver(sub.refund("original", new BigDecimal("9")), Outcome.CONFIRMED, "original");
+        assertThat(sub.reconcileReversal(fixture.reversal("original", "20"))).isFalse();
+        assertThat(sub.hasAccess()).isFalse();
+    }
+
     private static final class Fixture {
         private final UUID id = UUID.randomUUID();
         private final TestClock clock = new TestClock();
@@ -173,7 +229,7 @@ class CashbackSubscriptionTest {
         }
 
         private Consent consent(Offer offer, boolean recurring) {
-            return new Consent(id, "merchant", offer, "test-terms", clock.instant(), recurring);
+            return new Consent(UUID.randomUUID(), id, "merchant", offer, "test-terms", clock.instant(), recurring);
         }
 
         private Result deliver(Command command, Outcome outcome, String payment) {
@@ -186,7 +242,8 @@ class CashbackSubscriptionTest {
 
         private Result result(Command command, Outcome outcome, String payment) {
             BigDecimal amount = command.action() == Action.REFUND ? command.refundAmount() : command.offer().amount();
-            return new Result(command, outcome, payment, amount, command.offer().currency(), clock.instant());
+            return new Result(command, outcome, payment, amount, command.offer().currency(), clock.instant(),
+                    command.minimumRefundTotal());
         }
 
         private Reversal reversal(String payment, String cumulative) {

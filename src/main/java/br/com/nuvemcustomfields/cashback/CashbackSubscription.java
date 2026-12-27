@@ -7,8 +7,10 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -46,9 +48,10 @@ final class CashbackSubscription {
         }
     }
 
-    record Consent(UUID subscription, String operator, Offer offer, String termsVersion, Instant grantedAt,
+    record Consent(UUID id, UUID subscription, String operator, Offer offer, String termsVersion, Instant grantedAt,
                    boolean recurring) {
         Consent {
+            Objects.requireNonNull(id);
             Objects.requireNonNull(subscription);
             Objects.requireNonNull(offer);
             Objects.requireNonNull(grantedAt);
@@ -59,10 +62,12 @@ final class CashbackSubscription {
     }
 
     record Command(UUID subscription, long installation, PaymentProviderType provider, UUID operation,
-                   Action action, Offer offer, Consent consent, String payment, BigDecimal refundAmount) {}
+                   Action action, Offer offer, Consent consent, String payment, BigDecimal refundAmount,
+                   BigDecimal minimumRefundTotal) {}
 
+    /** For a confirmed refund, cumulativeRefundAmount is the provider's total reversed for that payment. */
     record Result(Command command, Outcome outcome, String payment, BigDecimal amount, String currency,
-                  Instant occurredAt) {}
+                  Instant occurredAt, BigDecimal cumulativeRefundAmount) {}
 
     record Reversal(UUID subscription, long installation, PaymentProviderType provider, String payment,
                     String currency, BigDecimal cumulativeAmount) {}
@@ -85,6 +90,7 @@ final class CashbackSubscription {
     private final PaymentProviderType provider;
     private final Clock clock;
     private final Map<String, Payment> payments = new HashMap<>();
+    private final Set<UUID> usedConsents = new HashSet<>();
     private Instant trialEnd;
     private Instant paidUntil;
     private Offer offer;
@@ -154,31 +160,32 @@ final class CashbackSubscription {
     Command enroll(Offer selected, Consent authorization) {
         require(paidUntil == null && !nonRenewing);
         validateConsent(selected, authorization);
-        return prepare(Action.ENROLL, selected, authorization, null, null);
+        return prepareWithNewConsent(Action.ENROLL, selected, authorization);
     }
 
     Command changePlan(Offer selected, Consent authorization) {
         require(hasPaidAccess(clock.instant()) && !nonRenewing && !offer.equals(selected));
         validateConsent(selected, authorization);
-        return prepare(Action.CHANGE_PLAN, selected, authorization, null, null);
+        return prepareWithNewConsent(Action.CHANGE_PLAN, selected, authorization);
     }
 
     Command renew() {
         require(paidUntil != null && !clock.instant().isBefore(paidUntil)
                 && !nonRenewing && !reversed && consent.recurring());
-        return prepare(Action.RENEW, offer, consent, null, null);
+        return prepare(Action.RENEW, offer, consent, null, null, null);
     }
 
     Command cancel() {
         require(paidUntil != null && !nonRenewing);
-        return prepare(Action.CANCEL, offer, null, null, null);
+        return prepare(Action.CANCEL, offer, null, null, null, null);
     }
 
     Command refund(String payment, BigDecimal amount) {
         Payment entry = payments.get(payment);
         require(entry != null && amount != null && amount.signum() > 0
                 && entry.reversed().add(amount).compareTo(entry.offer().amount()) <= 0);
-        return prepare(Action.REFUND, entry.offer(), null, payment, amount.stripTrailingZeros());
+        return prepare(Action.REFUND, entry.offer(), null, payment, amount.stripTrailingZeros(),
+                entry.reversed().add(amount));
     }
 
     private void validateConsent(Offer selected, Consent authorization) {
@@ -186,10 +193,18 @@ final class CashbackSubscription {
                 && authorization.offer().equals(selected) && !authorization.grantedAt().isAfter(clock.instant()));
     }
 
-    private Command prepare(Action action, Offer selected, Consent authorization, String payment, BigDecimal refund) {
+    private Command prepareWithNewConsent(Action action, Offer selected, Consent authorization) {
+        require(!usedConsents.contains(authorization.id()));
+        Command command = prepare(action, selected, authorization, null, null, null);
+        usedConsents.add(authorization.id());
+        return command;
+    }
+
+    private Command prepare(Action action, Offer selected, Consent authorization, String payment,
+                            BigDecimal refund, BigDecimal minimumRefundTotal) {
         require(pending == null);
         pending = new Command(id, installation, provider, UUID.randomUUID(), action, selected, authorization,
-                payment, refund);
+                payment, refund, minimumRefundTotal);
         return pending;
     }
 
@@ -225,14 +240,19 @@ final class CashbackSubscription {
                 case REFUND -> {
                     require(pending.payment().equals(result.payment()));
                     validateAmount(result, pending.refundAmount());
-                    Payment entry = payments.get(pending.payment());
-                    applyReversal(pending.payment(), entry.reversed().add(pending.refundAmount()));
+                    BigDecimal total = result.cumulativeRefundAmount();
+                    require(total != null && total.compareTo(pending.minimumRefundTotal()) >= 0);
+                    applyReversal(pending.payment(), total);
                 }
             }
         }
+        clearPending();
+        return true;
+    }
+
+    private void clearPending() {
         pending = null;
         dispatched = false;
-        return true;
     }
 
     private void confirmPayment(Result result) {
@@ -264,10 +284,18 @@ final class CashbackSubscription {
         if (entry == null || !entry.offer().currency().equals(reversal.currency())) {
             return false;
         }
-        // The same refund may appear both as an operation result and as a provider observation.
-        // Wait for the pending refund result before accepting the provider's cumulative total.
-        require(pending == null || pending.action() != Action.REFUND || !pending.payment().equals(reversal.payment()));
-        return applyReversal(reversal.payment(), reversal.cumulativeAmount());
+        BigDecimal total = reversal.cumulativeAmount();
+        if (!applyReversal(reversal.payment(), total)) {
+            return false;
+        }
+        // A full reversal leaves nothing to refund. A partial total alone cannot identify an in-flight operation.
+        if (pending != null && pending.action() == Action.REFUND && pending.payment().equals(reversal.payment())) {
+            BigDecimal remaining = entry.offer().amount().subtract(total);
+            if (remaining.signum() == 0 || (!dispatched && remaining.compareTo(pending.refundAmount()) < 0)) {
+                clearPending();
+            }
+        }
+        return true;
     }
 
     private boolean applyReversal(String payment, BigDecimal total) {
