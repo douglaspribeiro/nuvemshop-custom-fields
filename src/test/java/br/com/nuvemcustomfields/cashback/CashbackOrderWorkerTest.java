@@ -24,6 +24,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,7 @@ class CashbackOrderWorkerTest {
     private static final String CREDIT_URL = ORDER_URL
             + ",customer,currency,products,subtotal,total,total_paid_by_customer,total_paid_by_customer_including_fees,"
             + "shipping_cost_customer,discount,discount_gateway,discount_coupon,coupon_id,coupon,promotional_discount";
+    private static final String REFUND_URL = "https://api.nuvemshop.com.br/2025-03/991/orders/81/history/values";
     private static final String PAID_ORDER = """
             {"id":81,"store_id":"991","status":"open","payment_status":"paid",
              "updated_at":"2026-12-22T08:45:00-0300","paid_at":"2026-12-22T11:40:00Z",
@@ -167,11 +169,81 @@ class CashbackOrderWorkerTest {
     void anInstallationWithoutCustomerScopeObservesOrdersWithoutRequestingBuyerData() {
         credential();
         when(queue.credential(CLAIM)).thenReturn(Optional.of(new Credential("protected", "read_orders", NOW)));
-        server.expect(requestTo(ORDER_URL)).andRespond(withSuccess(PAID_ORDER, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(ORDER_URL + ",currency")).andRespond(withSuccess(PAID_ORDER, MediaType.APPLICATION_JSON));
 
         creditWorker().processNext();
 
         verify(queue).finish(CLAIM, PAID, null, Review.CREDIT_CUSTOMER_SCOPE_MISSING);
+        server.verify();
+    }
+
+    @Test
+    void readsConfirmedRefundHistoryWithTheSameCredentialEvenWithoutCustomerScope() {
+        credential();
+        when(queue.credential(CLAIM)).thenReturn(Optional.of(new Credential("protected", "read_orders", NOW)));
+        server.expect(requestTo(ORDER_URL + ",currency")).andRespond(withSuccess(
+                PAID_ORDER.replace("\"payment_status\":\"paid\"", "\"payment_status\":\"partially_refunded\""),
+                MediaType.APPLICATION_JSON));
+        server.expect(requestTo(REFUND_URL)).andExpect(header("Authentication", "bearer order-token"))
+                .andRespond(withSuccess("""
+                        [{"status":"PAID","total_paid_diff":10500,"closed_at":"2026-12-22T11:40:00Z"},
+                         {"status":"PAID","total_paid_diff":-4000,"closed_at":"2026-12-22T11:41:00Z"}]
+                        """, MediaType.APPLICATION_JSON));
+
+        creditWorker().processNext();
+
+        var evidence = new CashbackRefundEvidence("BRL", List.of(
+                new CashbackRefundEvidence.Entry("PAID", "10500", "2026-12-22T11:40:00Z"),
+                new CashbackRefundEvidence.Entry("PAID", "-4000", "2026-12-22T11:41:00Z")));
+        verify(queue).finish(CLAIM, new Snapshot(PAID.version(), "open", "partially_refunded", PAID.paidAt()),
+                null, evidence);
+        server.verify();
+    }
+
+    @Test
+    void aPauseAfterReadingTheOrderDefersBeforeReadingItsRefundHistory() {
+        credential();
+        Instant resume = NOW.plusSeconds(90);
+        when(queue.credential(CLAIM))
+                .thenReturn(Optional.of(new Credential("protected", "read_orders,read_customers", NOW)),
+                        Optional.of(new Credential("protected", "read_orders,read_customers", resume)));
+        server.expect(requestTo(CREDIT_URL)).andRespond(withSuccess(
+                PAID_ORDER.replace("\"payment_status\":\"paid\"", "\"payment_status\":\"refunded\""),
+                MediaType.APPLICATION_JSON));
+
+        creditWorker().processNext();
+
+        verify(queue).defer(CLAIM, resume);
+        server.verify();
+    }
+
+    @Test
+    void refundHistoryRateLimitUsesTheSharedInstallationPause() {
+        credential();
+        server.expect(requestTo(CREDIT_URL)).andRespond(withSuccess(
+                PAID_ORDER.replace("\"payment_status\":\"paid\"", "\"payment_status\":\"refunded\""),
+                MediaType.APPLICATION_JSON));
+        server.expect(requestTo(REFUND_URL)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, "30"));
+
+        creditWorker().processNext();
+
+        verify(queue).finish(CLAIM, null, new Failure("RATE_LIMIT", true, NOW.plusSeconds(30)));
+        server.verify();
+    }
+
+    @Test
+    void anUnpaidCancellationHasNoFinancialHistoryRequest() {
+        credential();
+        server.expect(requestTo(CREDIT_URL)).andRespond(withSuccess("""
+                {"id":81,"store_id":991,"status":"cancelled","payment_status":"pending","currency":"BRL",
+                 "updated_at":"2026-12-22T11:45:00Z"}
+                """, MediaType.APPLICATION_JSON));
+
+        creditWorker().processNext();
+
+        verify(queue).finish(CLAIM, new Snapshot(PAID.version(), "cancelled", "pending", null),
+                null, new CashbackRefundEvidence("BRL", List.of()));
         server.verify();
     }
 

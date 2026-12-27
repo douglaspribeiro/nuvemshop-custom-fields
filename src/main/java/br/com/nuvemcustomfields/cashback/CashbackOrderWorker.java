@@ -18,6 +18,7 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.converter.HttpMessageConversionException;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -31,6 +32,7 @@ final class CashbackOrderWorker {
     private static final String CREDIT_FIELDS = ",customer,currency,products,subtotal,total,total_paid_by_customer,"
             + "total_paid_by_customer_including_fees,shipping_cost_customer,discount,discount_gateway,discount_coupon,"
             + "coupon_id,coupon,promotional_discount";
+    private static final String REFUND_URL = "https://api.nuvemshop.com.br/2025-03/{store}/orders/{order}/history/values";
     private static final Set<String> ORDER_STATUSES = Set.of("open", "closed", "cancelled");
     private static final Set<String> PAYMENT_STATUSES = Set.of("authorized", "pending", "paid", "partially_paid",
             "abandoned", "refunded", "partially_refunded", "voided");
@@ -77,6 +79,21 @@ final class CashbackOrderWorker {
         Reading reading;
         try {
             reading = readOrder(job, token, access.canReadCustomers());
+            if (reading.credit() instanceof CashbackRefundEvidence refund
+                    && CashbackRefundEvidence.requiresHistory(reading.snapshot())) {
+                // A pause or revocation may have arrived while the order request was in flight.
+                var current = queue.credential(job);
+                if (current.isEmpty()) {
+                    queue.finish(job, null, new Failure("OLD_INSTALLATION", false, null));
+                    return;
+                }
+                Instant pause = current.get().pauseUntil(clock.instant());
+                if (pause != null) {
+                    queue.defer(job, pause);
+                    return;
+                }
+                reading = new Reading(reading.snapshot(), readRefund(job, token, refund.currencyCode()));
+            }
         } catch (RestClientResponseException ex) {
             queue.finish(job, null, providerFailure(ex, clock.instant()));
             return;
@@ -95,7 +112,10 @@ final class CashbackOrderWorker {
     }
 
     private Reading readOrder(Claim job, String token, boolean canReadCustomers) {
-        String url = creditsEnabled && canReadCustomers ? ORDER_URL + CREDIT_FIELDS : ORDER_URL;
+        String url = ORDER_URL;
+        if (creditsEnabled) {
+            url += canReadCustomers ? CREDIT_FIELDS : ",currency";
+        }
         var data = api.get().uri(url, job.store(), job.order())
                 .header("Authentication", "bearer " + token)
                 .retrieve()
@@ -119,13 +139,35 @@ final class CashbackOrderWorker {
         }
         var snapshot = new Snapshot(parseTimestamp(data.updatedAt()), status, payment,
                 hasPaidAt ? parseTimestamp(data.paidAt()) : null);
+        if (creditsEnabled && CashbackRefundEvidence.applies(snapshot)) {
+            return new Reading(snapshot, new CashbackRefundEvidence(data.currency(), List.of()));
+        }
         if (!creditsEnabled || !CashbackCalculation.confirmedPayment(snapshot)) {
             return new Reading(snapshot, null);
         }
         return new Reading(snapshot, canReadCustomers ? data.credit() : Review.CREDIT_CUSTOMER_SCOPE_MISSING);
     }
 
-    private static Instant parseTimestamp(String value) {
+    private CashbackRefundEvidence readRefund(Claim job, String token, String currency) {
+        try {
+            var entries = api.get().uri(REFUND_URL, job.store(), job.order())
+                    .header("Authentication", "bearer " + token)
+                    .retrieve()
+                    .onStatus(status -> status.is3xxRedirection(), (request, response) -> {
+                        throw new IllegalArgumentException("Redirecionamento no histórico de pedido");
+                    })
+                    .body(new ParameterizedTypeReference<List<CashbackRefundEvidence.Entry>>() {});
+            return new CashbackRefundEvidence(currency, entries);
+        } catch (RestClientResponseException ex) {
+            int status = ex.getStatusCode().value();
+            if (status != 401 && status != 403 && status != 404) {
+                throw ex;
+            }
+            return new CashbackRefundEvidence(currency, List.of());
+        }
+    }
+
+    static Instant parseTimestamp(String value) {
         return OffsetDateTime.parse(value.replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2"))
                 .toInstant().truncatedTo(ChronoUnit.MICROS);
     }

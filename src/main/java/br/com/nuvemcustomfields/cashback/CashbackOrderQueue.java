@@ -16,6 +16,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 public class CashbackOrderQueue {
     static final int MAX_ATTEMPTS = 5;
+    private static final String REOPEN_ON_SIGNAL = """
+            state = 'DONE' OR (state = 'FAILED' AND last_error IN (
+                'REFUND_EVIDENCE_INCOMPLETE', 'REFUND_ALLOCATION_UNCERTAIN',
+                'REFUND_REDEMPTION_REVIEW', 'REFUND_CONSUMED_REVIEW'))
+            """.strip();
     private final JdbcTemplate db;
     private final Clock clock;
     private final String app;
@@ -44,10 +49,10 @@ public class CashbackOrderQueue {
                 INSERT INTO cashback_order_jobs (client_id, store_id, generation, order_id, next_attempt)
                 VALUES (?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE signal_count = signal_count + 1,
-                    next_attempt = IF(state = 'DONE', ?, next_attempt),
-                    attempts = IF(state = 'DONE', 0, attempts),
-                    state = IF(state = 'DONE', 'PENDING', state)
-                """, app, store, generation.get(), order, now, now);
+                    next_attempt = IF(%1$s, ?, next_attempt),
+                    attempts = IF(%1$s, 0, attempts),
+                    state = IF(%1$s, 'PENDING', state)
+                """.formatted(REOPEN_ON_SIGNAL), app, store, generation.get(), order, now, now);
         db.update("""
                 INSERT INTO cashback_order_receipts (job_id, event, first_received_at, last_received_at)
                 SELECT id, ?, ?, ? FROM cashback_order_jobs
@@ -169,7 +174,7 @@ public class CashbackOrderQueue {
     private Failure observe(Claim job, Snapshot previous, Snapshot incoming, Evidence credit, Instant now,
             boolean assessCredit) {
         if (previous != null && incoming.version().isBefore(previous.version())) {
-            return assessCredit && CashbackCalculation.confirmedPayment(previous)
+            return assessCredit && (CashbackCalculation.confirmedPayment(previous) || CashbackRefundEvidence.applies(previous))
                     ? new Failure("CREDIT_ORDER_REVISION_STALE", true, null) : null;
         }
         if (previous != null && incoming.version().equals(previous.version())) {
@@ -186,6 +191,10 @@ public class CashbackOrderQueue {
         }
         if (credit == null) {
             return null;
+        }
+        if (credit instanceof CashbackRefundEvidence refund) {
+            return ledger.reconcileRefund(job, incoming, refund, now)
+                    .map(review -> new Failure(review.name(), false, null)).orElse(null);
         }
         return ledger.grant(job, incoming, credit, now)
                 .map(review -> new Failure(review.name(), false, null)).orElse(null);

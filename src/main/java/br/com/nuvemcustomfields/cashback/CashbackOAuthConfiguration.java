@@ -40,6 +40,16 @@ class CashbackOAuthConfiguration {
         return new CashbackRules(db, Clock.systemUTC(), oauth.clientId());
     }
 
+    @Bean
+    CashbackOperatorSession cashbackOperatorSession(CashbackPanelProperties properties) {
+        return new CashbackOperatorSession(properties, Clock.systemUTC());
+    }
+
+    @Bean
+    CashbackManualRestorations cashbackManualRestorations(JdbcTemplate db, CashbackOAuth oauth) {
+        return new CashbackManualRestorations(db, oauth.clientId(), Clock.systemUTC());
+    }
+
     static RestClient boundedClient(RestClient.Builder client) {
         var requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
