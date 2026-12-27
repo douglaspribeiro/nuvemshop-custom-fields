@@ -52,6 +52,11 @@ public class CashbackPanelAccess {
         return checkInstallation(installation.storeId(), installation);
     }
 
+    CashbackOAuth.Installation installation(long storeId) {
+        var subscription = properties.testSubscriptions().get(storeId);
+        return new CashbackOAuth.Installation(subscription.clientId(), storeId, subscription.generation());
+    }
+
     private Decision checkInstallation(long storeId, CashbackOAuth.Installation sessionInstallation) {
         var subscription = properties.testSubscriptions().get(storeId);
         if (subscription == null || subscription.generation() <= 0 || subscription.validUntil() == null

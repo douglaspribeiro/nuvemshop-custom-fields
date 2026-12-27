@@ -6,6 +6,7 @@ import br.com.nuvemcustomfields.cashback.CashbackPaidOrder.Review;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
@@ -17,10 +18,12 @@ final class CashbackRefunds {
     private static final BigDecimal ZERO = BigDecimal.ZERO;
     private final JdbcTemplate db;
     private final String app;
+    private final CashbackRefundPolicy policies;
 
     CashbackRefunds(JdbcTemplate db, String app) {
         this.db = db;
         this.app = app;
+        this.policies = new CashbackRefundPolicy(db);
     }
 
     Optional<Review> reconcile(Claim job, Snapshot order, CashbackRefundEvidence evidence, LocalDateTime now) {
@@ -83,8 +86,47 @@ final class CashbackRefunds {
             invalidateUnderfundedReservations(job, remaining, now);
         }
         record(job, job.order(), "REVERSAL", cash, change, removed.negate(), consumed, credit.currency(), now);
+        if (consumed.signum() > 0) {
+            recordDebt(job, order, evidence, credit, cash, target, consumed, now);
+        }
         return consumed.add(before.consumed()).signum() > 0
                 ? Optional.of(Review.REFUND_CONSUMED_REVIEW) : Optional.empty();
+    }
+
+    private void recordDebt(Claim job, Snapshot order, CashbackRefundEvidence evidence, Credit credit,
+            BigDecimal cash, BigDecimal target, BigDecimal consumed, LocalDateTime now) {
+        if (credit.customer() <= 0) {
+            return;
+        }
+        var versions = policies.history(app, job.store());
+        var consumedFrom = target.subtract(consumed);
+        var previous = consumedFrom;
+        var debt = ZERO;
+        var mode = CashbackRefundPolicy.Mode.ABSORB;
+        for (var version : versions) {
+            var beforeVersion = evidence.refundedBefore(credit.currency(), credit.captured(), order,
+                    version.effectiveAt().toInstant(ZoneOffset.UTC)).orElseThrow();
+            var boundary = proportional(credit.granted(), beforeVersion, credit.captured(), credit.currency())
+                    .max(consumedFrom);
+            if (mode == CashbackRefundPolicy.Mode.DEBT) {
+                debt = debt.add(boundary.subtract(previous));
+            }
+            previous = boundary;
+            mode = version.mode();
+        }
+        if (mode == CashbackRefundPolicy.Mode.DEBT) {
+            debt = debt.add(target.subtract(previous));
+        }
+        if (debt.signum() > 0) {
+            CashbackRefundPolicy.record(db, app, job.store(), job.generation(), credit.customer(),
+                    credit.currency().getCurrencyCode(), "REVERSAL", job.order(), cash, debt, now);
+            db.update("""
+                    UPDATE cashback_redemptions
+                    SET state = 'INVALIDATED', invalidated_at = ?, invalidated_by_order_id = ?
+                    WHERE client_id = ? AND store_id = ? AND generation = ? AND customer_id = ?
+                        AND state = 'RESERVED'
+                    """, now, job.order(), app, job.store(), job.generation(), credit.customer());
+        }
     }
 
     private Credit expireIfDue(Claim job, Credit credit, LocalDateTime now) {
@@ -229,7 +271,7 @@ final class CashbackRefunds {
     }
 
     private BigDecimal netConsumed(Claim job, long creditOrder) {
-        return db.queryForObject("""
+        var redeemed = db.queryForObject("""
                 SELECT COALESCE(SUM(a.amount - a.refund_accounted), 0)
                 FROM cashback_redemption_allocations a
                 JOIN cashback_redemptions r ON r.client_id = a.client_id AND r.store_id = a.store_id
@@ -237,6 +279,11 @@ final class CashbackRefunds {
                     AND r.state = 'CONSUMED'
                 WHERE a.client_id = ? AND a.store_id = ? AND a.generation = ? AND a.credit_order_id = ?
                 """, BigDecimal.class, app, job.store(), job.generation(), creditOrder);
+        var offset = db.queryForObject("""
+                SELECT COALESCE(-SUM(amount), 0) FROM cashback_debt_movements
+                WHERE client_id = ? AND store_id = ? AND generation = ? AND order_id = ? AND kind = 'OFFSET'
+                """, BigDecimal.class, app, job.store(), job.generation(), creditOrder);
+        return offset == null ? redeemed : redeemed.add(offset);
     }
 
     private BigDecimal reversedAmount(Claim job, long creditOrder) {

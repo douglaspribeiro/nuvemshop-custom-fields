@@ -25,6 +25,10 @@ record CashbackRefundEvidence(String currencyCode, List<Entry> entries) implemen
 
     // Match the history's denomination to the original, independently verified payment.
     Optional<BigDecimal> refunded(Currency currency, BigDecimal captured, Snapshot snapshot) {
+        return refundedBefore(currency, captured, snapshot, Instant.MAX);
+    }
+
+    Optional<BigDecimal> refundedBefore(Currency currency, BigDecimal captured, Snapshot snapshot, Instant cutoff) {
         if (captured == null || captured.signum() <= 0 || !currency.getCurrencyCode().equals(currencyCode)
                 || entries == null || entries.isEmpty()) {
             return Optional.empty();
@@ -85,7 +89,12 @@ record CashbackRefundEvidence(String currencyCode, List<Entry> entries) implemen
             if ("refunded".equals(snapshot.paymentStatus()) && refunded.compareTo(captured) != 0) {
                 return Optional.empty();
             }
-            return Optional.of(CashbackCalculation.money(refunded, currency));
+            var before = refunds.stream().filter(refund -> refund.at().isBefore(cutoff))
+                    .map(Confirmed::value).reduce(BigDecimal.ZERO, BigDecimal::subtract);
+            if (payment.compareTo(captured) != 0) {
+                before = before.movePointLeft(minorDigits);
+            }
+            return Optional.of(CashbackCalculation.money(before, currency));
         } catch (IllegalArgumentException | ArithmeticException | DateTimeParseException ex) {
             return Optional.empty();
         }

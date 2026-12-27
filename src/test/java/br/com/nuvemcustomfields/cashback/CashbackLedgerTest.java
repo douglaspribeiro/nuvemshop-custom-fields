@@ -185,6 +185,35 @@ class CashbackLedgerTest {
     }
 
     @Test
+    void offsetsDebtFromAnEarlierInstallationOnlyWhenNewCreditReleases() throws Exception {
+        var row = dueRow("PENDING", NOW.plusSeconds(60), "4.50");
+        when(row.getLong("customer_id")).thenReturn(321L);
+        when(row.getLong("generation")).thenReturn(3L);
+        dueAtNow(row);
+        when(db.queryForObject(contains("SUM(amount)"), eq(BigDecimal.class),
+                eq(APP), eq(991L), eq(321L), eq("BRL"))).thenReturn(decimal("2.00"));
+        when(db.update(contains("UPDATE cashback_credits"), eq("AVAILABLE"), eq(decimal("2.50")),
+                eq(APP), eq(991L), eq(81L), eq(3L), eq("PENDING"))).thenReturn(1);
+        when(db.update(contains("INSERT INTO cashback_debt_movements"), eq(APP), eq(991L), eq(3L),
+                eq(321L), eq("BRL"), eq("OFFSET"), eq(81L), eq(BigDecimal.ZERO), eq(decimal("-2.00")),
+                eq(utc(NOW)))).thenReturn(1);
+
+        assertThat(ledger.advanceNext(NOW)).isTrue();
+        verify(db).update(contains("INSERT INTO cashback_credit_movements"), eq(APP), eq(991L), eq(81L),
+                eq("ADJUSTMENT"), eq("81"), eq("BRL"), eq(decimal("-2.00")), eq(utc(NOW)));
+    }
+
+    @Test
+    void gatesNewRedemptionsAcrossInstallationsAndKeepsBuyersAndStoresIsolated() {
+        when(db.query(contains("GROUP BY currency HAVING SUM(amount) > 0"), org.mockito.ArgumentMatchers.<RowMapper<String>>any(),
+                eq(APP), eq(991L), eq(321L))).thenReturn(List.of("BRL"), List.of());
+        assertThat(ledger.redemptionBlockedByDebt(991L, 321L)).isTrue();
+        assertThat(ledger.redemptionBlockedByDebt(992L, 321L)).isFalse();
+        assertThat(ledger.redemptionBlockedByDebt(991L, 322L)).isFalse();
+        assertThat(ledger.redemptionBlockedByDebt(991L, 321L)).isFalse();
+    }
+
+    @Test
     void expiresOnlyTheRemainingAmountAtTheExclusiveDeadline() throws Exception {
         dueAtNow(dueRow("AVAILABLE", NOW, "1.28"));
         expectExpiration("AVAILABLE");

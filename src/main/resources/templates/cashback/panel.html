@@ -17,6 +17,21 @@
         <h2 id="cashback-installation-title" th:text="#{cashback.panel.connected}">Instalação conectada</h2>
         <p th:text="#{cashback.panel.redemptionOff}">O resgate está desativado neste ambiente.</p>
     </section>
+    <section class="panel" aria-labelledby="cashback-refund-policy-title">
+        <h2 id="cashback-refund-policy-title" th:text="#{cashback.refund.title}">Estornos de cashback</h2>
+        <form method="post" th:action="@{${refundPolicyPath}}">
+            <input type="hidden" name="csrf" th:value="${refundPolicyCsrf}">
+            <label for="cashback-refund-policy" th:text="#{cashback.refund.label}">Cashback já gasto</label>
+            <select id="cashback-refund-policy" name="mode" aria-describedby="cashback-refund-policy-help">
+                <option value="ABSORB" th:selected="${refundPolicyMode?.name() == 'ABSORB'}"
+                        th:text="#{cashback.refund.absorb}">Absorver como custo</option>
+                <option value="DEBT" th:selected="${refundPolicyMode?.name() == 'DEBT'}"
+                        th:text="#{cashback.refund.debt}">Gerar saldo negativo e bloquear resgate</option>
+            </select>
+            <p id="cashback-refund-policy-help" th:text="#{cashback.refund.help}"></p>
+            <button type="submit" class="btn" th:text="#{cashback.refund.save}">Salvar</button>
+        </form>
+    </section>
 </main>
 <th:block th:replace="~{fragments/merchant-shell :: footer}"></th:block>
 </body>

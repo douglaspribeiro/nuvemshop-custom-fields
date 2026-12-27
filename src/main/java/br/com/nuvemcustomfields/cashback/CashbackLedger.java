@@ -92,7 +92,7 @@ public class CashbackLedger {
     public boolean advanceNext(Instant at) {
         var now = utc(at);
         var candidate = db.query("""
-                SELECT c.store_id, c.order_id, c.generation, c.state, c.currency, c.remaining_amount, c.expires_at
+                SELECT c.store_id, c.order_id, c.generation, c.state, c.currency, c.remaining_amount, c.expires_at, c.customer_id
                 FROM cashback_credits c
                 JOIN cashback_installations i ON i.client_id = c.client_id AND i.store_id = c.store_id
                     AND i.generation = c.generation AND i.revoked_at IS NULL
@@ -101,7 +101,7 @@ public class CashbackLedger {
                 LIMIT 1 FOR UPDATE SKIP LOCKED
                 """, (row, index) -> new DueCredit(row.getLong("store_id"), row.getLong("order_id"),
                         row.getLong("generation"), row.getString("state"), row.getString("currency"),
-                        row.getBigDecimal("remaining_amount"), row.getObject("expires_at", LocalDateTime.class)),
+                        row.getBigDecimal("remaining_amount"), row.getObject("expires_at", LocalDateTime.class), row.getLong("customer_id")),
                 app, now).stream().findFirst();
         if (candidate.isEmpty()) {
             return false;
@@ -110,18 +110,29 @@ public class CashbackLedger {
         var credit = candidate.get();
         // A delayed job expires an overdue pending credit directly.
         boolean expired = !now.isBefore(credit.expiresAt());
+        var offset = expired ? BigDecimal.ZERO : CashbackRefundPolicy
+                .balance(db, app, credit.store(), credit.customer(), credit.currency()).min(credit.remaining());
         int updated = db.update("""
                 UPDATE cashback_credits
                 SET state = ?, remaining_amount = ?
                 WHERE client_id = ? AND store_id = ? AND order_id = ? AND generation = ? AND state = ?
-                """, expired ? "EXPIRED" : "AVAILABLE", expired ? BigDecimal.ZERO : credit.remaining(),
+                """, expired ? "EXPIRED" : "AVAILABLE", expired ? BigDecimal.ZERO : credit.remaining().subtract(offset),
                 app, credit.store(), credit.order(), credit.generation(), credit.state());
         if (updated != 1) {
             throw new IllegalStateException("Crédito Cashback mudou durante a transição");
         }
+        if (offset.signum() > 0) {
+            CashbackRefundPolicy.record(db, app, credit.store(), credit.generation(), credit.customer(),
+                    credit.currency(), "OFFSET", credit.order(), BigDecimal.ZERO, offset.negate(), now);
+            recordMovement(credit.store(), credit.order(), "ADJUSTMENT", credit.currency(), offset.negate(), now);
+        }
         recordMovement(credit.store(), credit.order(), expired ? "EXPIRATION" : "RELEASE",
                 credit.currency(), expired ? credit.remaining().negate() : BigDecimal.ZERO, now);
         return true;
+    }
+
+    public boolean redemptionBlockedByDebt(long storeId, long customerId) {
+        return CashbackRefundPolicy.blocksRedemption(db, app, storeId, customerId);
     }
 
     private void recordMovement(long store, long order, String kind, String currency, BigDecimal amount,
@@ -143,5 +154,5 @@ public class CashbackLedger {
     }
 
     private record DueCredit(long store, long order, long generation, String state, String currency,
-            BigDecimal remaining, LocalDateTime expiresAt) {}
+            BigDecimal remaining, LocalDateTime expiresAt, long customer) {}
 }

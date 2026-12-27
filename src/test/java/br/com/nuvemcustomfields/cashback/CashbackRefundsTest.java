@@ -153,8 +153,34 @@ class CashbackRefundsTest {
         verify(db).update(contains("UPDATE cashback_credits"), eq("AVAILABLE"), eq(amount("0.00")),
                 eq(APP), eq(991L), eq(2L), eq(81L));
         adjustment(81, "REVERSAL", "40.00", "2.00", "-1.00", "1.00");
+        verify(db, never()).update(contains("INSERT INTO cashback_debt_movements"), any(Object[].class));
         verify(db).update(contains("INSERT INTO cashback_credit_movements"), eq(APP), eq(991L),
                 eq(81L), eq("REVERSAL"), eq("81:81:40.00"), eq("BRL"), eq(amount("-1.00")), eq(NOW));
+    }
+
+    @Test
+    void appliesDebtOnlyToNewPartialsWhileRetainingAllPriorHistory() throws Exception {
+        credit(81, creditRow("AVAILABLE", "100.00", "100.00", "5.00", "0.00", NOW.plusDays(30)));
+        consumed(81, "5.00");
+        progress(81, "REVERSAL", "0", "0.00", "0.00", "0.00");
+        var cutoff = LocalDateTime.ofInstant(PAID.plusSeconds(40), ZoneOffset.UTC);
+        var switchBack = LocalDateTime.ofInstant(PAID.plusSeconds(65), ZoneOffset.UTC);
+        when(db.query(contains("FROM cashback_refund_policies"),
+                org.mockito.ArgumentMatchers.<RowMapper<CashbackRefundPolicy.Version>>any(), eq(APP), eq(991L))).thenReturn(List.of(
+                new CashbackRefundPolicy.Version(cutoff, CashbackRefundPolicy.Mode.DEBT),
+                new CashbackRefundPolicy.Version(switchBack, CashbackRefundPolicy.Mode.ABSORB)));
+        var evidence = new CashbackRefundEvidence("BRL",
+                List.of(paid("100", 0), paid("-40", 30), paid("-20", 60), paid("-40", 90)));
+
+        assertThat(refunds.reconcile(JOB, FULL, evidence, NOW)).contains(Review.REFUND_CONSUMED_REVIEW);
+        adjustment(81, "REVERSAL", "100.00", "5.00", "0.00", "5.00");
+        verify(db).update(contains("INSERT INTO cashback_debt_movements"),
+                eq(APP), eq(991L), eq(2L), eq(321L), eq("BRL"), eq("REVERSAL"), eq(81L),
+                equalAmount("100.00"), equalAmount("1.00"), eq(NOW));
+
+        progress(81, "REVERSAL", "100.00", "5.00", "0.00", "5.00");
+        assertThat(refunds.reconcile(JOB, FULL, evidence, NOW)).contains(Review.REFUND_CONSUMED_REVIEW);
+        verify(db, times(1)).update(contains("INSERT INTO cashback_debt_movements"), any(Object[].class));
     }
 
     @Test
