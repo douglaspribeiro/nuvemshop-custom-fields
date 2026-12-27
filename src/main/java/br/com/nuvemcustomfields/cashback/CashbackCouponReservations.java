@@ -112,22 +112,21 @@ final class CashbackCouponReservations {
             if (previous.isEmpty()) {
                 return Result.of(Status.CHANGED);
             }
-            if (!previous.get().closed()) {
-                if (incompatible(cart, previous.get(), applicable)) {
-                    var retirement = retirePrevious(platform, cart, previous.get());
-                    return Result.of(retirement == Retirement.PENDING ? Status.PENDING : Status.CHANGED);
+            var prior = previous.get();
+            if (!prior.closed() && incompatible(cart, prior, applicable)) {
+                var retirement = retirePrevious(platform, cart, prior);
+                return Result.of(retirement == Retirement.PENDING ? Status.PENDING : Status.CHANGED);
+            }
+            if (approved) {
+                var admitted = platform.store().admitReplacement(intent, prior.key());
+                if (admitted.isEmpty()) {
+                    return Result.of(Status.CHANGED);
                 }
-                if (approved) {
-                    var admitted = platform.store().admitReplacement(intent);
-                    if (admitted.isEmpty()) {
-                        return Result.of(Status.CHANGED);
-                    }
-                    var retirement = retirePrevious(platform, cart, previous.get());
-                    if (retirement != Retirement.RETIRED) {
-                        return Result.of(retirement == Retirement.BLOCKED ? Status.CHANGED : Status.PENDING);
-                    }
-                    preparation = admitted.get();
+                var retirement = retirePrevious(platform, cart, prior);
+                if (retirement != Retirement.RETIRED) {
+                    return Result.of(retirement == Retirement.BLOCKED ? Status.CHANGED : Status.PENDING);
                 }
+                preparation = admitted.get();
             }
         }
         if (!approved) {
@@ -366,8 +365,8 @@ final class CashbackCouponReservations {
         default boolean widgetPaused(Key key) { return false; }
         Optional<Reservation> prepare(Intent intent);
 
-        // Admit before retiring an existing compatible coupon. Execute only after confirmed retirement.
-        Optional<ReservationPreparation> admitReplacement(Intent intent);
+        // Commit admission before retirement so the same replacement can resume after an uncertain response.
+        Optional<ReservationPreparation> admitReplacement(Intent intent, Key previous);
         Optional<Current> get(Key key);
         boolean attach(Key key, String coupon);
         void close(Key key);

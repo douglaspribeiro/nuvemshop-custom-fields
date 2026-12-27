@@ -213,24 +213,46 @@ class NuvemshopCashbackReservationStoreTest {
     }
 
     @Test
-    void readsPauseUnderInstallationLockAndPreservesOnlyTheAdmittedReplacement() {
+    void commitsAnAdmissionBeforeRetirementAndOnlyResumesTheMatchingReplacement() {
         activeInstallation();
         available(amount("20"));
+        var previous = new Key(KEY.shop(), GENERATION, UUID.randomUUID());
+        var cart = "cart".getBytes(StandardCharsets.UTF_8);
+        var session = "session".getBytes(StandardCharsets.UTF_8);
+        String admissions = "FROM cashback_replacement_admissions";
+        String insert = "INSERT INTO cashback_replacement_admissions";
+        when(db.query(contains(admissions), anyMapper(), eq(previous.request().toString()), eq(BUYER), eq(cart),
+                eq(session), eq("BRL"), eq(amount("20")), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString())))
+                .thenReturn(List.of(), List.of(true));
+        when(db.update(contains(insert), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()),
+                eq(previous.request().toString()), eq(BUYER), eq(cart), eq(session), eq("BRL"), eq(amount("20"))))
+                .thenReturn(1);
         when(db.query(contains("widget_paused_generation = generation"), anyMapper(), eq(APP), eq(SHOP), eq(GENERATION)))
-                .thenReturn(List.of(), List.of(true), List.of(true));
+                .thenReturn(List.of(), List.of(true));
 
-        var admission = store.admitReplacement(INTENT).orElseThrow();
+        assertThat(store.admitReplacement(INTENT, previous)).isPresent();
         var order = inOrder(db, manager);
         order.verify(db).query(argThat(sql -> sql.contains("FROM cashback_installations") && sql.contains("FOR UPDATE")),
                 anyMapper(), eq(APP), eq(SHOP));
         order.verify(db).query(contains("widget_paused_generation = generation"), anyMapper(), eq(APP), eq(SHOP), eq(GENERATION));
+        order.verify(db).update(contains(insert), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()),
+                eq(previous.request().toString()), eq(BUYER), eq(cart), eq(session), eq("BRL"), eq(amount("20")));
         order.verify(manager).commit(tx);
-        assertThat(store.admitReplacement(INTENT)).isEmpty();
+
         assertThat(store.prepare(INTENT)).isEmpty();
-        assertThat(admission.prepare()).isPresent();
+        var resumed = store.admitReplacement(INTENT, previous).orElseThrow();
+        assertThat(resumed.prepare()).isPresent();
+        verify(db).update(contains(insert), any(Object[].class));
+
+        var modified = new Intent(KEY, "80", "cart", "session", BRL, amount("100"), amount("10"));
+        when(db.query(contains(admissions), anyMapper(), eq(previous.request().toString()), eq(BUYER), eq(cart),
+                eq(session), eq("BRL"), eq(amount("10")), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString())))
+                .thenReturn(List.of(false));
+        assertThat(store.admitReplacement(modified, previous)).isEmpty();
 
         when(db.query(contains("FROM cashback_installations"), anyMapper(), eq(APP), eq(SHOP))).thenReturn(List.of(false));
-        assertThat(admission.prepare()).isEmpty();
+        assertThat(store.admitReplacement(INTENT, previous)).isEmpty();
+        assertThat(resumed.prepare()).isEmpty();
     }
 
     @Test

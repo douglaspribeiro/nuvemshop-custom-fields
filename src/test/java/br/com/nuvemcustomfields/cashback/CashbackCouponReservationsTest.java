@@ -401,6 +401,38 @@ class CashbackCouponReservationsTest {
     }
 
     @Test
+    void resumesOnlyTheAdmittedReplacementWhilePausedAfterRetirementResponseIsLost() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        var replacement = change(NUVEM, "150", "30", original.key(), issued.coupon(), true);
+        nuvem.cartProofs.put("replacement", replacement);
+        nuvem.afterRetirement = () -> {
+            nuvem.paused = true;
+            throw new CouponUnavailable();
+        };
+
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(PENDING);
+        assertThat(nuvem.cartCoupon).isNull();
+        assertThat(nuvem.rows.get(original.key()).closed()).isFalse();
+
+        nuvem.cartProofs.put("new", change(NUVEM, "150", "30", original.key(), issued.coupon(), true));
+        assertThat(service.applyCart(NUVEM, "new").status()).isEqualTo(CHANGED);
+
+        nuvem.inDebt = true;
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(CHANGED);
+        assertThat(nuvem.rows.get(original.key()).closed()).isFalse();
+        nuvem.inDebt = false;
+
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(APPLIED);
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(APPLIED);
+        assertThat(nuvem.rows.get(original.key()).closed()).isTrue();
+        assertThat(nuvem.coupons.keySet()).containsExactly(replacement.intent().key());
+        assertThat(nuvem.issueCalls).hasValue(2);
+    }
+
+    @Test
     void pauseAfterAdmissionAndBeforeRetirementAllowsExactlyTheReplacementAlreadyInProgress() {
         var original = intent(NUVEM, REQUEST, CART, BRL, "20");
         nuvem.proofs.put("original", original);
@@ -599,6 +631,10 @@ class CashbackCouponReservationsTest {
         private final Shop shop;
         private final Map<String, Intent> proofs = new HashMap<>();
         private final Map<String, CartChange> cartProofs = new HashMap<>();
+        private record Admission(Key previous, String buyer, String cart, String session, Currency currency, BigDecimal amount) {}
+
+        private final Map<Key, Admission> admissions = new HashMap<>();
+        private final Map<Key, Key> retirements = new HashMap<>();
         private final Set<Key> applied = new HashSet<>();
         private String cartRevision = "cart-revision";
         private String cartCoupon;
@@ -618,6 +654,7 @@ class CashbackCouponReservationsTest {
         private boolean canRetire = true;
         private Runnable onIssue = () -> {};
         private Runnable beforeRetirement = () -> {};
+        private Runnable afterRetirement = () -> {};
         private Runnable afterGet = () -> {};
         private Runnable afterAttach = () -> {};
 
@@ -646,11 +683,16 @@ class CashbackCouponReservationsTest {
         @Override
         public synchronized boolean retireForCart(CartChange cart) {
             beforeRetirement.run();
+            if (cart.previous().equals(retirements.get(cart.intent().key()))) {
+                return true;
+            }
             if (!cartRevision.equals(cart.revision()) || !Objects.equals(cartCoupon, cart.expectedCoupon())
                     || !retire(cart.previous())) {
                 return false;
             }
             cartCoupon = null;
+            retirements.put(cart.intent().key(), cart.previous());
+            afterRetirement.run();
             return true;
         }
 
@@ -729,8 +771,14 @@ class CashbackCouponReservationsTest {
         }
 
         @Override
-        public Optional<ReservationPreparation> admitReplacement(Intent intent) {
-            return !canRedeem(intent) || paused ? Optional.empty() : Optional.of(() -> prepare(intent, true));
+        public synchronized Optional<ReservationPreparation> admitReplacement(Intent intent, Key previous) {
+            var wanted = new Admission(previous, intent.buyer(), intent.cart(), intent.session(), intent.currency(), intent.requested());
+            var existing = admissions.get(intent.key());
+            if (!canRedeem(intent) || (existing == null ? paused : !existing.equals(wanted))) {
+                return Optional.empty();
+            }
+            admissions.putIfAbsent(intent.key(), wanted);
+            return Optional.of(() -> prepare(intent, true));
         }
 
         private synchronized Optional<Reservation> prepare(Intent intent, boolean admitted) {

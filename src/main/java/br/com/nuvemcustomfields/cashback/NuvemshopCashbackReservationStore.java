@@ -86,13 +86,38 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
     }
 
     @Override
-    public Optional<ReservationPreparation> admitReplacement(Intent intent) {
+    public Optional<ReservationPreparation> admitReplacement(Intent intent, Key previous) {
         var key = intent.key();
+        if (!key.shop().equals(previous.shop()) || key.generation() != previous.generation() || key.equals(previous)) {
+            return Optional.empty();
+        }
         return inScope(key, () -> {
             var scope = installation(key);
-            // The widget toggle updates this same installation row. Release the lock before calling the provider.
-            if (eligibleBuyer(intent, scope).isEmpty() || widgetPaused(key)) {
+            var buyer = eligibleBuyer(intent, scope);
+            if (buyer.isEmpty()) {
                 return Optional.empty();
+            }
+            // The installation lock orders both new admissions and changes to the pause setting.
+            var admitted = db.query("""
+                    SELECT previous_reservation_id = ? AND customer_id = ? AND checkout_cart = ?
+                        AND checkout_session = ? AND currency = ? AND discount_amount = ?
+                    FROM cashback_replacement_admissions
+                    WHERE client_id = ? AND store_id = ? AND generation = ? AND reservation_id = ?
+                    """, (row, index) -> row.getBoolean(1), previous.request().toString(), buyer.get(),
+                    bytes(intent.cart()), bytes(intent.session()), intent.currency().getCurrencyCode(), intent.requested(),
+                    app, scope.storeId(), scope.generation(), key.request().toString()).stream().findFirst();
+            if (admitted.isPresent() ? !admitted.get() : widgetPaused(key)) {
+                return Optional.empty();
+            }
+            if (admitted.isEmpty()) {
+                requireOne(db.update("""
+                        INSERT INTO cashback_replacement_admissions
+                            (client_id, store_id, generation, reservation_id, previous_reservation_id,
+                                customer_id, checkout_cart, checkout_session, currency, discount_amount)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, app, scope.storeId(), scope.generation(), key.request().toString(),
+                        previous.request().toString(), buyer.get(), bytes(intent.cart()), bytes(intent.session()),
+                        intent.currency().getCurrencyCode(), intent.requested()));
             }
             return Optional.of(() -> inScope(key, () -> prepare(intent, scope, true)));
         });
