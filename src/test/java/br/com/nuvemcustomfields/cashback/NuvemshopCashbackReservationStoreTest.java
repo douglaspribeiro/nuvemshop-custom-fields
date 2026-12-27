@@ -118,6 +118,23 @@ class NuvemshopCashbackReservationStoreTest {
     }
 
     @Test
+    void checksTheActiveInstallationAndDebtBeforeAllowingCartRecalculation() {
+        activeInstallation();
+        when(db.query(contains("FROM cashback_debt_movements"), anyMapper(), eq(APP), eq(SHOP), eq(BUYER)))
+                .thenReturn(List.of("ARS"), List.of());
+
+        assertThat(store.canRedeem(INTENT)).isFalse();
+        assertThat(store.canRedeem(INTENT)).isTrue();
+        var calls = inOrder(db);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            calls.verify(db).query(argThat(sql -> sql.contains("FROM cashback_installations") && sql.contains("FOR UPDATE")),
+                    anyMapper(), eq(APP), eq(SHOP));
+            calls.verify(db).query(contains("FROM cashback_debt_movements"), anyMapper(), eq(APP), eq(SHOP), eq(BUYER));
+        }
+        verifyNoInteractions(rules);
+    }
+
+    @Test
     void rechecksDebtAfterQuoteAndAllowsReservationAfterTheDebtIsOffset() {
         activeInstallation();
         available(amount("30"));

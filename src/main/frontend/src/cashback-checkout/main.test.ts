@@ -327,7 +327,7 @@ describe("Checkout Cashback", () => {
     expect(f.apply).not.toHaveBeenCalled();
   });
 
-  it("revalidates the cart when an already confirmed application response arrives after a change", async () => {
+  it.each([true, false])("revalidates a late application after the SDK cart changes, event sent first: %s", async (eventSent) => {
     const f = fixture();
     const previous = deferred<"applied">();
     f.quote.mockResolvedValueOnce(QUOTE)
@@ -342,12 +342,13 @@ describe("Checkout Cashback", () => {
     f.start();
     await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
     f.button("Usar cashback").onClick!();
-    f.change(changed, "cart:update");
+    f.change(changed, eventSent ? "cart:update" : undefined);
     previous.resolve("applied");
 
     await vi.waitFor(() => expect(f.quote).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(f.text().replace(/\s/g, " ")).toContain("R$ 18,00"));
     expect(f.text()).not.toContain("Cashback aplicado ao pedido.");
+    expect(f.ui.has("corner_bottom_right")).toBe(false);
     expect(f.apply).toHaveBeenCalledTimes(1);
   });
 

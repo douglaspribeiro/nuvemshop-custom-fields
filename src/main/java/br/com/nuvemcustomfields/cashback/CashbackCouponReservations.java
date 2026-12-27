@@ -142,7 +142,9 @@ final class CashbackCouponReservations {
     }
 
     private Optional<CartChange> verifiedCart(CartPlatform platform, Shop shop, String proof) {
-        return platform.verifyCart(shop, proof).filter(cart -> shop.equals(cart.intent().key().shop()));
+        return platform.verifyCart(shop, proof)
+                .filter(cart -> shop.equals(cart.intent().key().shop()))
+                .filter(cart -> platform.store().canRedeem(cart.intent()));
     }
 
     private Optional<Reservation> previousReservation(CartPlatform platform, CartChange cart) {
@@ -336,6 +338,7 @@ final class CashbackCouponReservations {
     }
 
     interface Store {
+        boolean canRedeem(Intent intent);
         Optional<Quote> quote(Intent intent);
         Optional<Reservation> prepare(Intent intent);
         Optional<Current> get(Key key);

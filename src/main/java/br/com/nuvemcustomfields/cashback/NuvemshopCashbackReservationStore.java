@@ -48,17 +48,16 @@ final class NuvemshopCashbackReservationStore implements Store {
     }
 
     @Override
+    public boolean canRedeem(Intent intent) {
+        return inScope(intent.key(), () -> Optional.of(eligibleBuyer(intent, installation(intent.key())).isPresent()))
+                .orElse(false);
+    }
+
+    @Override
     public Optional<Quote> quote(Intent intent) {
         return inScope(intent.key(), () -> {
             var installation = installation(intent.key());
-            if (!lockInstallation(installation)) {
-                return Optional.empty();
-            }
-            long buyer = NuvemshopCashbackOrders.legacyId(intent.buyer());
-            if (blockedByDebt(installation, buyer)) {
-                return Optional.empty();
-            }
-            return effectiveRule(intent, installation).map(rule -> {
+            return eligibleBuyer(intent, installation).flatMap(buyer -> effectiveRule(intent, installation).map(rule -> {
                 var credits = availableCredits(intent, installation, buyer);
                 var quotedAt = now();
                 var balance = credits.stream()
@@ -67,7 +66,7 @@ final class NuvemshopCashbackReservationStore implements Store {
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
                 var amount = CashbackCalculation.redemptionCeiling(rule, intent.currency(), intent.eligibleBase(), balance);
                 return new Quote(intent.currency(), CashbackCalculation.money(balance, intent.currency()), amount);
-            });
+            }));
         });
     }
 
@@ -77,13 +76,11 @@ final class NuvemshopCashbackReservationStore implements Store {
     }
 
     private Optional<Reservation> prepare(Intent intent, Installation installation) {
-        if (!lockInstallation(installation)) {
+        var eligible = eligibleBuyer(intent, installation);
+        if (eligible.isEmpty()) {
             return Optional.empty();
         }
-        long buyer = NuvemshopCashbackOrders.legacyId(intent.buyer());
-        if (blockedByDebt(installation, buyer)) {
-            return Optional.empty();
-        }
+        long buyer = eligible.get();
         var existing = read(intent.key(), installation, false);
         if (existing.isPresent()) {
             return existing.map(Current::reservation).filter(intent::matches);
@@ -144,6 +141,14 @@ final class NuvemshopCashbackReservationStore implements Store {
                 """, (row, index) -> new Credit(row.getLong("order_id"), row.getBigDecimal("available"),
                         readInstant(row, "expires_at")), app, installation.storeId(), installation.generation(),
                 buyer, intent.currency().getCurrencyCode(), utc(now()));
+    }
+
+    private Optional<Long> eligibleBuyer(Intent intent, Installation installation) {
+        if (!lockInstallation(installation)) {
+            return Optional.empty();
+        }
+        long buyer = NuvemshopCashbackOrders.legacyId(intent.buyer());
+        return blockedByDebt(installation, buyer) ? Optional.empty() : Optional.of(buyer);
     }
 
     // Refund processing takes the same installation lock before it can add debt.

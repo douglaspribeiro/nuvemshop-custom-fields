@@ -377,6 +377,24 @@ class CashbackCouponReservationsTest {
     }
 
     @Test
+    void debtAfterRequoteBlocksReplacementWithoutRetiringTheCurrentCoupon() {
+        var original = intent(NUVEM, REQUEST, CART, BRL, "20");
+        nuvem.proofs.put("original", original);
+        var issued = service.reserve(NUVEM, "original");
+        nuvem.cartCoupon = issued.coupon();
+        nuvem.cartProofs.put("replacement", change(NUVEM, "150", "30", original.key(), issued.coupon(), true));
+
+        assertThat(service.requote(NUVEM, "replacement").orElseThrow().applicable()).isEqualByComparingTo("30");
+        nuvem.inDebt = true;
+
+        assertThat(service.requote(NUVEM, "replacement")).isEmpty();
+        assertThat(service.applyCart(NUVEM, "replacement").status()).isEqualTo(CHANGED);
+        assertThat(nuvem.cartCoupon).isEqualTo(issued.coupon());
+        assertThat(nuvem.rows.get(original.key()).closed()).isFalse();
+        assertThat(nuvem.issueCalls).hasValue(1);
+    }
+
+    @Test
     void replacesThePriorDiscountAndReservationAfterAnIncreaseWithoutDuplicatingOnRetry() {
         var original = intent(NUVEM, REQUEST, CART, BRL, "20");
         nuvem.proofs.put("original", original);
@@ -510,6 +528,7 @@ class CashbackCouponReservationsTest {
         private final Supplier<Instant> time;
         private BigDecimal balance;
         private boolean active = true;
+        private boolean inDebt;
         private boolean supported = true;
         private boolean timeout;
         private boolean badResponse;
@@ -594,6 +613,11 @@ class CashbackCouponReservationsTest {
                 coupons.remove(key);
             }
             return canRetire;
+        }
+
+        @Override
+        public boolean canRedeem(Intent intent) {
+            return active && !inDebt;
         }
 
         @Override
