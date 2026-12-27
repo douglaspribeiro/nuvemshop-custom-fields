@@ -40,7 +40,9 @@ class CashbackPanelControllerTest {
     private final StoreRepository stores = mock(StoreRepository.class);
     private final CashbackOAuth oauth = mock(CashbackOAuth.class);
     private final CashbackRefundPolicy policies = mock(CashbackRefundPolicy.class);
-    private final CashbackPanelController controller = new CashbackPanelController(access, stores, oauth, policies);
+    private final CashbackOperatorSession operators = mock(CashbackOperatorSession.class);
+    private final CashbackManualRestorations restorations = mock(CashbackManualRestorations.class);
+    private final CashbackPanelController controller = new CashbackPanelController(access, stores, oauth, policies, operators, restorations);
     private final FeatureAppsMenuModelAdvice menu = new FeatureAppsMenuModelAdvice(
             mock(FeatureAccessProperties.class), mock(RestockAccess.class), access);
 
@@ -85,6 +87,33 @@ class CashbackPanelControllerTest {
         verify(policies).save(installation, CashbackRefundPolicy.Mode.DEBT);
     }
 
+    @Test
+    void standaloneRestorationRequiresOriginAndNamedOperatorToken() {
+        var request = new MockHttpServletRequest("POST", CashbackPanelAccess.OWN_PATH + "/restoration");
+        secure(request);
+        var installation = new CashbackOAuth.Installation("721", 991L, 2L);
+        var session = request.getSession();
+        session.setAttribute(CashbackPanelAccess.SESSION_KEY, installation);
+        var command = java.util.UUID.randomUUID();
+
+        assertThat(controller.restore(request, command, "token", 81, "Parcial", "2,50").getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        when(oauth.matchesOrigin(true, "cashback.test", 443)).thenReturn(true);
+        when(access.checkOwnSession(session)).thenReturn(CashbackPanelAccess.Decision.ALLOWED);
+        assertThat(controller.restore(request, command, "token", 81, "Parcial", "2,50").getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        var operator = new CashbackPanelAccess.MerchantOperator(installation, "cashback:ana");
+        when(operators.authorization(session, installation))
+                .thenReturn(new CashbackOperatorSession.Authorization(operator, "token"));
+        assertThat(controller.restore(request, command, "wrong", 81, "Parcial", "2,50").getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        verifyNoInteractions(restorations);
+        when(restorations.restore(operator, 81L, command, "Parcial", new java.math.BigDecimal("2.50")))
+                .thenReturn(true);
+        assertThat(controller.restore(request, command, "token", 81, "Parcial", "2,50").getHeaders().getLocation())
+                .isEqualTo(URI.create("/cashback/panel?restoration=recorded"));
+    }
+
     @ParameterizedTest
     @CsvSource({"DENIED,403,false", "UNAVAILABLE,503,true"})
     void panelDoesNotExposeStoreOrSwitcherOnDenialOrTemporaryError(CashbackPanelAccess.Decision decision,
@@ -119,7 +148,7 @@ class CashbackPanelControllerTest {
 
         var install = new CashbackInstallController(oauth, settings);
         var panel = new CashbackPanelController(new CashbackPanelAccess(db, registry.getBeanProvider(CashbackOAuth.class),
-                settings, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth, policies);
+                settings, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth, policies, operators, restorations);
         var callback = new MockHttpServletRequest("GET", "/cashback/oauth/callback");
         secure(callback);
         callback.addParameter("code", "code");

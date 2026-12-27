@@ -24,6 +24,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.List;
+import java.util.UUID;
+import br.com.nuvemcustomfields.cashback.CashbackPanelAccess.MerchantOperator;
+import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -202,42 +205,68 @@ class CashbackRefundsTest {
     }
 
     @Test
-    void restoresOnlyIdentifiedUnexpiredSourcesAndRetainsTheExpiredPartForReconciliation() throws Exception {
+    void confirmedRefundStagesEvidenceButOnlyAnOperatorRestoresUnexpiredCredit() throws Exception {
         redemption(false, allocation(42, "3.00", "0.00"), allocation(44, "2.00", "0.00"));
         credit(42, creditRow("AVAILABLE", "100.00", "100.00", "5.00", "2.00", NOW.plusDays(1)));
-        credit(44, creditRow("EXPIRED", "40.00", "40.00", "2.00", "0.00", NOW));
+        credit(44, creditRow("AVAILABLE", "40.00", "40.00", "2.00", "0.00", NOW));
         progress(81, "RESTORATION", "0", "0", "0", "0");
-        progress(42, "REVERSAL", "0", "0", "0", "0");
-        consumed(42, "3.00");
         var evidence = new CashbackRefundEvidence("BRL", List.of(paid("8000", 0), paid("-8000", 30)));
 
         assertThat(refunds.reconcile(JOB, FULL, evidence, NOW)).contains(Review.REFUND_REDEMPTION_REVIEW);
+        verify(db, never()).update(contains("UPDATE cashback_credits"), any(Object[].class));
+        adjustment(42, "RESTORATION", "80.00", "3.00", "0.00", "0");
+        adjustment(44, "RESTORATION", "80.00", "2.00", "0.00", "0");
+
+        progress(81, "RESTORATION", "80.00", "5.00", "0", "0");
+        assertThat(refunds.reconcile(JOB, FULL, evidence, NOW)).contains(Review.REFUND_REDEMPTION_REVIEW);
+        verify(db, times(2)).update(contains("UPDATE cashback_redemption_allocations"), any(Object[].class));
+        redemption(false, allocation(42, "3.00", "3.00"), allocation(44, "2.00", "2.00"));
+        progress(42, "REVERSAL", "0", "0", "0", "0");
+        consumed(42, "0.00");
+        manualTotals(42, "0.00", "0.00");
+        var ana = new MerchantOperator(new Installation(APP, 991, 2), "cashback:ana");
+        var request = UUID.randomUUID();
+
+        assertThat(refunds.approve(ana, 81, request, "Reembolso conferido", amount("5.00"), NOW)).isFalse();
+        verify(db, never()).update(contains("UPDATE cashback_credits"), any(Object[].class));
+        assertThat(refunds.approve(ana, 81, request, "Reembolso conferido", amount("3.00"), NOW)).isTrue();
+
         verify(db).update(contains("UPDATE cashback_credits"), eq("AVAILABLE"), eq(amount("5.00")),
                 eq(APP), eq(991L), eq(2L), eq(42L));
-        verify(db, never()).update(contains("UPDATE cashback_credits"), anyString(), any(BigDecimal.class),
-                eq(APP), eq(991L), eq(2L), eq(44L));
-        adjustment(42, "RESTORATION", "80.00", "3.00", "3.00", "0");
-        adjustment(44, "RESTORATION", "80.00", "2.00", "0", "0");
-
-        progress(81, "RESTORATION", "80.00", "5.00", "3.00", "0");
-        assertThat(refunds.reconcile(JOB, FULL, evidence, NOW)).contains(Review.REFUND_REDEMPTION_REVIEW);
-        verify(db).update(contains("INSERT INTO cashback_credit_movements"), eq(APP), eq(991L), eq(42L),
-                eq("RESTORATION"), eq("81:42:80.00"), eq("BRL"), eq(amount("3.00")), eq(NOW));
+        verify(db).update(contains("INSERT INTO cashback_manual_restorations"),
+                eq(APP), eq(991L), eq(2L), eq(request.toString()), eq(81L), eq("cashback:ana"),
+                eq("Reembolso conferido"), eq("BRL"), eq(amount("3.00")), eq(amount("80.00")), eq(NOW));
+        when(db.query(contains("FROM cashback_manual_restorations"), org.mockito.ArgumentMatchers.<RowMapper<Boolean>>any(),
+                eq(APP), eq(991L), eq(2L), eq(request.toString()))).thenReturn(List.of(true));
+        assertThat(refunds.approve(ana, 81, request, "Reembolso conferido", amount("3.00"), NOW)).isTrue();
+        verify(db, times(1)).update(contains("UPDATE cashback_credits"), any(Object[].class));
     }
 
     @Test
-    void aPartialRestorationRespectsTheOriginalCreditAfterItWasPartiallyReversed() throws Exception {
-        redemption(true, allocation(42, "4.00", "0.00"));
+    void aManualPartialRestorationRespectsReversalsAndPreviouslyApprovedAmounts() throws Exception {
+        redemption(true, allocation(42, "4.00", "2.00"));
         credit(42, creditRow("AVAILABLE", "100.00", "100.00", "5.00", "0.00", NOW.plusDays(1)));
-        progress(81, "RESTORATION", "0", "0", "0", "0");
+        progress(81, "RESTORATION", "40.00", "2.00", "0", "0");
         progress(42, "REVERSAL", "40.00", "2.00", "-1.00", "1.00");
-        consumed(42, "4.00");
-        var evidence = new CashbackRefundEvidence("BRL", List.of(paid("8000", 0), paid("-4000", 30)));
+        consumed(42, "2.00");
+        manualTotals(42, "1.00", "0.00");
+        var luis = new MerchantOperator(new Installation(APP, 991, 2), "cashback:luis");
+        var request = UUID.randomUUID();
 
-        assertThat(refunds.reconcile(JOB, PARTIAL, evidence, NOW)).contains(Review.REFUND_REDEMPTION_REVIEW);
+        assertThat(refunds.approve(luis, 81, request, "Parcial", amount("1.01"), NOW)).isFalse();
+        assertThat(refunds.approve(luis, 81, request, "Parcial", amount("1.00"), NOW)).isTrue();
         verify(db).update(contains("UPDATE cashback_credits"), eq("AVAILABLE"), eq(amount("1.00")),
                 eq(APP), eq(991L), eq(2L), eq(42L));
-        adjustment(42, "RESTORATION", "40.00", "2.00", "1.00", "0");
+        verify(db).update(contains("INSERT INTO cashback_manual_restorations"),
+                eq(APP), eq(991L), eq(2L), eq(request.toString()), eq(81L), eq("cashback:luis"),
+                eq("Parcial"), eq("BRL"), eq(amount("1.00")), eq(amount("40.00")), eq(NOW));
+    }
+
+    private void manualTotals(long credit, String manual, String legacy) {
+        when(db.queryForObject(contains("SUM(amount), 0) FROM cashback_manual_restoration_items"),
+                eq(BigDecimal.class), eq(APP), eq(991L), eq(2L), eq(81L), eq(credit))).thenReturn(amount(manual));
+        when(db.queryForObject(contains("SUM(balance_delta), 0) FROM cashback_refund_adjustments"),
+                eq(BigDecimal.class), eq(APP), eq(991L), eq(2L), eq(81L), eq(credit))).thenReturn(amount(legacy));
     }
 
     @Test
