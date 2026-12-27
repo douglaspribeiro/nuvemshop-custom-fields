@@ -263,6 +263,23 @@ describe("Checkout Cashback", () => {
     expect(f.button("Usar cashback")).toBeDefined();
   });
 
+  it("clears the stale balance and keeps the current coupon when debt blocks application", async () => {
+    const f = fixture(state("EXISTING"));
+    f.quote.mockResolvedValueOnce(QUOTE).mockResolvedValueOnce(null);
+    f.apply.mockResolvedValueOnce("changed");
+    f.start();
+    await vi.waitFor(() => expect(f.button("Usar cashback")).toBeDefined());
+    f.button("Usar cashback").onClick!();
+    const confirm = f.button("Substituir cupom e usar cashback").onClick!;
+    confirm();
+
+    await vi.waitFor(() => expect(f.ui.has(CHECKOUT)).toBe(false));
+    confirm();
+    expect(f.apply).toHaveBeenCalledTimes(1);
+    expect(f.apply.mock.calls[0]?.[2]).toBe("EXISTING");
+    expect(f.ui.has("corner_bottom_right")).toBe(false);
+  });
+
   it("clears balance and ignores the old CTA when checkout completes", async () => {
     const f = fixture();
     f.start();

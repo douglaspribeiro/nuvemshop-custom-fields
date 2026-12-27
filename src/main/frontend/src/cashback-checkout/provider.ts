@@ -20,8 +20,10 @@ export type CheckoutQuote = Readonly<{
  */
 export interface CashbackCheckoutProvider {
   supportsCheckout(context: CheckoutContext): boolean;
+  // Map a server-side debt block to null without exposing amounts.
   quote(context: CheckoutContext, signal: AbortSignal): Promise<CheckoutQuote | null>;
   // Revalidate the quote, identity, cart and current coupon together, and apply at most once.
+  // If new debt blocks a previously quoted amount, return "changed" without altering the coupon.
   // "applied" requires confirmation of the quoted amount in checkout.
   apply(
     context: CheckoutContext,
