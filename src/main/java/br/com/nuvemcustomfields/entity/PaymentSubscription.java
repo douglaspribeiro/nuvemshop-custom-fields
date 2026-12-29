@@ -221,6 +221,11 @@ public class PaymentSubscription {
     public BigDecimal getAmountValue() { return amountValue; }
     public void setAmountValue(BigDecimal value) { amountValue = value; touch(); }
     public PaymentSubscriptionStatus getStatus() { return status; }
+    public boolean needsPaymentMethodUpdate() {
+        return status == PaymentSubscriptionStatus.PAST_DUE && providerSubscriptionId != null
+                && (provider.isStripeOrCreem() || provider.isDodo())
+                && !cancellationPending && upgradePlan == null && !upgradePaymentPending;
+    }
     public void setStatus(PaymentSubscriptionStatus value) { status = value; touch(); }
     public String getProviderStatus() { return providerStatus; }
     public void setProviderStatus(String value) { providerStatus = value; touch(); }

@@ -897,6 +897,29 @@ class PaymentSubscriptionServiceTest {
         assertThat(local.getProviderCheckoutId()).isEqualTo("plan-1");
     }
 
+    @Test
+    void overdueCheckoutUsesTheOriginalGatewayOnlyAfterVerifyingCustomerOwnership() {
+        var sub = local();
+        sub.setProvider(PaymentProviderType.CREEM);
+        sub.setProviderEnvironment(PaymentEnvironment.PRODUCTION);
+        sub.setProviderPriceId("prod_1");
+        sub.setProviderCustomerId("cust_1");
+        sub.setStatus(PaymentSubscriptionStatus.PAST_DUE);
+        when(stores.findActiveByStoreIdForUpdate(123L)).thenReturn(Optional.of(store()));
+        when(subscriptions.findByStoreId(123L)).thenReturn(Optional.of(sub));
+        when(router.require(PaymentProviderType.CREEM)).thenReturn(gateway);
+        when(gateway.environment()).thenReturn(PaymentEnvironment.PRODUCTION);
+        when(gateway.getSubscription("sub-1")).thenReturn(new GatewaySubscription("sub-1", null,
+                "ncf_123_ref", "past_due", "BRL", new BigDecimal("19.99"), null, "cust_1", "prod_1", null, null, null));
+        when(nuvemshopProperties.appBaseUrl()).thenReturn("https://app.test");
+        when(gateway.paymentMethodPortal("cust_1", "https://app.test/admin/billing/return")).thenReturn("https://creem.io/portal");
+        assertThat(service.startCheckout(123L, PlanType.PREMIUM)).isEqualTo("https://creem.io/portal");
+        sub.setProviderCustomerId("cust_other");
+        assertThatThrownBy(() -> service.paymentMethodPortal(123L)).isInstanceOf(PaymentGatewayException.class);
+        verify(gateway, times(1)).paymentMethodPortal(anyString(), anyString());
+        verify(gateway, never()).createCheckout(any(), any(), any(), any());
+    }
+
     private PaymentSubscription local() {
         PaymentSubscription value = new PaymentSubscription();
         value.setStoreId(123L);

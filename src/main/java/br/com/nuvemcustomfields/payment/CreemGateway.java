@@ -113,11 +113,24 @@ public class CreemGateway implements PaymentGateway {
                 "metadata", Map.of("external_reference", reference, "store_id", store.getStoreId().toString(),
                         "country_code", price.getCountryCode(), "plan", plan.name())), null);
         String url = required(data, "checkout_url");
-        URI uri = URI.create(url);
-        if (!"https".equals(uri.getScheme()) || uri.getHost() == null
-                || !(uri.getHost().equals("creem.io") || uri.getHost().endsWith(".creem.io")))
-            throw new PaymentGatewayException("A Creem retornou um endereço de checkout inválido.");
+        validateCreemUrl(url);
         return new GatewayCheckout(null, required(data, "id"), url, required(data, "status"));
+    }
+
+    @Override public String paymentMethodPortal(String customerId, String returnUrl) {
+        // The billing link response has no mode. The subscription was verified in this environment.
+        var response = client.post().uri(properties.baseUrl() + "/customers/billing")
+                .contentType(MediaType.APPLICATION_JSON).body(Map.of("customer_id", safeId(customerId)));
+        String url = required(request(response, false), "customer_portal_link");
+        validateCreemUrl(url);
+        return url;
+    }
+
+    private static void validateCreemUrl(String url) {
+        URI uri = URI.create(url);
+        if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null
+                || !(uri.getHost().equals("creem.io") || uri.getHost().endsWith(".creem.io")))
+            throw new PaymentGatewayException("A Creem retornou um endereço inválido.");
     }
 
     @Override public GatewaySubscription getSubscription(String id) {
@@ -231,11 +244,14 @@ public class CreemGateway implements PaymentGateway {
         return request(request.body(body));
     }
     private JsonNode request(RestClient.RequestHeadersSpec<?> request) {
+        return request(request, true);
+    }
+    private JsonNode request(RestClient.RequestHeadersSpec<?> request, boolean requireMode) {
         if (!apiConfigured()) throw new PaymentGatewayException("Configure a chave de API Creem no servidor.");
         try {
             JsonNode data = request.header("x-api-key", properties.apiKey()).retrieve().body(JsonNode.class);
             if (data == null) throw new PaymentGatewayException("A Creem retornou uma resposta vazia.");
-            checkMode(data);
+            if (requireMode || data.has("mode")) checkMode(data);
             return data;
         } catch (RestClientResponseException ex) {
             throw new PaymentGatewayException("A API Creem retornou HTTP " + ex.getStatusCode().value() + ". Confira a configuração e tente novamente.", ex);

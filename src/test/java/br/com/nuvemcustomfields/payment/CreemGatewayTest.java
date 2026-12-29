@@ -58,6 +58,15 @@ class CreemGatewayTest {
         assertThatThrownBy(() -> gateway.validateProduct(price, mapper.readTree(product().replace("\"price\":999", "\"trial_period_days\":7,\"price\":999")))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> CreemGateway.minor(new BigDecimal("9.999"))).isInstanceOf(IllegalArgumentException.class);
     }
+    @Test void createsCustomerPortalWithoutRequiringModeInTheLinkResponse() {
+        server.expect(requestTo("https://api.creem.io/v1/customers/billing")).andExpect(method(HttpMethod.POST))
+                .andExpect(header("x-api-key", "api-key")).andExpect(jsonPath("$.customer_id").value("cust_1"))
+                .andRespond(withSuccess("{\"customer_portal_link\":\"https://www.creem.io/my-orders/login/test\"}", MediaType.APPLICATION_JSON));
+        assertThat(gateway(true, false, "").paymentMethodPortal("cust_1", null))
+                .isEqualTo("https://www.creem.io/my-orders/login/test");
+        server.verify();
+    }
+
     @Test void createsHostedCheckoutFromValidatedCatalog() {
         when(catalog.findByProviderAndEnvironmentAndCountryCodeIgnoreCaseAndPlan(PaymentProviderType.CREEM, PaymentEnvironment.SANDBOX,"MX",PlanType.PREMIUM)).thenReturn(Optional.of(price()));
         server.expect(requestTo("https://test-api.creem.io/v1/products/prod_1")).andRespond(withSuccess(product(),MediaType.APPLICATION_JSON));

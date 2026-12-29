@@ -475,7 +475,25 @@ public class PaymentSubscriptionService {
         return true;
     }
 
+    @Transactional
+    public String paymentMethodPortal(Long storeId) {
+        stores.findActiveByStoreIdForUpdate(storeId).orElseThrow();
+        var local = subscriptions.findByStoreId(storeId).orElseThrow();
+        if (!local.needsPaymentMethodUpdate()) throw new IllegalStateException("Assinatura alterada.");
+        requireProvider(local, local.getProvider());
+        var gateway = router.require(local.getProvider());
+        var remote = gateway.getSubscription(local.getProviderSubscriptionId());
+        validateRemote(local, remote);
+        if (!"past_due".equals(remote.status()) || remote.cancellationEffectiveAt() != null
+                || !hasText(remote.customerId()) || !remote.customerId().equals(local.getProviderCustomerId())) {
+            throw new PaymentGatewayException("Assinatura ou cliente divergente no provedor.");
+        }
+        return gateway.paymentMethodPortal(remote.customerId(), nuvemshopProperties.appBaseUrl() + "/admin/billing/return");
+    }
+
     public String startDodoCheckout(Long storeId, PlanType plan, String code, BigDecimal first, BigDecimal regular) {
+        if (find(storeId).filter(PaymentSubscription::needsPaymentMethodUpdate).isPresent())
+            return paymentMethodPortal(storeId);
         Store store=stores.findByStoreId(storeId).orElseThrow();
         var provider=router.requireForStore(store).provider();
         if (provider==PaymentProviderType.DODO && dodoLiveCheckout!=null)
@@ -490,6 +508,8 @@ public class PaymentSubscriptionService {
         if (plan == null || !plan.isBillable()) {
             throw new IllegalArgumentException("Selecione um plano pago.");
         }
+        if (find(storeId).filter(PaymentSubscription::needsPaymentMethodUpdate).isPresent())
+            return paymentMethodPortal(storeId);
         if (stripeCheckout != null) {
             Store candidate = stores.findByStoreId(storeId).orElseThrow(() -> new IllegalArgumentException("Loja não encontrada."));
             if (router.forStore(candidate).map(g -> g.provider() == PaymentProviderType.STRIPE).orElse(false))

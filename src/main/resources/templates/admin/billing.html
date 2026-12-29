@@ -24,7 +24,7 @@
         </div>
         <a href="#billing-subscription" th:text="#{billing.subscriber.manage}"></a>
     </section>
-    <section class="billing-hero">
+    <section class="billing-hero" th:unless="${paymentMethodUpdate}">
         <div class="billing-hero-copy">
             <p class="eyebrow" th:text="#{billing.offer.eyebrow}">Uma loja com a sua identidade</p>
             <h1 th:text="${hasSubscription} ? #{billing.subscriber.hero} : #{billing.offer.heading}">Cada detalhe pode tornar um pedido especial.</h1>
@@ -47,6 +47,13 @@
 
     <p class="notice" th:if="${message}" th:text="${message}">Mensagem</p>
     <p class="notice error" th:if="${error}" th:text="${error}">Erro</p>
+    <section class="panel" th:if="${paymentMethodUpdate}" th:with="planName=#{'plan.' + ${paymentSubscription.plan.name()}}">
+        <h2 th:text="#{admin.billing.payment.method.title(${planName})}"></h2>
+        <p th:text="#{admin.billing.payment.method.description}"></p>
+        <form method="post" th:action="@{/admin/billing/payment-method}" target="_top">
+            <button class="button primary" type="submit" th:text="#{admin.billing.payment.method.action}"></button>
+        </form>
+    </section>
     <section class="panel" th:if="${reactivationPlan != null}">
         <h2 th:text="'Reative seu plano ' + ${reactivationPlan.displayName}"></h2>
         <p>Seu plano anterior já está selecionado. Confira o valor e informe os dados de pagamento para reativar.</p>
@@ -58,8 +65,8 @@
 
 
     <p class="muted" th:if="${billingEstimateDate != null}"><span th:text="#{billing.local.estimate.notice(${billingEstimateDate})}"></span> <a href="https://www.exchangerate-api.com">Rates By Exchange Rate API</a>.</p>
-    <header id="billing-plans" class="billing-section-heading"><div><p class="eyebrow" th:text="#{billing.compare.eyebrow}">Escolha seu próximo passo</p><h2 th:text="#{billing.compare.heading}">Um plano para cada momento da sua loja</h2></div><span th:text="#{billing.compare.note}">Preços por mês</span></header>
-    <section th:classappend="${dodoTestGateway} ? 'test-plan-selection'" class="grid three billing-grid" th:aria-label="#{billing.compare.heading}">
+    <header th:unless="${paymentMethodUpdate}" id="billing-plans" class="billing-section-heading"><div><p class="eyebrow" th:text="#{billing.compare.eyebrow}">Escolha seu próximo passo</p><h2 th:text="#{billing.compare.heading}">Um plano para cada momento da sua loja</h2></div><span th:text="#{billing.compare.note}">Preços por mês</span></header>
+    <section th:unless="${paymentMethodUpdate}" th:classappend="${dodoTestGateway} ? 'test-plan-selection'" class="grid three billing-grid" th:aria-label="#{billing.compare.heading}">
 
 
         <article th:if="${essentialAvailable}" class="panel plan-card billing-plan billing-plan-essential" th:classappend="${store.effectivePlan.name() == 'PREMIUM'} ? ' is-current'">
@@ -88,7 +95,7 @@
             <div class="billing-plan-actions">
             <span class="badge" th:if="${store.effectivePlan.name() == 'PREMIUM' and !store.courtesyPremium}" th:with="planName=#{plan.PREMIUM}" th:text="#{plan.current(${planName})}">Plano atual</span>
             <span class="badge" th:if="${store.effectivePlan.name() == 'PREMIUM' and store.courtesyPremium}" th:text="#{plan.courtesy}">Premium Cortesia</span>
-            <form th:if="${billingEnabled and billingAvailable and (paymentSubscription == null or paymentSubscription.status.name() == 'CANCELED' or (!paymentSubscription.accessActive and !(paymentSubscription.provider.name() == 'EFI' and paymentSubscription.status.name() == 'PENDING')))}" th:action="@{/admin/billing/checkout}" method="post" target="_top">
+            <form th:if="${reactivationPlan == null and billingEnabled and billingAvailable and (paymentSubscription == null or paymentSubscription.status.name() == 'CANCELED' or (!paymentSubscription.accessActive and !(paymentSubscription.provider.name() == 'EFI' and paymentSubscription.status.name() == 'PENDING')))}" th:action="@{/admin/billing/checkout}" method="post" target="_top">
                 <input type="hidden" name="plan" value="PREMIUM">
                 <button class="button primary" type="submit" th:disabled="${!store.courtesyPremium and store.effectivePlan.name() == 'PREMIUM' and (paymentSubscription == null or paymentSubscription.status.name() != 'CANCELED')}"
                         th:with="planName=#{plan.PREMIUM}" th:text="#{admin.billing.subscribe.plan(${planName})}">
@@ -126,7 +133,7 @@
             <span class="badge" th:if="${store.effectivePlan.name() == 'PREMIUM_PLUS'}" th:with="planName=#{plan.PREMIUM_PLUS}" th:text="#{plan.current(${planName})}">Plano atual</span>
             <a class="button primary" th:if="${canUpgrade and paymentSubscription.plan.name() == 'PREMIUM'}"
                th:href="@{/admin/billing/upgrade(plan='PREMIUM_PLUS')}" th:text="#{admin.billing.upgrade.heading('Pro')}">Trocar para Pro</a>
-            <form th:if="${billingEnabled and billingAvailable and (paymentSubscription == null or paymentSubscription.status.name() == 'CANCELED' or (!paymentSubscription.accessActive and !(paymentSubscription.provider.name() == 'EFI' and paymentSubscription.status.name() == 'PENDING')))}" th:action="@{/admin/billing/checkout}" method="post" target="_top">
+            <form th:if="${reactivationPlan == null and billingEnabled and billingAvailable and (paymentSubscription == null or paymentSubscription.status.name() == 'CANCELED' or (!paymentSubscription.accessActive and !(paymentSubscription.provider.name() == 'EFI' and paymentSubscription.status.name() == 'PENDING')))}" th:action="@{/admin/billing/checkout}" method="post" target="_top">
                 <input type="hidden" name="plan" value="PREMIUM_PLUS">
                 <button class="button primary" type="submit" th:disabled="${!store.courtesyPremium and store.effectivePlan.name() == 'PREMIUM_PLUS' and (paymentSubscription == null or paymentSubscription.status.name() != 'CANCELED')}"
                         th:with="planName=#{plan.PREMIUM_PLUS}" th:text="#{admin.billing.subscribe.plan(${planName})}">
@@ -164,7 +171,7 @@
             <span class="badge" th:if="${store.effectivePlan.name() == 'PREMIUM_ULTRA'}" th:with="planName=#{plan.PREMIUM_ULTRA}" th:text="#{plan.current(${planName})}">Plano atual</span>
             <a class="button primary" th:if="${canUpgrade and ultraAvailable and paymentSubscription.plan.name() != 'PREMIUM_ULTRA'}"
                th:href="@{/admin/billing/upgrade(plan='PREMIUM_ULTRA')}" th:text="#{admin.billing.upgrade.heading('Ultra')}">Trocar para Ultra</a>
-            <form th:if="${billingEnabled and ultraAvailable and (paymentSubscription == null or paymentSubscription.status.name() == 'CANCELED' or (!paymentSubscription.accessActive and !(paymentSubscription.provider.name() == 'EFI' and paymentSubscription.status.name() == 'PENDING')))}" th:action="@{/admin/billing/checkout}" method="post" target="_top">
+            <form th:if="${reactivationPlan == null and billingEnabled and ultraAvailable and (paymentSubscription == null or paymentSubscription.status.name() == 'CANCELED' or (!paymentSubscription.accessActive and !(paymentSubscription.provider.name() == 'EFI' and paymentSubscription.status.name() == 'PENDING')))}" th:action="@{/admin/billing/checkout}" method="post" target="_top">
                 <input type="hidden" name="plan" value="PREMIUM_ULTRA">
                 <button class="button primary" type="submit" th:disabled="${!store.courtesyPremium and store.effectivePlan.name() == 'PREMIUM_ULTRA' and (paymentSubscription == null or paymentSubscription.status.name() != 'CANCELED')}"
                         th:with="planName=#{plan.PREMIUM_ULTRA}" th:text="#{admin.billing.subscribe.plan(${planName})}">
@@ -192,7 +199,7 @@
             <p class="notice" th:if="${store.courtesyPremium}" th:text="#{admin.billing.courtesy.notice}">
                 Premium Cortesia liberado sem cobranca ativa.
             </p>
-            <p class="notice warning" th:if="${paymentSubscription != null and !#strings.isEmpty(billingError) and !(paymentSubscription.status.name() == 'CANCELED' and !paymentSubscription.accessActive)}">
+            <p class="notice warning" th:if="${!paymentMethodUpdate and paymentSubscription != null and !#strings.isEmpty(billingError) and !(paymentSubscription.status.name() == 'CANCELED' and !paymentSubscription.accessActive)}">
                 <span th:text="#{admin.billing.lasterror}">Ultima tentativa de billing falhou:</span>
                 <span th:text="${billingError}">erro</span>
             </p>
@@ -234,7 +241,7 @@
         </th:block>
     </section>
 
-    <section class="panel billing-free-option" th:if="${!hasSubscription}" th:aria-label="#{plan.FREE}">
+    <section class="panel billing-free-option" th:if="${!hasSubscription and !paymentMethodUpdate}" th:aria-label="#{plan.FREE}">
         <div><p class="billing-plan-kicker" th:text="#{billing.plan.free.kicker}">Primeiros passos</p><h2 th:text="#{plan.FREE}">FREE</h2><p th:text="#{billing.plan.free.description}">Conheça a personalização e comece pelo seu primeiro produto.</p></div>
         <div class="billing-free-limits"><strong th:text="#{admin.billing.free.price}">Gratuito</strong>
             <span th:text="${planDefinitions['FREE'].productLimit == -1} ? #{admin.billing.catalog.products.unlimited} : #{admin.billing.catalog.products(${planDefinitions['FREE'].productLimit})}">1 produto personalizado</span>
@@ -244,16 +251,16 @@
         <div class="billing-free-actions"><span class="badge" th:if="${store.effectivePlan.name() == 'FREE'}" th:text="#{plan.effective}">Plano efetivo</span><a class="button" th:if="${store.effectivePlan.name() == 'FREE' or store.effectivePlan.name() == 'FREE_GRATIS'}" th:href="@{/admin/products}" th:text="#{billing.plan.free.cta}">Explorar meu plano</a></div>
     </section>
 
-    <p class="notice" th:if="${!billingEnabled}" th:text="#{admin.billing.disabled}">
+    <p class="notice" th:if="${!paymentMethodUpdate and !billingEnabled}" th:text="#{admin.billing.disabled}">
         A cobranca automatica ainda nao esta ativa neste ambiente.
     </p>
-    <p class="notice error" th:if="${billingEnabled and !billingAvailable}" th:text="${billingMarketError} ?: #{admin.billing.unavailable}">
+    <p class="notice error" th:if="${!paymentMethodUpdate and billingEnabled and !billingAvailable}" th:text="${billingMarketError} ?: #{admin.billing.unavailable}">
         Billing indisponivel para o mercado desta loja.
     </p>
     <p class="notice" th:if="${billingEnabled and store.courtesyPremium}" th:text="#{admin.billing.courtesy.checkout}">
         Você pode assinar agora; a cortesia será encerrada apenas após a confirmação do pagamento.
     </p>
-    <section class="billing-assurance" th:aria-label="#{billing.assurance.heading}">
+    <section class="billing-assurance" th:unless="${paymentMethodUpdate}" th:aria-label="#{billing.assurance.heading}">
         <div><span class="billing-assurance-icon" aria-hidden="true">✓</span><h3 th:text="#{billing.assurance.fields.heading}">Sua configuração continua com você</h3><p th:text="#{billing.assurance.fields.description}">Ao trocar de plano, você mantém os campos e produtos já configurados.</p></div>
         <div><span class="billing-assurance-icon" aria-hidden="true">↗</span><h3 th:text="#{billing.assurance.grow.heading}">Mais espaço quando precisar</h3><p th:text="#{billing.assurance.grow.description}">Escolha pela capacidade de hoje. Quando sua loja crescer, você pode solicitar um upgrade.</p></div>
         <div><span class="billing-assurance-icon" aria-hidden="true">◎</span><h3 th:text="#{billing.assurance.control.heading}">Você acompanha sua assinatura</h3><p th:text="#{billing.assurance.control.description}">Consulte o status, a próxima cobrança e as opções de renovação nesta tela.</p></div>
