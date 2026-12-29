@@ -91,14 +91,6 @@ public class RenewalFailureEmailService {
     }
 
     public void send(Long storeId, String expectedFingerprint) {
-        var sub = subscriptions.findByStoreId(storeId).orElse(null);
-        if (automaticEmails != null && sub != null && sub.getRenewalFailurePaymentId() != null
-                && automaticEmails.existsByProviderAndSubscriptionIdAndPaymentId(sub.getProvider(), sub.getProviderSubscriptionId(), sub.getRenewalFailurePaymentId()))
-            throw new IllegalArgumentException("Já existe um aviso automático registrado para esta falha. Confira o envio antes de reenviar.");
-        sendAutomatic(storeId, expectedFingerprint);
-    }
-
-    void sendAutomatic(Long storeId, String expectedFingerprint) {
         // Regenerate from current data; never trust the subject, recipient or failure in the POST.
         var current = preview(storeId);
         if (!current.eligible()) throw new IllegalArgumentException(current.unavailableReason());

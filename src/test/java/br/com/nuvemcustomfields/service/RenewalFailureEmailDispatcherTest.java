@@ -31,16 +31,16 @@ class RenewalFailureEmailDispatcherTest {
     @Test void sendsOnlyAfterPersistingTheClaimAndRecordsDelivery() {
         worker.dispatch();
         var order=inOrder(queue,emails);
-        order.verify(queue).saveAndFlush(row); order.verify(emails).sendAutomatic(12L,"hash");
+        order.verify(queue).saveAndFlush(row); order.verify(emails).send(12L,"hash");
         assertThat(row.getState()).isEqualTo(SENT);
     }
     @Test void skipsARecoveredPayment() {
         sub.clearRenewalFailure(); worker.dispatch();
-        assertThat(row.getState()).isEqualTo(SKIPPED); verify(emails,never()).sendAutomatic(any(),any());
+        assertThat(row.getState()).isEqualTo(SKIPPED); verify(emails,never()).send(any(),any());
     }
     @Test void anIndeterminateSmtpFailureNeedsReviewAndIsNotAutomaticallyRetried() {
-        doThrow(new IllegalStateException("SMTP timeout")).when(emails).sendAutomatic(12L,"hash");
+        doThrow(new IllegalStateException("SMTP timeout")).when(emails).send(12L,"hash");
         worker.dispatch(); assertThat(row.getState()).isEqualTo(REVIEW);
-        verify(emails,times(1)).sendAutomatic(12L,"hash");
+        verify(emails,times(1)).send(12L,"hash");
     }
 }

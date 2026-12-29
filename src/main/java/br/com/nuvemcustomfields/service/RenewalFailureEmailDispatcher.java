@@ -47,7 +47,7 @@ public class RenewalFailureEmailDispatcher {
                     if (notice.unavailableReason().contains("e-mail")) retry(row); else finish(row.getId(), SKIPPED);
                     continue;
                 }
-                emails.sendAutomatic(row.getStoreId(), notice.fingerprint());
+                emails.send(row.getStoreId(), notice.fingerprint());
                 finish(row.getId(), SENT);
             } catch (IllegalArgumentException ex) {
                 retry(row); // Validation/configuration failed before SMTP.
