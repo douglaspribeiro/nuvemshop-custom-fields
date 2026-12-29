@@ -3,6 +3,12 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [2.2.2] - 2026-12-29
+
+### Correções
+
+- direcionar renovações em atraso ao portal de pagamento da assinatura (`42b96837`)
+
 ## [2.2.1] - 2026-12-29
 
 ### Correções
