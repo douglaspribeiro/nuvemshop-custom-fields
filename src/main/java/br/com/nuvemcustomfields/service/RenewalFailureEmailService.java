@@ -102,14 +102,17 @@ public class RenewalFailureEmailService {
     void sendAutomatic(Long storeId, String expectedFingerprint) {
         var current = checkedNotice(storeId, expectedFingerprint);
         var sub = subscriptions.findByStoreId(storeId).orElse(null);
-        String sourceKey = sub == null ? "renewal:" + storeId
+        String source = sub == null ? "renewal:" + storeId
                 : "renewal:" + sub.getProvider().name() + ":" + java.util.Objects.toString(sub.getProviderSubscriptionId(), "")
                   + ":" + java.util.Objects.toString(sub.getRenewalFailurePaymentId(), java.util.Objects.toString(sub.getLastPaymentId(), ""));
-        if (sourceKey.length() > 120) sourceKey = sourceKey.substring(0, 120);
-        if (onceGuard != null && !onceGuard.tryReserve(storeId, "RENEWAL_FAILURE", sourceKey))
-            throw new EmailDispatchGuardService.DuplicateEmailDispatchException(storeId, "RENEWAL_FAILURE");
+        String sourceKey = source.substring(0, Math.min(source.length(), 120));
         emails.sendAction(storeId, current.subject(), current.body(), current.actionLabel(), current.actionUrl(),
-                "RENEWAL_FAILURE", sourceKey);
+                "RENEWAL_FAILURE", sourceKey, () -> {
+                    // A validation failure must leave the queue free to retry before any reservation.
+                    if (onceGuard != null && !onceGuard.tryReserve(storeId, "RENEWAL_FAILURE", sourceKey)) {
+                        throw new EmailDispatchGuardService.DuplicateEmailDispatchException(storeId, "RENEWAL_FAILURE");
+                    }
+                });
     }
 
     private Notice checkedNotice(Long storeId, String expectedFingerprint) {

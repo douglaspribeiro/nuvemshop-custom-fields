@@ -4,6 +4,7 @@ import br.com.nuvemcustomfields.properties.SesProperties;
 import br.com.nuvemcustomfields.repository.StoreRepository;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.mail.SimpleMailMessage;
@@ -79,21 +80,36 @@ public class StoreAdminEmailService {
     }
 
     public void sendAction(Long storeId, String subject, String body, String actionLabel, String actionUrl,String category,String sourceKey) {
+        sendAction(storeId, subject, body, actionLabel, actionUrl, category, sourceKey, null);
+    }
+
+    void sendAction(Long storeId, String subject, String body, String actionLabel, String actionUrl,
+            String category, String sourceKey, Runnable beforeTransport) {
         var plain = prepare(storeId, subject, body);
         java.net.URI uri;
         try { uri = java.net.URI.create(actionUrl); }
         catch (RuntimeException ex) { throw new IllegalArgumentException("Link do aplicativo inválido."); }
         if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null)
             throw new IllegalArgumentException("O link do aplicativo deve usar HTTPS.");
+        MimeMessage mail;
         try {
-            var mail = sender.createMimeMessage();
+            mail = sender.createMimeMessage();
             var helper = new org.springframework.mail.javamail.MimeMessageHelper(mail, true, "UTF-8");
             helper.setFrom(plain.getFrom()); helper.setTo(plain.getTo()); helper.setSubject(plain.getSubject());
             var rendered = design.render(subject, body, actionLabel, actionUrl, null);
             helper.setText(rendered.text(), rendered.html());
             StoreEmailHistoryService.identify(mail,storeId,category,sourceKey);
+        } catch (jakarta.mail.MessagingException | RuntimeException ex) {
+            throw deliveryFailure(storeId, ex);
+        }
+        if (beforeTransport != null) {
+            beforeTransport.run();
+        }
+        try {
             sender.send(mail);
-        } catch (jakarta.mail.MessagingException | RuntimeException ex) { throw deliveryFailure(storeId, ex); }
+        } catch (RuntimeException ex) {
+            throw deliveryFailure(storeId, ex);
+        }
         LOGGER.info("store.admin_email.sent store_id={}", storeId);
     }
 

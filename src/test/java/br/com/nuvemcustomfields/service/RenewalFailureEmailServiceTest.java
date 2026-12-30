@@ -1,10 +1,14 @@
 package br.com.nuvemcustomfields.service;
 
 import br.com.nuvemcustomfields.entity.*;
+import br.com.nuvemcustomfields.properties.SesProperties;
 import br.com.nuvemcustomfields.repository.*;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.mail.javamail.JavaMailSender;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -133,16 +137,44 @@ class RenewalFailureEmailServiceTest {
         verifyNoMoreInteractions(queue);
     }
 
-    @Test void automaticSendStopsWhenTheStoreAlreadyHasAReservation() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void retriesAutomaticNoticeAfterRecoverableValidationBeforeTransport(boolean missingConfiguration) {
         var guard = mock(EmailDispatchGuardService.class);
-        service.setOnceGuard(guard);
-        var notice = service.preview(12L);
-        when(guard.tryReserve(12L, "RENEWAL_FAILURE", "renewal:EFI:contract:charge")).thenReturn(false);
+        var properties = mock(SesProperties.class);
+        var sender = mock(JavaMailSender.class);
+        var mail = MailTestSupport.message();
+        var adminEmails = new StoreAdminEmailService(stores, properties, sender, StoreAdminEmailServiceTest.templates());
+        var automaticService = new RenewalFailureEmailService(stores, subscriptions, events, history,
+                adminEmails, "https://app.example.com");
+        automaticService.setOnceGuard(guard);
+        String source = "renewal:EFI:contract:charge";
+        when(guard.tryReserve(12L, "RENEWAL_FAILURE", source)).thenReturn(true, false);
+        when(sender.createMimeMessage()).thenReturn(mail);
+        when(properties.from()).thenReturn("support@example.com");
+        when(properties.configured()).thenReturn(!missingConfiguration);
+        if (!missingConfiguration) {
+            store.setStoreEmail("invalid");
+        }
 
-        assertThatThrownBy(() -> service.sendAutomatic(12L, notice.fingerprint()))
+        var notice = automaticService.preview(12L);
+        assertThatThrownBy(() -> automaticService.sendAutomatic(12L, notice.fingerprint()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(missingConfiguration ? "não está configurado" : "e-mail válido");
+        verifyNoInteractions(guard, sender);
+
+        store.setStoreEmail("owner@example.com");
+        when(properties.configured()).thenReturn(true);
+        var corrected = automaticService.preview(12L);
+        automaticService.sendAutomatic(12L, corrected.fingerprint());
+        var order = inOrder(sender, guard);
+        order.verify(sender).createMimeMessage();
+        order.verify(guard).tryReserve(12L, "RENEWAL_FAILURE", source);
+        order.verify(sender).send(mail);
+
+        assertThatThrownBy(() -> automaticService.sendAutomatic(12L, corrected.fingerprint()))
                 .isInstanceOf(EmailDispatchGuardService.DuplicateEmailDispatchException.class);
-        verify(guard).tryReserve(12L, "RENEWAL_FAILURE", "renewal:EFI:contract:charge");
-        verifyNoInteractions(emails);
+        verify(sender).send(mail);
     }
 
     @Test void creemNoticeUsesRecordedOverdueIncidentWithoutRelabelingThePaidCharge() {
@@ -153,7 +185,7 @@ class RenewalFailureEmailServiceTest {
         assertThat(notice.body()).contains("falha na renovação","24 horas").doesNotContain("saldo ou limite insuficiente");
         service.sendAutomatic(12L, notice.fingerprint());
         verify(emails).sendAction(eq(12L), eq(notice.subject()), eq(notice.body()), eq(notice.actionLabel()),
-                eq(notice.actionUrl()), eq("RENEWAL_FAILURE"), eq("renewal:CREEM:contract:creem-overdue:incident"));
+                eq(notice.actionUrl()), eq("RENEWAL_FAILURE"), eq("renewal:CREEM:contract:creem-overdue:incident"), any());
         sub.setStatus(PaymentSubscriptionStatus.CANCELED);sub.setProviderStatus("canceled");
         sub.setAccessActive(false);store.setPlan(PlanType.FREE);
         assertThat(service.preview(12L).eligible()).isFalse();
