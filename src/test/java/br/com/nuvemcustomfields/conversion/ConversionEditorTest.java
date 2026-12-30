@@ -67,11 +67,13 @@ class ConversionEditorTest {
         var model = new ExtendedModelMap();
         when(campaigns.list(grant)).thenReturn(new ConversionCampaigns.Panel(owner(ConversionFixture.BR), List.of()));
 
-        var html = render(editor.list(request, model), request, model);
+        var view = editor.list(request, model);
+        model.addAttribute("cashbackPanelVisible", true);
+        var html = render(view, request, model);
         assertThat(html).contains("Nenhuma campanha criada", "data-app-theme=\"conversion\"",
                 "href=\"/conversion/campaigns/new\"", "aria-current=\"true\"", "Loja fictícia BR")
                 .doesNotContain("href=\"/admin\"", "href=\"/admin/apps/complements\"", "href=\"/avise-me/painel\"",
-                        "/publish", "/pause");
+                        "href=\"/admin/apps/cashback\"", "/publish", "/pause");
     }
 
     @Test

@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.cashback.CashbackPanelAccess;
 import br.com.nuvemcustomfields.complements.ComplementInstallations;
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.payment.EfiScheduledPixGateway;
@@ -19,15 +20,23 @@ public class FeatureAppsMenuModelAdvice {
     private final StoreRepository stores;
     private final RestockAccess restock;
     private final GlobalReleaseFlags releaseFlags;
+    private final CashbackPanelAccess cashback;
 
     @Autowired
     public FeatureAppsMenuModelAdvice(FeatureAccessProperties features, EfiScheduledPixGateway scheduledPixGateway,
-                                    StoreRepository stores, RestockAccess restock, GlobalReleaseFlags releaseFlags) {
+                                    StoreRepository stores, RestockAccess restock, GlobalReleaseFlags releaseFlags,
+                                    CashbackPanelAccess cashback) {
         this.features = features;
         this.scheduledPixGateway = scheduledPixGateway;
         this.stores = stores;
         this.restock = restock;
         this.releaseFlags = releaseFlags;
+        this.cashback = cashback;
+    }
+
+    public FeatureAppsMenuModelAdvice(FeatureAccessProperties features, EfiScheduledPixGateway scheduledPixGateway,
+                                    StoreRepository stores, RestockAccess restock, GlobalReleaseFlags releaseFlags) {
+        this(features, scheduledPixGateway, stores, restock, releaseFlags, null);
     }
 
     public FeatureAppsMenuModelAdvice(FeatureAccessProperties features, EfiScheduledPixGateway scheduledPixGateway) {
@@ -35,7 +44,20 @@ public class FeatureAppsMenuModelAdvice {
     }
 
     public FeatureAppsMenuModelAdvice(FeatureAccessProperties features, RestockAccess restock) {
-        this(features, null, null, restock, null);
+        this(features, restock, null);
+    }
+
+    public FeatureAppsMenuModelAdvice(FeatureAccessProperties features, RestockAccess restock,
+                                    CashbackPanelAccess cashback) {
+        this(features, null, null, restock, null, cashback);
+    }
+
+    @ModelAttribute("cashbackPanelVisible")
+    public boolean cashbackPanelVisible(HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return cashback != null && (path.equals("/admin") || path.startsWith("/admin/"))
+                && !path.equals(CashbackPanelAccess.PATH)
+                && cashback.check(request.getSession(false)) == CashbackPanelAccess.Decision.ALLOWED;
     }
 
     @ModelAttribute("standaloneComplements")

@@ -33,3 +33,55 @@
     --app-accent-hover: #682b1b;
     --app-accent-tint: #f9ede6;
 }
+
+[data-app-theme="cashback"],
+:where(.merchant-topbar[data-app-theme="cashback"]) ~ * {
+    --app-accent: #176348;
+    --app-accent-hover: #104e39;
+    --app-accent-tint: #e5f4eb;
+}
+
+.cashback-icon::before { content:"↶"; }
+.cashback-directory-card h2 .cashback-icon,
+.merchant-nav a[data-app-theme="cashback"] { color:var(--app-accent-hover); }
+.cashback-panel .page-header h1 { color:var(--app-accent-hover); }
+.cashback-panel .panel { border-inline-start:4px solid var(--app-accent); }
+
+.cashback-currency + .cashback-currency { margin-block-start:var(--space-5, 1.25rem); }
+.cashback-metrics {
+    display:grid;
+    grid-template-columns:repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap:var(--space-4, 1rem);
+    margin-block:var(--space-3, .75rem);
+}
+.cashback-metrics > div { min-width:0; overflow-wrap:anywhere; }
+.cashback-metrics dd { margin:0; font-size:1.25rem; font-weight:600; font-variant-numeric:tabular-nums; }
+
+.cashback-management-fields {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));
+    gap:1rem;
+    margin-block:1rem;
+}
+.cashback-management-fields label { display:grid; gap:.375rem; align-content:start; min-width:0; }
+.cashback-management-fields input,
+.cashback-management-fields textarea { min-width:0; width:100%; }
+
+.cashback-panel details { margin-block:.75rem; overflow-wrap:anywhere; }
+.cashback-panel summary { cursor:pointer; font-weight:600; }
+.cashback-panel details > :not(summary) { margin-inline-start:.5rem; }
+.cashback-panel fieldset { min-width:0; max-width:100%; display:grid; gap:.75rem; }
+.cashback-panel [type="color"] { max-width:5rem; min-height:2.75rem; margin-block-end:.75rem; }
+.cashback-management-fields .cashback-inline-option { display:flex; align-items:center; }
+.cashback-management-fields .cashback-inline-option input { width:auto; }
+.cashback-panel code { display:inline-block; margin-inline:.25rem; }
+.cashback-widget-preview {
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    padding:12px;
+    border:1px solid currentColor;
+    border-radius:.5rem;
+}
+.cashback-widget-preview-balances { display:grid; gap:4px; }
+.cashback-widget-preview button { width:100%; cursor:default; }

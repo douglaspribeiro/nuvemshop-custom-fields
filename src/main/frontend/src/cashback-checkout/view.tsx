@@ -1,0 +1,67 @@
+import { Box, Button, Text, Toast } from "@tiendanube/nube-sdk-jsx";
+import type { NubeComponent } from "@tiendanube/nube-sdk-types";
+import type { CheckoutPresentation } from "./checkout";
+
+import { balanceLines, texts, widgetButtonStyle } from "./presentation";
+
+export function CashbackCheckoutView({ view, locale, amounts, widgetColor, onUse, onKeep, onRetry }: CheckoutPresentation) {
+  const copy = texts(locale);
+  const canUse = amounts !== undefined && amounts.applicable > 0n;
+  const components: NubeComponent[] = [<Text key="cashback-title" heading={3}>Cashback</Text>];
+  if (amounts) {
+    const [balance, applicable, remainder] = balanceLines(locale, amounts);
+    components.push(
+      <Box key="cashback-amounts" direction="col" gap="4px">
+        <Text key="cashback-balance">{balance}</Text>
+        <Text key="cashback-applicable">{applicable}</Text>
+        <Text key="cashback-remainder">{remainder}</Text>
+      </Box>,
+    );
+  }
+  switch (view) {
+    case "loading":
+      components.push(<Text key="cashback-loading">{copy.loading}</Text>);
+      break;
+    case "error":
+      components.push(
+        <Text key="cashback-error">{copy.error}</Text>,
+        <Button key="cashback-retry" variant="secondary" width="100%" onClick={onRetry}>{copy.retry}</Button>,
+      );
+      break;
+    case "ready":
+      if (!canUse) {
+        components.push(<Text key="cashback-empty">{amounts?.available === 0n ? copy.empty : copy.ineligible}</Text>);
+      }
+      break;
+    case "confirm":
+      components.push(
+        <Text key="cashback-confirm">{copy.confirmation}</Text>,
+        <Button key="cashback-keep" variant="secondary" width="100%" onClick={onKeep}>{copy.keep}</Button>,
+      );
+      break;
+    case "applied":
+      components.push(<Text key="cashback-applied">{copy.applied}</Text>);
+      break;
+  }
+  if (canUse && (view === "ready" || view === "confirm" || view === "applying")) {
+    components.push(
+      <Button key="cashback-use" variant="primary" width="100%" style={widgetButtonStyle(widgetColor)} disabled={view === "applying"} onClick={onUse}>
+        {view === "confirm" ? copy.replace : view === "applying" ? copy.applying : copy.use}
+      </Button>,
+    );
+  }
+  return (
+    <Box key="cashback-checkout" direction="col" gap="8px" padding="12px" width="100%">
+      {components}
+    </Box>
+  );
+}
+
+export function CashbackCheckoutNotice({ view, locale }: { view: "applied" | "error"; locale: string }) {
+  const copy = texts(locale);
+  return (
+    <Toast.Root key={`cashback-notice-${view}`} variant={view === "applied" ? "success" : "error"}>
+      <Toast.Title>{view === "applied" ? copy.applied : copy.error}</Toast.Title>
+    </Toast.Root>
+  );
+}
