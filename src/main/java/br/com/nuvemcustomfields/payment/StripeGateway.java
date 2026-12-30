@@ -122,6 +122,16 @@ public class StripeGateway implements PaymentGateway {
             throw new PaymentGatewayException("A Stripe retornou um endereço de checkout inválido.");
         return new GatewayCheckout(null, required(session, "id"), url.toString(), required(session, "status"));
     }
+    @Override public String paymentMethodPortal(String customerId, String returnUrl) {
+        var session = post("/billing_portal/sessions", form("customer", id(customerId, "cus_"),
+                "return_url", returnUrl, "flow_data[type]", "payment_method_update"), null);
+        String url = required(session, "url");
+        URI uri = URI.create(url);
+        if (!"https".equals(uri.getScheme()) || !"billing.stripe.com".equals(uri.getHost()) || uri.getUserInfo() != null)
+            throw new PaymentGatewayException("Endereço do portal Stripe inválido.");
+        return url;
+    }
+
     public JsonNode getCheckout(String checkoutId) { return get("/checkout/sessions/" + id(checkoutId, "cs_")); }
     @Override public GatewaySubscription getSubscription(String subscriptionId) {
         JsonNode remote = get("/subscriptions/" + id(subscriptionId, "sub_") + "?expand[]=customer");

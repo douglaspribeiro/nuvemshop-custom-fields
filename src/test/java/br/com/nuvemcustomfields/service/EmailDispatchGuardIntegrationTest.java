@@ -191,7 +191,7 @@ class EmailDispatchGuardIntegrationTest {
     }
 
     @Test
-    void renewalFailurePreviewBecomesIneligibleOnceDispatchedForStore() {
+    void renewalFailureReservationBlocksAutomaticSendingAndKeepsManualPreviewAvailable() {
         long storeId = 9961020L;
         var store = new Store();
         store.setStoreId(storeId);
@@ -218,11 +218,11 @@ class EmailDispatchGuardIntegrationTest {
         sub.startRenewalFailure(Instant.now().minusSeconds(100_000), "pay-1");
         subscriptions.saveAndFlush(sub);
 
-        assertThat(renewalFailureEmailService.preview(storeId).eligible()).isTrue();
         assertThat(guard.tryReserve(storeId, "RENEWAL_FAILURE", "renewal:EFI:sub-9961020:pay-1")).isTrue();
-        var after = renewalFailureEmailService.preview(storeId);
-        assertThat(after.eligible()).isFalse();
-        assertThat(after.unavailableReason()).contains("já foi enviado uma vez");
+        var notice = renewalFailureEmailService.preview(storeId);
+        assertThat(notice.eligible()).isTrue();
+        assertThatThrownBy(() -> renewalFailureEmailService.sendAutomatic(storeId, notice.fingerprint()))
+                .isInstanceOf(EmailDispatchGuardService.DuplicateEmailDispatchException.class);
     }
 
     @Test

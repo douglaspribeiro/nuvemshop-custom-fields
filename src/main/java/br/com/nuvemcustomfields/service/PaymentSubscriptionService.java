@@ -300,6 +300,8 @@ public class PaymentSubscriptionService {
         local.setCurrency("BRL");
         local.setAmountValue(quote.firstAmount());
         local.setStatus(PaymentSubscriptionStatus.PENDING);
+        local.setCancellationRequestedAt(null);
+        local.setCancellationByBackoffice(false);
         local.setPendingStartedAt(Instant.now());
         local.setProviderStatus("new");
         local.setCheckoutUrl(null);
@@ -492,7 +494,25 @@ public class PaymentSubscriptionService {
         return true;
     }
 
+    @Transactional
+    public String paymentMethodPortal(Long storeId) {
+        stores.findActiveByStoreIdForUpdate(storeId).orElseThrow();
+        var local = subscriptions.findByStoreId(storeId).orElseThrow();
+        if (!local.needsPaymentMethodUpdate()) throw new IllegalStateException("Assinatura alterada.");
+        requireProvider(local, local.getProvider());
+        var gateway = router.require(local.getProvider());
+        var remote = gateway.getSubscription(local.getProviderSubscriptionId());
+        validateRemote(local, remote);
+        if (!"past_due".equals(remote.status()) || remote.cancellationEffectiveAt() != null
+                || !hasText(remote.customerId()) || !remote.customerId().equals(local.getProviderCustomerId())) {
+            throw new PaymentGatewayException("Assinatura ou cliente divergente no provedor.");
+        }
+        return gateway.paymentMethodPortal(remote.customerId(), nuvemshopProperties.appBaseUrl() + "/admin/billing/return");
+    }
+
     public String startDodoCheckout(Long storeId, PlanType plan, String code, BigDecimal first, BigDecimal regular) {
+        if (find(storeId).filter(PaymentSubscription::needsPaymentMethodUpdate).isPresent())
+            return paymentMethodPortal(storeId);
         Store store=stores.findByStoreId(storeId).orElseThrow();
         var provider=router.requireForStore(store).provider();
         if (provider==PaymentProviderType.DODO && dodoLiveCheckout!=null)
@@ -507,6 +527,8 @@ public class PaymentSubscriptionService {
         if (plan == null || !plan.isBillable()) {
             throw new IllegalArgumentException("Selecione um plano pago.");
         }
+        if (find(storeId).filter(PaymentSubscription::needsPaymentMethodUpdate).isPresent())
+            return paymentMethodPortal(storeId);
         if (stripeCheckout != null) {
             Store candidate = stores.findByStoreId(storeId).orElseThrow(() -> new IllegalArgumentException("Loja não encontrada."));
             if (router.forStore(candidate).map(g -> g.provider() == PaymentProviderType.STRIPE).orElse(false))
@@ -602,6 +624,8 @@ public class PaymentSubscriptionService {
         subscription.setProviderEnvironment(gateway.environment());
         subscription.setProviderPriceId(gateway.priceId(store, plan));
         subscription.setStatus(PaymentSubscriptionStatus.PENDING);
+        subscription.setCancellationRequestedAt(null);
+        subscription.setCancellationByBackoffice(false);
         subscription.setPendingStartedAt(Instant.now());
         subscription.setProviderStatus("pending");
         subscription.setCheckoutUrl(null);
@@ -746,12 +770,14 @@ public class PaymentSubscriptionService {
             local = reconcile(storeId);
         }
         if (local == null || local.getStatus() != PaymentSubscriptionStatus.PENDING || local.isAccessActive()
-                || local.getPlan() == requestedPlan) return;
+                || (local.getPlan() == requestedPlan && !local.getProvider().isDodo())) return;
         // A checkout may already have created an unpaid subscription. Reconcile it before closing it.
         if (hasText(local.getProviderSubscriptionId())) {
             local = reconcile(storeId);
             if (local.isAccessActive() || local.getStatus() != PaymentSubscriptionStatus.PENDING) return;
             PaymentGateway previous = router.require(local.getProvider());
+            if (local.getProvider().isDodo() && !canCancelUnpaidDodoSubscription(local,
+                    previous.getSubscription(local.getProviderSubscriptionId()), previous)) return;
             previous.cancelImmediately(local.getProviderSubscriptionId());
             reconcile(storeId);
             return;
@@ -890,7 +916,20 @@ public class PaymentSubscriptionService {
     private PaymentSubscription synchronizeDodoCheckout(PaymentSubscription local) {
         var gateway = (br.com.nuvemcustomfields.payment.DodoGateway) router.require(local.getProvider());
         requireProvider(local, local.getProvider());
-        var checkout = gateway.getCheckout(local.getProviderCheckoutId());
+        com.fasterxml.jackson.databind.JsonNode checkout;
+        try {
+            checkout = gateway.getCheckout(local.getProviderCheckoutId());
+        } catch (PaymentGatewayException ex) {
+            if (ex.getCause() instanceof org.springframework.web.client.RestClientResponseException http
+                    && http.getStatusCode().value() == 404 && !hasText(local.getProviderSubscriptionId())
+                    && !hasText(local.getLastPaymentId()) && !local.isAccessActive()
+                    && local.getStatus() == PaymentSubscriptionStatus.PENDING) {
+                if (dodoCoupons != null) dodoCoupons.releasePending(local.getStoreId(), local.getExternalReference());
+                markExpiredCheckout(local, "not_found", "Checkout Dodo não encontrado.");
+                return local;
+            }
+            throw ex;
+        }
         if (!Objects.equals(local.getProviderCheckoutId(), br.com.nuvemcustomfields.payment.DodoGateway.text(checkout, "id")))
             throw new IllegalArgumentException("Checkout Dodo divergente da tentativa local.");
         // The redirect/session status never grants access. Payment + subscription are fetched server-side.
@@ -969,11 +1008,15 @@ public class PaymentSubscriptionService {
 
     @Transactional(noRollbackFor = PaymentGatewayException.class)
     public void cancel(Long storeId) {
-        cancel(storeId, null);
+        cancel(storeId, null, true);
     }
 
     @Transactional(noRollbackFor = PaymentGatewayException.class)
     public void cancel(Long storeId, String reason) {
+        cancel(storeId, reason, false);
+    }
+
+    private void cancel(Long storeId, String reason, boolean byBackoffice) {
         if (reason != null && reason.strip().length() > 2000)
             throw new IllegalArgumentException("Motivo do cancelamento inválido.");
         stores.findByStoreIdForUpdate(storeId);
@@ -997,6 +1040,8 @@ public class PaymentSubscriptionService {
         }
         if (reason != null && !reason.isBlank()) local.setCancellationReason(reason.strip());
         local.setCancellationPending(true);
+        if (local.getCancellationRequestedAt() == null || !byBackoffice)
+            local.setCancellationByBackoffice(byBackoffice);
         local.setCancellationRequestedAt(Instant.now());
         subscriptions.saveAndFlush(local);
         try {

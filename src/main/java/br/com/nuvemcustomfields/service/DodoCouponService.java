@@ -103,6 +103,18 @@ public class DodoCouponService {
                 history.hasPaidHistory(store.getStoreId()));
     }
 
+    @Transactional
+    public void releasePending(Long storeId, String reference) {
+        if (reference == null) return;
+        uses.findByPaymentReference(reference)
+                .filter(use -> use.getNativeDiscountId() != null && storeId.equals(use.getStoreId())
+                        && use.getSubscriptionId() == null && use.getStatus() == UpgradeCouponUse.Status.RESERVED)
+                .ifPresent(use -> {
+                    use.stopped();
+                    catalog.releaseFirstPayment(use);
+                });
+    }
+
     public String reservedCode(String reference) {
         if (reference==null) return null;
         return uses.findByPaymentReference(reference).filter(u->u.getNativeDiscountId()!=null).map(UpgradeCouponUse::getCouponCode)

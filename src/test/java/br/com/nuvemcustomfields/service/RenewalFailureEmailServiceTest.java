@@ -38,7 +38,7 @@ class RenewalFailureEmailServiceTest {
         assertThat(notice.actionLabel()).isEqualTo("Reativar meu plano Ultra");
         assertThat(notice.actionUrl()).isEqualTo("https://app.example.com/admin/billing/reactivate?storeId=12");
         service.send(12L, notice.fingerprint());
-        verify(emails).sendAction(eq(12L), eq(notice.subject()), eq(notice.body()), eq(notice.actionLabel()), eq(notice.actionUrl()), eq("RENEWAL_FAILURE"), any());
+        verify(emails).sendAction(12L, notice.subject(), notice.body(), notice.actionLabel(), notice.actionUrl(), "MANUAL", null);
     }
 
     @Test void neverEmailsRawProviderErrorsOrGuessesADeclineReason() {
@@ -109,11 +109,39 @@ class RenewalFailureEmailServiceTest {
             .doesNotContain("3 dias", "Sua assinatura voltou");
     }
 
-    @Test void manualSendCannotDuplicateAnAlreadyQueuedAutomaticNotice() {
-        var queue=mock(RenewalFailureEmailRepository.class); service.setAutomaticEmails(queue);
-        sub.startRenewalFailure(java.time.Instant.now().minusSeconds(100000),"charge");
-        when(queue.existsByProviderAndSubscriptionIdAndPaymentId(PaymentProviderType.EFI,"contract","charge")).thenReturn(true);
-        assertThatThrownBy(() -> service.send(12L,service.preview(12L).fingerprint())).hasMessageContaining("aviso automático");
+    @Test void manualSendAllowsAnotherEmailAfterAutomaticDelivery() {
+        var queue = mock(RenewalFailureEmailRepository.class);
+        service.setAutomaticEmails(queue);
+        sub.startRenewalFailure(java.time.Instant.now().minusSeconds(100000), "charge");
+        var automatic = new RenewalFailureEmail();
+        automatic.setStoreId(12L);
+        automatic.setProvider(PaymentProviderType.EFI);
+        automatic.setSubscriptionId("contract");
+        automatic.setPaymentId("charge");
+        automatic.finish(RenewalFailureEmail.State.SENT);
+        when(queue.findFirstByStoreIdOrderByIdDesc(12L)).thenReturn(Optional.of(automatic));
+        var guard = mock(EmailDispatchGuardService.class);
+        service.setOnceGuard(guard);
+
+        assertThat(service.automaticState(12L)).isEqualTo("SENT");
+        var notice = service.preview(12L);
+        service.send(12L, notice.fingerprint());
+
+        verify(emails).sendAction(12L, notice.subject(), notice.body(), notice.actionLabel(), notice.actionUrl(), "MANUAL", null);
+        verifyNoInteractions(guard);
+        verify(queue).findFirstByStoreIdOrderByIdDesc(12L);
+        verifyNoMoreInteractions(queue);
+    }
+
+    @Test void automaticSendStopsWhenTheStoreAlreadyHasAReservation() {
+        var guard = mock(EmailDispatchGuardService.class);
+        service.setOnceGuard(guard);
+        var notice = service.preview(12L);
+        when(guard.tryReserve(12L, "RENEWAL_FAILURE", "renewal:EFI:contract:charge")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.sendAutomatic(12L, notice.fingerprint()))
+                .isInstanceOf(EmailDispatchGuardService.DuplicateEmailDispatchException.class);
+        verify(guard).tryReserve(12L, "RENEWAL_FAILURE", "renewal:EFI:contract:charge");
         verifyNoInteractions(emails);
     }
 
@@ -123,7 +151,9 @@ class RenewalFailureEmailServiceTest {
         sub.setAccessActive(true);store.setPlan(PlanType.PREMIUM_ULTRA);
         var notice=service.preview(12L);assertThat(notice.eligible()).isTrue();
         assertThat(notice.body()).contains("falha na renovação","24 horas").doesNotContain("saldo ou limite insuficiente");
-        service.sendAutomatic(12L,notice.fingerprint());verify(emails).sendAction(any(),any(),any(),any(),any(),eq("RENEWAL_FAILURE"),any());
+        service.sendAutomatic(12L, notice.fingerprint());
+        verify(emails).sendAction(eq(12L), eq(notice.subject()), eq(notice.body()), eq(notice.actionLabel()),
+                eq(notice.actionUrl()), eq("RENEWAL_FAILURE"), eq("renewal:CREEM:contract:creem-overdue:incident"));
         sub.setStatus(PaymentSubscriptionStatus.CANCELED);sub.setProviderStatus("canceled");
         sub.setAccessActive(false);store.setPlan(PlanType.FREE);
         assertThat(service.preview(12L).eligible()).isFalse();
@@ -134,7 +164,7 @@ class RenewalFailureEmailServiceTest {
         sub.setAccessActive(true);store.setPlan(PlanType.PREMIUM_ULTRA);store.setStoreCountryCode("AR");
         assertThat(service.preview(12L).eligible()).isTrue();assertThat(service.preview(12L).body()).contains("falla en la renovación");
         var notice=service.preview(12L);sub.clearRenewalFailure();sub.setStatus(PaymentSubscriptionStatus.ACTIVE);sub.setProviderStatus("active");
-        assertThatThrownBy(()->service.sendAutomatic(12L,notice.fingerprint())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(()->service.send(12L,notice.fingerprint())).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(emails);
     }
 }

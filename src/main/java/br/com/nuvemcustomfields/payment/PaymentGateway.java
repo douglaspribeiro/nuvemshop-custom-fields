@@ -21,6 +21,9 @@ public interface PaymentGateway {
     default PaymentEnvironment environment() { return PaymentEnvironment.PRODUCTION; }
     GatewayCheckout createCheckout(Store store, PlanType plan, String externalReference, String returnUrl);
     GatewaySubscription getSubscription(String subscriptionId);
+    default String paymentMethodPortal(String customerId, String returnUrl) {
+        throw new UnsupportedOperationException("Portal de pagamento indisponível.");
+    }
     default boolean planAvailable(Store store, PlanType plan) {
         return configured() && supports(store) && plan != null && plan.isBillable()
                 && amount(store, plan) != null && amount(store, plan).signum() > 0;

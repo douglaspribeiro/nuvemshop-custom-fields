@@ -340,6 +340,7 @@ public class AdminController {
             response.setHeader("Cache-Control", "no-store");
             model.addAttribute("pixCancelToken", pixCancelToken);
         }
+        model.addAttribute("paymentMethodUpdate", subscription != null && subscription.needsPaymentMethodUpdate());
         model.addAttribute("analyticsCurrency", billingCurrency);
         model.addAttribute("analyticsProvider", subscription != null && subscription.isAccessActive()
                 ? subscription.getProvider().name() : paymentSubscriptionService.provider(store).map(Enum::name).orElse(null));
@@ -355,23 +356,41 @@ public class AdminController {
         model.addAttribute("billingEstimates", localEstimates);
         model.addAttribute("billingEstimateDate", estimateDate);
         model.addAttribute("billingError", subscription == null || subscription.getLastError() == null ? null
-                : paymentSubscriptionService.customerFacingError(subscription.getTechnicalError() == null
-                ? subscription.getLastError() : subscription.getTechnicalError()));
+                : messages.get("admin.billing.checkout.error"));
         return "admin/billing";
+    }
+
+    @PostMapping("/admin/billing/payment-method")
+    public String updatePaymentMethod(HttpSession session, RedirectAttributes flash,
+                                      jakarta.servlet.http.HttpServletResponse response) {
+        Store store = adminStoreService.requireCurrentStore(session);
+        response.setHeader("Cache-Control", "no-store");
+        try {
+            return "redirect:" + paymentSubscriptionService.paymentMethodPortal(store.getStoreId());
+        } catch (RuntimeException ex) {
+            LOGGER.warn("payments.portal.failed store_id={} type={}", store.getStoreId(), ex.getClass().getSimpleName());
+            flash.addFlashAttribute("error", messages.get("admin.billing.payment.method.error"));
+            return "redirect:/admin/billing";
+        }
     }
 
     @PostMapping({"/admin/billing/subscribe", "/admin/billing/checkout"})
     public String subscribe(@RequestParam PlanType plan,
-                            HttpSession session, RedirectAttributes redirectAttributes) {
+                            HttpSession session, RedirectAttributes redirectAttributes,
+                            jakarta.servlet.http.HttpServletResponse response) {
         Store store = adminStoreService.requireCurrentStore(session);
         try {
+            var activeSubscription = paymentSubscriptionService.find(store.getStoreId()).orElse(null);
+            if (activeSubscription != null && activeSubscription.needsPaymentMethodUpdate())
+                return updatePaymentMethod(session, redirectAttributes, response);
             if (!paymentSubscriptionService.anyGatewayEnabled()) {
-                throw new IllegalStateException(messages.get("admin.billing.paused"));
+                redirectAttributes.addFlashAttribute("error", messages.get("admin.billing.paused"));
+                return "redirect:/admin/billing";
             }
             if (!paymentSubscriptionService.available(store)) {
-                throw new IllegalStateException(messages.get("admin.billing.unavailable"));
+                redirectAttributes.addFlashAttribute("error", messages.get("admin.billing.unavailable"));
+                return "redirect:/admin/billing";
             }
-            var activeSubscription = paymentSubscriptionService.find(store.getStoreId()).orElse(null);
             if (activeSubscription != null && activeSubscription.isAccessActive()
                     && activeSubscription.getStatus() != PaymentSubscriptionStatus.CANCELED) {
                 if (!plan.isUpgradeFrom(store.getPlan())) {
@@ -386,8 +405,8 @@ public class AdminController {
                 return "redirect:/admin/billing/pay/dodo?plan="+plan.name();
             return "redirect:" + paymentSubscriptionService.startCheckout(store.getStoreId(), plan);
         } catch (RuntimeException ex) {
-            LOGGER.warn("payments.checkout.failed store_id={} plan={} message={}", store.getStoreId(), plan, ex.getMessage());
-            redirectAttributes.addFlashAttribute("error", merchantError(ex));
+            LOGGER.warn("payments.checkout.failed store_id={} plan={} type={}", store.getStoreId(), plan, ex.getClass().getSimpleName());
+            redirectAttributes.addFlashAttribute("error", messages.get("admin.billing.checkout.error"));
             return "redirect:/admin/billing";
         }
     }
