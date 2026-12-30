@@ -2,6 +2,10 @@ package br.com.nuvemcustomfields.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import br.com.nuvemcustomfields.entity.ActivationEmailOutbox;
 import br.com.nuvemcustomfields.entity.ConfigurationPauseEmail;
@@ -32,9 +36,18 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.mail.MailPreparationException;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "nuvemshop.app-base-url=https://app.example.com",
+        "notifications.ses.host=smtp.example.com",
+        "notifications.ses.port=587",
+        "notifications.ses.username=test-user",
+        "notifications.ses.password=test-password",
+        "notifications.ses.from=support@example.com"
+})
 class EmailDispatchGuardIntegrationTest {
 
     @Autowired EmailDispatchGuardService guard;
@@ -45,6 +58,7 @@ class EmailDispatchGuardIntegrationTest {
     @Autowired PaymentSubscriptionRepository subscriptions;
     @Autowired RenewalFailureEmailService renewalFailureEmailService;
     @Autowired JdbcTemplate jdbc;
+    @MockitoBean JavaMailSender mailSender;
 
     @Test
     void classificationMatchesAllKnownAutomatedAndTransactionalTypes() {
@@ -191,7 +205,7 @@ class EmailDispatchGuardIntegrationTest {
     }
 
     @Test
-    void renewalFailurePreviewBecomesIneligibleOnceDispatchedForStore() {
+    void renewalFailureReservationBlocksAutomaticSendingAndKeepsManualPreviewAvailable() {
         long storeId = 9961020L;
         var store = new Store();
         store.setStoreId(storeId);
@@ -218,11 +232,14 @@ class EmailDispatchGuardIntegrationTest {
         sub.startRenewalFailure(Instant.now().minusSeconds(100_000), "pay-1");
         subscriptions.saveAndFlush(sub);
 
-        assertThat(renewalFailureEmailService.preview(storeId).eligible()).isTrue();
         assertThat(guard.tryReserve(storeId, "RENEWAL_FAILURE", "renewal:EFI:sub-9961020:pay-1")).isTrue();
-        var after = renewalFailureEmailService.preview(storeId);
-        assertThat(after.eligible()).isFalse();
-        assertThat(after.unavailableReason()).contains("já foi enviado uma vez");
+        var notice = renewalFailureEmailService.preview(storeId);
+        assertThat(notice.eligible()).isTrue();
+        var message = MailTestSupport.message();
+        when(mailSender.createMimeMessage()).thenReturn(message);
+        assertThatThrownBy(() -> renewalFailureEmailService.sendAutomatic(storeId, notice.fingerprint()))
+                .isInstanceOf(EmailDispatchGuardService.DuplicateEmailDispatchException.class);
+        verify(mailSender, never()).send(any(MimeMessage.class));
     }
 
     @Test

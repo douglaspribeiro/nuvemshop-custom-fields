@@ -25,6 +25,7 @@
             <a th:href="@{/backoffice}">Visão geral</a>
             <a th:classappend="${!uninstalledOnly} ? 'is-current'" th:href="@{/backoffice/stores}">Lojas</a>
             <a th:classappend="${uninstalledOnly} ? 'is-current'" th:href="@{/backoffice/stores(status='uninstalled')}">Desinstaladas</a>
+            <a th:href="@{/backoffice/former-subscribers}">Assinaturas com pendências</a>
             <a th:href="@{/backoffice/winback}">Reconquistas</a><a th:href="@{/backoffice/payments}">Pagamentos</a>
             <a th:href="@{/backoffice/support}">Suporte</a>
         </nav>

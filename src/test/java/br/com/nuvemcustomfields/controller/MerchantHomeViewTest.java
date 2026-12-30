@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.controller;
 
+import br.com.nuvemcustomfields.cashback.CashbackPanelAccess;
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.config.MerchantUiModelInterceptor;
 import br.com.nuvemcustomfields.dto.PlanUsage;
@@ -177,7 +178,7 @@ class MerchantHomeViewTest {
         when(preferences.getChoice(42L)).thenReturn(Optional.of(Choice.PREVIEW));
 
         var controller = new PublicPagesController(stores, support, null, null, preferences, null, features, restock, mock(br.com.nuvemcustomfields.service.IntegrationLogService.class));
-        var advice = new FeatureAppsMenuModelAdvice(features, restock);
+        var advice = new FeatureAppsMenuModelAdvice(features, restock, mock(CashbackPanelAccess.class));
         var model = new ExtendedModelMap();
         model.addAttribute("restockVisible", advice.restockVisible(request));
         model.addAttribute("appsMenuVisible", advice.appsMenuVisible(request));
@@ -205,7 +206,7 @@ class MerchantHomeViewTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"nc", "complements", "favorites", "restock"})
+    @CsvSource({"nc", "complements", "favorites", "restock", "cashback"})
     void appTokensMaintainContrastForTextActionsAndFocus(String app) throws IOException {
         try (var resource = getClass().getResourceAsStream("/static/styles/merchant-app-theme.css")) {
             String css = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
@@ -218,6 +219,52 @@ class MerchantHomeViewTest {
             assertThat(contrast(palette.group(2), palette.group(3))).isGreaterThanOrEqualTo(4.5);
             assertThat(contrast(palette.group(1), palette.group(3))).isGreaterThanOrEqualTo(3.0);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"pt-BR,Resultados do Cashback,Atual", "es-AR,Resultados de Cashback,Actual"})
+    void cashbackUsesItsOwnIdentityAndKeepsOtherAppsSelectable(String locale, String results, String current) {
+        var switches = Map.<String, Object>of("cashbackPanelVisible", true, "productComplementsVisible", true,
+                "restockVisible", true);
+        String html = render("cashback/panel", locale, switches);
+        assertThat(html).contains("<header class=\"merchant-topbar\" data-app-theme=\"cashback\">",
+                "class=\"merchant-brand-mark cashback-icon\"", "href=\"#merchant-home-main\"",
+                "aria-controls=\"merchant-home-menu\"", "href=\"/admin/apps/cashback\" aria-current=\"page\"",
+                "href=\"/admin/apps/complements\" class=\"apps-row\"", "href=\"/avise-me/painel\" class=\"apps-row\"",
+                "Nuvem Cashback", results, current);
+        assertThat(html).containsPattern("data-app-theme=\"cashback\"\\s+aria-current=\"true\"")
+                .doesNotContain("href=\"/admin/billing\"", "cashback-directory-card");
+        assertThat(html).isEqualTo(render("cashback/panel", locale, switches));
+        assertThat(render("admin/index", locale, Map.of("cashbackPanelVisible", true)))
+                .contains("class=\"apps-switcher\"", "href=\"/admin/apps/cashback\"");
+        assertThat(render("admin/index", locale, Map.of("cashbackPanelVisible", false)))
+                .doesNotContain("href=\"/admin/apps/cashback\"");
+    }
+
+    @Test
+    void cashbackLinksAreAvailableOnBothDirectoryLayoutsOnlyWhenAuthorized() {
+        var classic = Map.<String, Object>of("newMerchantUi", false, "cashbackPanelVisible", true);
+        assertThat(render("admin/classic/apps", "pt-BR", classic)).contains(
+                "merchant-app-theme.css", "cashback-directory-card", "href=\"/admin/apps/cashback\"");
+        assertThat(render("admin/apps", "es-AR", Map.of("cashbackPanelVisible", true))).contains(
+                "cashback-directory-card", "Consultá la instalación de Cashback de la tienda.");
+        assertThat(render("admin/classic/apps", "pt-BR", Map.of("newMerchantUi", false)))
+                .doesNotContain("href=\"/admin/apps/cashback\"");
+        assertThat(render("cashback/unavailable", "es-AR", Map.of("cashbackPanelTemporary", true)))
+                .contains("No se pudo confirmar el acceso ahora.", "Intentar de nuevo", "href=\"/admin/apps/cashback\"")
+                .doesNotContain("apps-switcher");
+    }
+
+    @Test
+    void independentCashbackUsesItsOwnLinksEvenWithOtherAppModelFlags() {
+        String html = render("cashback/panel", "es-AR", Map.of("cashbackStandalone", true,
+                "cashbackPanelVisible", true, "productComplementsVisible", true, "restockVisible", true));
+        assertThat(html).contains("class=\"merchant-brand\" href=\"/cashback/panel\"",
+                "href=\"/cashback/panel\" aria-current=\"page\"", "Widget autorizado para mostrar ofertas cuando el canje esté disponible.")
+                .doesNotContain("class=\"apps-switcher\"", "href=\"/admin", "Plan FREE");
+        assertThat(render("cashback/unavailable", "es-AR",
+                Map.of("cashbackStandalone", true, "cashbackPanelTemporary", false)))
+                .contains("href=\"/cashback/install\"").doesNotContain("href=\"/admin\"");
     }
 
     private static double contrast(String first, String second) {
@@ -315,7 +362,15 @@ class MerchantHomeViewTest {
         context.setVariables(Map.of("store", store, "usage", new PlanUsage(PlanType.FREE, 0, 1, 0, 5),
                 "configuredFields", 0, "merchantNews", List.of(), "newMerchantUi", true,
                 "backofficeStoreMode", false, "appsMenuVisible", false, "productComplementsVisible", false));
+        if ("cashback/panel".equals(view)) {
+            var start = java.time.LocalDateTime.parse("2026-12-01T00:00:00");
+            context.setVariable("cashbackDashboard", new EmptyDashboard(false, start, start.plusMonths(1), List.of(), null));
+            context.setVariable("cashbackWidgetCsrf", "example-token");
+        }
         context.setVariables(model);
         return engine.process(view, selectors, context);
     }
+    public record EmptyDashboard(boolean paused, java.time.LocalDateTime start, java.time.LocalDateTime end,
+                                 List<?> metrics, Long creditLimit) {}
+
 }

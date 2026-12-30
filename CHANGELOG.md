@@ -3,6 +3,36 @@
 Gerado por `scripts/changelog.sh` a partir das mensagens de commit.
 A versão vem do `pom.xml` e é a mesma da tag git e da imagem Docker.
 
+## [2.2.2] - 2026-12-29
+
+### Correções
+
+- direcionar renovações em atraso ao portal de pagamento da assinatura (`42b96837`)
+
+## [2.2.1] - 2026-12-29
+
+### Correções
+
+- permitir reenvio manual do aviso de falha na renovação (`1669bf3f`)
+
+## [2.2.0] - 2026-12-23
+
+### Features
+
+- lista assinaturas com pendências e facilita o contato com lojistas no backoffice (`6a0a0dc5`)
+
+## [2.1.2] - 2026-12-23
+
+### Correções
+
+- corrige conflito de collations na fila do Avise-me (`44adaeae`)
+
+## [2.1.1] - 2026-12-22
+
+### Correções
+
+- substituir checkout pendente da Dodo a cada nova tentativa (`1fa40736`)
+
 ## [2.1.0] - 2026-12-11
 
 ### Features

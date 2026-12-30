@@ -42,6 +42,16 @@ class DodoLiveSubscriptionLifecycleTest {
         price.setCountryCode("MX"); price.setPlan(PlanType.PREMIUM); price.setProviderPriceId("prod_current"); price.setValidatedAt(Instant.now());
         when(catalog.findByProviderAndEnvironmentAndCountryCodeIgnoreCaseAndPlan(PaymentProviderType.DODO,PaymentEnvironment.PRODUCTION,"MX",PlanType.PREMIUM)).thenReturn(Optional.of(price));
     }
+    @Test void missingCheckoutIsRetiredBeforeRetryingTheSamePlan() {
+        local.setProviderSubscriptionId(null);
+        local.setCheckoutUrl("https://checkout.dodopayments.com/ch_1");
+        when(stores.findActiveByStoreIdForUpdate(42L)).thenReturn(Optional.of(store));
+        var missing = new org.springframework.web.client.RestClientResponseException("missing",404,"Not Found",null,null,null);
+        when(gateway.getCheckout("ch_1")).thenThrow(new PaymentGatewayException("missing", missing));
+        service.preparePendingCheckout(42L, PlanType.PREMIUM);
+        assertThat(local.getStatus()).isEqualTo(PaymentSubscriptionStatus.CANCELED);
+        assertThat(local.getCheckoutUrl()).isNull();
+    }
     @Test void capturesPhoneAndPreservesItWhenLaterReconciliationOmitsIt() {
         when(gateway.getSubscription("sub_1")).thenReturn(
                 remote("active", "prod_1", "9.99", null).withPayerPhone("+52 (55) 1234-5678"));

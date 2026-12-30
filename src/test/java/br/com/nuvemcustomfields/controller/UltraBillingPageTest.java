@@ -131,6 +131,32 @@ class UltraBillingPageTest {
         verify(payments).expirePendingCheckout(subscription.getStoreId());
     }
 
+    @Test void overdueArgentineMerchantUpdatesTheExistingSubscriptionFromEitherForm() throws Exception {
+        var store = stores.findByStoreId(subscription.getStoreId()).orElseThrow();
+        store.setStoreCountryCode("AR");
+        store.setPlan(PlanType.FREE);
+        stores.saveAndFlush(store);
+        subscription.setProvider(PaymentProviderType.CREEM);
+        subscription.setProviderSubscriptionId("sub_1");
+        subscription.setStatus(PaymentSubscriptionStatus.PAST_DUE);
+        subscription.setAccessActive(false);
+        String portal = "https://www.creem.io/my-orders/login/test";
+        when(payments.paymentMethodPortal(store.getStoreId())).thenReturn(portal);
+
+        String page = mvc.perform(get("/admin/billing").session(session)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(page).contains("Actualizar medio de pago", "/admin/billing/payment-method")
+                .doesNotContain("/admin/billing/checkout");
+        mvc.perform(post("/admin/billing/payment-method").session(session)).andExpect(redirectedUrl(portal));
+        mvc.perform(post("/admin/billing/checkout").session(session).param("plan", "PREMIUM"))
+                .andExpect(redirectedUrl(portal));
+        verify(payments, never()).startCheckout(anyLong(), any());
+        when(payments.paymentMethodPortal(store.getStoreId())).thenThrow(new IllegalStateException("Erro interno"));
+        mvc.perform(post("/admin/billing/checkout").session(session).param("plan", "PREMIUM"))
+                .andExpect(redirectedUrl("/admin/billing"))
+                .andExpect(flash().attribute("error", "No pudimos abrir el portal de pagos. Actualizá la página y volvé a intentarlo."));
+    }
+
     @Test void clickingSubscribeStartsCheckoutDirectly() throws Exception {
         subscription.setProvider(PaymentProviderType.CREEM);
         subscription.setStatus(PaymentSubscriptionStatus.CANCELED); subscription.setAccessActive(true);

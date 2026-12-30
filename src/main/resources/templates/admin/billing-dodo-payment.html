@@ -13,12 +13,6 @@
 <h1 th:text="#{dodo.coupon.page.title}"></h1>
 <p><span th:text="#{dodo.coupon.plan}"></span> <strong th:text="#{'plan.'+${plan}}"></strong></p>
 <p class="notice error" th:if="${error}" th:text="${error}" role="alert"></p>
-<th:block th:if="${pending == true}">
-<p class="notice" th:text="#{dodo.coupon.pending}"></p>
-<a class="button primary" th:if="${resumeUrl != null}" th:href="${resumeUrl}" th:text="#{dodo.coupon.resume}"></a>
-<a th:if="${resumeUrl == null}" th:href="@{/support/}" th:text="#{dodo.coupon.support}"></a>
-</th:block>
-<th:block th:if="${pending != true}">
 <form class="form payment-coupon-form" method="get" th:action="@{/admin/billing/pay/dodo}">
 <input type="hidden" name="plan" th:value="${plan}">
 <label for="dodo-coupon"><span th:text="#{checkout.coupon.label}"></span><input id="dodo-coupon" name="couponCode" maxlength="36" autocomplete="off" spellcheck="false" th:value="${enteredCouponCode}" th:placeholder="#{checkout.coupon.placeholder}"></label>
@@ -35,4 +29,4 @@
 <input type="hidden" name="quotedFirstAmount" th:value="${quote.first}"><input type="hidden" name="quotedRegularAmount" th:value="${quote.regular}">
 <button class="button primary" type="submit" th:disabled="${couponError != null}" th:text="#{dodo.coupon.continue}"></button>
 </form>
-</th:block></section></main></body></html>
+</section></main></body></html>

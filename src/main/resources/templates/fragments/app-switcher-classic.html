@@ -15,6 +15,10 @@
                 <span th:text="#{complements.title}">Complementos de Produto</span>
                 <small th:text="${current == 'complements'} ? #{complements.current} : #{complements.open}">Abrir</small>
             </a>
+            <a th:if="${cashbackPanelVisible == true}" th:href="@{/admin/apps/cashback}" class="apps-row" data-app-theme="cashback">
+                <span><span class="cashback-icon" aria-hidden="true"></span> <span th:text="#{cashback.panel.name}">Nuvem Cashback</span></span>
+                <small th:text="#{complements.open}">Abrir</small>
+            </a>
             <details class="apps-discover">
                 <summary th:text="#{complements.favorites}">Favoritos</summary>
                 <p th:text="#{complements.favorites.detail}"></p>

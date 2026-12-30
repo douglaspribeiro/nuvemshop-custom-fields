@@ -15,6 +15,8 @@ import java.util.List;
 public interface PaymentNotificationOutboxRepository extends JpaRepository<PaymentNotificationOutbox, Long> {
     boolean existsByProviderAndPaymentId(PaymentProviderType provider, String paymentId);
     boolean existsByStoreId(Long storeId);
+    @Query("select distinct p.storeId from PaymentNotificationOutbox p where p.provider <> br.com.nuvemcustomfields.entity.PaymentProviderType.DODO_TEST")
+    java.util.Set<Long> findPaidStoreIds();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select notification from PaymentNotificationOutbox notification "

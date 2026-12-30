@@ -187,6 +187,18 @@ public abstract class DodoGateway implements PaymentGateway {
             throw new PaymentGatewayException("Endereço de checkout Dodo inválido.");
         return new GatewayCheckout(null, required(data, "session_id"), uri.toString(), "pending");
     }
+    @Override public String paymentMethodPortal(String customerId, String returnUrl) {
+        var response = request(client.post().uri(baseUrl + "/customers/" + safeId(customerId)
+                + "/customer-portal/session?send_email=false"));
+        String url = required(response, "link");
+        URI uri = URI.create(url);
+        String host = environment() == PaymentEnvironment.SANDBOX
+                ? "test.customer.dodopayments.com" : "customer.dodopayments.com";
+        if (!"https".equals(uri.getScheme()) || !host.equals(uri.getHost()) || uri.getUserInfo() != null)
+            throw new PaymentGatewayException("Endereço do portal Dodo inválido.");
+        return url;
+    }
+
     @Override public GatewaySubscription getSubscription(String id) {
         var data = get("/subscriptions/" + safeId(id));
         Instant end = instant(text(data, "next_billing_date"));

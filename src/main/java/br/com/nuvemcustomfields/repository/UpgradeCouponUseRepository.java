@@ -10,6 +10,8 @@ public interface UpgradeCouponUseRepository extends JpaRepository<UpgradeCouponU
     Optional<UpgradeCouponUse> findByAdjustmentId(String id);
     long countByCouponIdAndStoreIdAndStatusNot(Long couponId,Long storeId,UpgradeCouponUse.Status status);
     boolean existsByCouponId(Long id);
+    boolean existsByCouponIdAndStoreIdAndStatusAndNativeDiscountIdAndSubscriptionIdIsNull(
+            Long couponId, Long storeId, UpgradeCouponUse.Status status, String nativeDiscountId);
     List<UpgradeCouponUse> findByCouponId(Long id);
     List<UpgradeCouponUse> findTop100ByOrderByCreatedAtDesc();
 }

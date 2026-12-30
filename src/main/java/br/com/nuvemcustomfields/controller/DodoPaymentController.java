@@ -17,22 +17,21 @@ public class DodoPaymentController {
     private final AdminStoreService stores;
     private final DodoCouponService coupons;
     private final PaymentSubscriptionService payments;
-    public DodoPaymentController(AdminStoreService stores,DodoCouponService coupons,PaymentSubscriptionService payments) {
+    private final br.com.nuvemcustomfields.i18n.Messages messages;
+    public DodoPaymentController(AdminStoreService stores,DodoCouponService coupons,PaymentSubscriptionService payments,
+                                 br.com.nuvemcustomfields.i18n.Messages messages) {
         this.stores=stores;this.coupons=coupons;this.payments=payments;
+        this.messages = messages;
     }
     @GetMapping
     public String review(@RequestParam PlanType plan,@RequestParam(required=false) String couponCode,
             HttpSession session,HttpServletResponse response,Model model,RedirectAttributes flash) {
         response.setHeader("Cache-Control","no-store");
         var store=stores.requireCurrentStore(session);
+        if (payments.find(store.getStoreId()).filter(PaymentSubscription::needsPaymentMethodUpdate).isPresent())
+            return "redirect:/admin/billing";
         try {
             coupons.gateway(store);
-            var pending=payments.find(store.getStoreId()).orElse(null);
-            if (pending!=null && pending.getProvider().isDodo() && pending.getStatus()==PaymentSubscriptionStatus.PENDING) {
-                model.addAttribute("pending",true);model.addAttribute("resumeUrl",pending.getCheckoutUrl());
-                model.addAttribute("plan",pending.getPlan());
-                return "admin/billing-dodo-payment";
-            }
             var quote=coupons.quote(store,plan,null);
             if (couponCode!=null && !couponCode.isBlank()) {
                 try {quote=coupons.quote(store,plan,couponCode);}
@@ -51,11 +50,16 @@ public class DodoPaymentController {
     @PostMapping
     public String pay(@RequestParam PlanType plan,@RequestParam(required=false) String couponCode,
             @RequestParam(required=false) BigDecimal quotedFirstAmount,@RequestParam(required=false) BigDecimal quotedRegularAmount,
-            HttpSession session,RedirectAttributes flash) {
+            HttpSession session,RedirectAttributes flash,HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
         var store=stores.requireCurrentStore(session);
         try {return "redirect:"+payments.startDodoCheckout(store.getStoreId(),plan,couponCode,quotedFirstAmount,quotedRegularAmount);}
         catch (RuntimeException ex) {
-            flash.addFlashAttribute("error",ex.getMessage());flash.addAttribute("plan",plan.name());
+            if (payments.find(store.getStoreId()).filter(PaymentSubscription::needsPaymentMethodUpdate).isPresent()) {
+                flash.addFlashAttribute("error", messages.get("admin.billing.payment.method.error"));
+                return "redirect:/admin/billing";
+            }
+            flash.addFlashAttribute("error",messages.get("admin.billing.checkout.error"));flash.addAttribute("plan",plan.name());
             if (couponCode!=null && !couponCode.isBlank()) flash.addAttribute("couponCode",couponCode);
             return "redirect:/admin/billing/pay/dodo";
         }
