@@ -1,0 +1,189 @@
+package br.com.nuvemcustomfields.conversion;
+
+import br.com.nuvemcustomfields.i18n.AppLocaleResolver;
+import br.com.nuvemcustomfields.i18n.StoreLocale;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.server.ResponseStatusException;
+
+@Controller
+@RequestMapping(ConversionEditor.PATH)
+@Profile("local-homolog & !prod & !production")
+@ConditionalOnProperty(name = "local.homologation.enabled", havingValue = "true")
+class ConversionEditor {
+    static final String PATH = "/conversion/campaigns";
+    private static final String HOME = "redirect:" + PATH;
+    private static final String EDITOR = "conversion/editor";
+    private static final String BACKGROUND = "#f9efe3";
+    private static final String FOREGROUND = "#372219";
+
+    private final ConversionCampaigns campaigns;
+
+    ConversionEditor(ConversionCampaigns campaigns) {
+        this.campaigns = campaigns;
+    }
+
+    @ModelAttribute
+    public void disableCaching(HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+    }
+
+    @GetMapping
+    public String list(HttpServletRequest request, Model model) {
+        var grant = ConversionSession.require(request);
+        var data = campaigns.list(grant);
+        var locale = page(data.owner(), grant, request, model);
+        var formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
+                .withLocale(locale).withZone(data.owner().zone());
+        model.addAttribute("entries", data.entries().stream()
+                .map(entry -> new Row(entry, entry.publishedAt() == null ? null : formatter.format(entry.publishedAt())))
+                .toList());
+        return "conversion/list";
+    }
+
+    @GetMapping({"/new", "/{id}/edit"})
+    public String edit(@PathVariable(required = false) Long id, HttpServletRequest request, Model model) {
+        var grant = ConversionSession.require(request);
+        var data = campaigns.editPage(grant, id);
+        editModel(data.owner(), grant, id, request, model);
+        model.addAttribute("campaignForm", id == null ? CampaignForm.empty() : CampaignForm.of(data.entries().getFirst()));
+        return EDITOR;
+    }
+
+    @PostMapping({"/new", "/{id}/edit"})
+    public String save(@PathVariable(required = false) Long id,
+                       @ModelAttribute CampaignForm campaignForm, BindingResult errors,
+                       @RequestParam(required = false) String csrf, HttpServletRequest request,
+                       HttpServletResponse response, Model model, RedirectAttributes flash) {
+        var grant = ConversionSession.require(request);
+        grant.requireCsrf(csrf);
+        var data = campaigns.editPage(grant, id);
+        editModel(data.owner(), grant, id, request, model);
+        try {
+            if (errors.hasErrors()) {
+                throw new CampaignCopy.Invalid("conversion.error.form");
+            }
+            var allowed = ConversionFixture.forStore(grant.storeId()).products.stream()
+                    .map(product -> product.id()).collect(Collectors.toSet());
+            var requested = campaignForm.products() == null ? List.<Long>of() : campaignForm.products();
+            if (!allowed.containsAll(requested)) {
+                throw new CampaignCopy.Invalid("conversion.error.products");
+            }
+            var products = Set.copyOf(requested);
+            var copy = CampaignCopy.from(campaignForm.title(), campaignForm.message(), campaignForm.background(),
+                    campaignForm.foreground());
+            campaigns.save(grant, id, campaignForm.revision(), copy, products);
+            flash.addFlashAttribute("notice", "conversion.notice.saved");
+            return HOME;
+        } catch (CampaignCopy.Invalid ex) {
+            model.addAttribute("error", ex.getMessage());
+            response.setStatus("conversion.error.stale".equals(ex.getMessage()) ? 409 : 422);
+            return EDITOR;
+        }
+    }
+
+    @PostMapping("/{id}/publish")
+    public String publish(@PathVariable long id, @RequestParam long revision, @RequestParam(required = false) String csrf,
+                          HttpServletRequest request, RedirectAttributes flash) {
+        var grant = ConversionSession.require(request);
+        grant.requireCsrf(csrf);
+        try {
+            campaigns.publish(grant, id, revision);
+            flash.addFlashAttribute("notice", "conversion.notice.published");
+        } catch (CampaignCopy.Invalid ex) {
+            flash.addFlashAttribute("error", ex.getMessage());
+        }
+        return HOME;
+    }
+
+    @PostMapping("/{id}/pause")
+    public String pause(@PathVariable long id, @RequestParam(required = false) String csrf,
+                        HttpServletRequest request, RedirectAttributes flash) {
+        var grant = ConversionSession.require(request);
+        grant.requireCsrf(csrf);
+        campaigns.pause(grant, id);
+        flash.addFlashAttribute("notice", "conversion.notice.paused");
+        return HOME;
+    }
+
+    @PostMapping("/revoke")
+    public String revoke(@RequestParam(required = false) String csrf, HttpServletRequest request) {
+        var grant = ConversionSession.require(request);
+        grant.requireCsrf(csrf);
+        campaigns.revoke(grant);
+        request.getSession(false).invalidate();
+        return "redirect:/local/homologacao";
+    }
+
+    @ExceptionHandler({ResponseStatusException.class, DataAccessException.class})
+    public String unavailable(Exception error, HttpServletResponse response, Model model) {
+        HttpStatus status = HttpStatus.SERVICE_UNAVAILABLE;
+        if (error instanceof ResponseStatusException rejected) {
+            status = HttpStatus.valueOf(rejected.getStatusCode().value());
+        }
+        response.setHeader("Cache-Control", "no-store");
+        response.setStatus(status.value());
+        model.addAttribute("error", switch (status) {
+            case FORBIDDEN -> "conversion.error.access";
+            case NOT_FOUND -> "conversion.error.missing";
+            default -> "conversion.error.unavailable";
+        });
+        return "conversion/unavailable";
+    }
+
+    private static void editModel(ConversionCampaigns.Owner owner, ConversionSession grant, Long id,
+                                  HttpServletRequest request, Model model) {
+        page(owner, grant, request, model);
+        model.addAttribute("campaignId", id);
+        model.addAttribute("catalog", ConversionFixture.forStore(grant.storeId()).products);
+    }
+
+    private static Locale page(ConversionCampaigns.Owner owner, ConversionSession grant, HttpServletRequest request,
+                               Model model) {
+        var locale = StoreLocale.forCountry(owner.country());
+        request.setAttribute(AppLocaleResolver.REQUEST_KEY, locale);
+        model.addAttribute("newMerchantUi", true);
+        model.addAttribute("conversionStoreName", owner.name());
+        model.addAttribute("csrf", grant.csrf());
+        model.addAttribute("zone", owner.zone());
+        return locale;
+    }
+
+    public record Row(ConversionCampaigns.CampaignView campaign, String publishedAt) {}
+
+    public record CampaignForm(String title, String message, String background, String foreground, List<Long> products,
+                               long revision) {
+        static CampaignForm empty() {
+            return new CampaignForm("", "", BACKGROUND, FOREGROUND, List.of(), 0);
+        }
+
+        static CampaignForm of(ConversionCampaigns.CampaignView view) {
+            var copy = view.draft();
+            return new CampaignForm(copy.title(), copy.message(), copy.background(), copy.foreground(),
+                    List.copyOf(view.products()), view.revision());
+        }
+
+        public String safeBackground() { return safeColor(background, BACKGROUND); }
+        public String safeForeground() { return safeColor(foreground, FOREGROUND); }
+        public boolean includes(long productId) { return products != null && products.contains(productId); }
+
+        private static String safeColor(String color, String fallback) {
+            return color != null && color.matches("#[0-9a-fA-F]{6}") ? color : fallback;
+        }
+    }
+}

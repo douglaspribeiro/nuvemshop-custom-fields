@@ -1,0 +1,18 @@
+<!doctype html>
+<html th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="#{conversion.app}"></title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+</head>
+<body>
+<main class="shell">
+    <section class="panel">
+        <h1 th:text="#{conversion.app}"></h1>
+        <p role="alert" class="notice error" th:text="#{${error}}"></p>
+        <a class="button" th:href="@{/local/homologacao}" th:text="#{conversion.local.entry}"></a>
+    </section>
+</main>
+</body>
+</html>

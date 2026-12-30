@@ -1,0 +1,104 @@
+package br.com.nuvemcustomfields.conversion;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import br.com.nuvemcustomfields.entity.Store;
+import br.com.nuvemcustomfields.repository.StoreRepository;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
+
+class ConversionCampaignsTest {
+    private final StoreRepository stores = mock(StoreRepository.class);
+    private final ConversionInstallationRepository installations = mock(ConversionInstallationRepository.class);
+    private final ConversionCampaignRepository repository = mock(ConversionCampaignRepository.class);
+    private final ConversionCampaigns campaigns = new ConversionCampaigns(stores, installations, repository);
+    private final ConversionInstallation own = new ConversionInstallation(10, ZoneId.of("America/Sao_Paulo"));
+    private final ConversionInstallation other = new ConversionInstallation(20, ZoneId.of("America/Argentina/Buenos_Aires"));
+    private final ConversionSession session = new ConversionSession(10, own.id(), "token");
+
+    @BeforeEach
+    void storesAndInstallations() {
+        stubStore(10);
+        stubStore(20);
+        when(installations.findByStoreId(10)).thenReturn(Optional.of(own));
+        when(installations.findByStoreId(20)).thenReturn(Optional.of(other));
+    }
+
+    @Test
+    void listAndMutationsAreScopedToTheInstallationIdFromTheSession() {
+        assertThat(campaigns.list(session).entries()).isEmpty();
+        verify(repository).findAllByInstallationIdOrderByIdDesc(own.id());
+        assertThatThrownBy(() -> campaigns.pause(session, 51))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode().value()).isEqualTo(404));
+        verify(repository).findByIdAndInstallationId(51, own.id());
+        verify(repository, never()).findByIdAndInstallationId(51, other.id());
+        assertForbidden(() -> campaigns.list(new ConversionSession(10, other.id(), "token")));
+    }
+
+    @Test
+    void revocationRemovesPanelAndPublicAccessWithoutReadingCampaignRows() {
+        campaigns.revoke(session);
+        campaigns.revoke(session);
+        assertForbidden(() -> campaigns.list(session));
+        assertForbidden(() -> campaigns.publish(session, 51, 1));
+        assertThat(campaigns.published(10, 42)).isEmpty();
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void permanentStoreBlockPreventsBothReadsEvenWithAnActiveInstallation() {
+        stores.findByStoreId(10L).orElseThrow().setAccessBlockedAt(Instant.now());
+        assertForbidden(() -> campaigns.list(session));
+        assertThat(campaigns.published(10, 42)).isEmpty();
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void storefrontReadsThePublishedSnapshotOnlyForTheRequestedStoreAndProduct() {
+        var draft = CampaignCopy.from("Oferta publicada", "Texto publicado", "#FFFFFF", "#111111");
+        var campaign = spy(new ConversionCampaign(own.id(), draft, Set.of(42L)));
+        when(campaign.id()).thenReturn(51L);
+        assertThat(campaigns.published(10, 42)).isEmpty();
+
+        campaign.publish(1, Instant.now());
+        campaign.edit(1, CampaignCopy.from("Rascunho privado", "Texto privado", "#FFFFFF", "#111111"), Set.of(43L));
+        when(repository.findPublishedByProduct(own.id(), 42)).thenReturn(List.of(campaign));
+
+        var publicController = new ConversionPublicController(campaigns);
+        var response = publicController.published(10, 42);
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+        assertThat(response.getBody()).containsExactly(
+                new ConversionCampaigns.PublishedCampaign(51L, "Oferta publicada", "Texto publicado", "#ffffff", "#111111"));
+        assertThat(campaigns.published(10, 43)).isEmpty();
+        assertThat(campaigns.published(20, 42)).isEmpty();
+        verify(repository).findPublishedByProduct(other.id(), 42);
+    }
+
+    @Test
+    void rejectsAnEmptyAudienceBeforeSaving() {
+        var copy = CampaignCopy.from("Campanha", "Texto", "#ffffff", "#000000");
+        assertThatThrownBy(() -> campaigns.save(session, null, 0, copy, Set.of()))
+                .hasMessage("conversion.error.products");
+        verifyNoInteractions(repository);
+    }
+
+    private void stubStore(long id) {
+        var store = new Store();
+        store.setStoreId(id);
+        store.setUninstalledAt(Instant.now());
+        when(stores.findByStoreId(id)).thenReturn(Optional.of(store));
+        when(stores.findByStoreIdForUpdate(id)).thenReturn(Optional.of(store));
+    }
+
+    private static void assertForbidden(Runnable action) {
+        assertThatThrownBy(action::run).isInstanceOfSatisfying(ResponseStatusException.class,
+                error -> assertThat(error.getStatusCode().value()).isEqualTo(403));
+    }
+}
