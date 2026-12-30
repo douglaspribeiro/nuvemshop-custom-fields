@@ -1,0 +1,40 @@
+<!doctype html>
+<html th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="#{conversion.pilot.title}"></title>
+    <link rel="stylesheet" th:href="@{/styles/app.css(v=${assetVersion})}">
+    <th:block th:replace="~{fragments/merchant-shell :: stylesheet}"></th:block>
+    <link rel="stylesheet" th:href="@{/styles/conversion.css(v=${assetVersion})}">
+</head>
+<body class="merchant-page merchant-home">
+<th:block th:replace="~{fragments/merchant-shell :: homeNavigation('conversion-list')}"></th:block>
+<main id="merchant-home-main" class="shell conversion-page" tabindex="-1">
+    <header class="page-header">
+        <div><h1 th:text="#{conversion.pilot.title}"></h1><p th:text="#{conversion.pilot.local}"></p></div>
+        <a class="button" th:href="@{/conversion/campaigns}" th:text="#{conversion.back}"></a>
+    </header>
+    <p class="notice" role="status" th:if="${notice}" th:text="#{${notice}}"></p>
+    <section class="panel conversion-form">
+        <p th:text="#{conversion.pilot.price(${monthlyReference})}"></p>
+        <h2 th:text="#{${'conversion.pilot.phase.' + phase}}"></h2>
+        <p th:if="${periodEnd != null}" th:text="#{conversion.pilot.periodEnd(${periodEnd}, ${zone})}"></p>
+        <div class="conversion-actions">
+            <form method="post" th:action="@{/conversion/campaigns/pilot-plan}"
+                  th:if="${phase == 'PREVIEW' or phase == 'ENDED' or phase == 'PENDING'}">
+                <input type="hidden" name="csrf" th:value="${csrf}">
+                <button class="button primary" name="action" th:value="${phase == 'PENDING'} ? 'CONFIRM' : 'REQUEST'"
+                        th:text="${phase == 'PENDING'} ? #{conversion.pilot.confirm} : #{conversion.pilot.request}"></button>
+            </form>
+            <form method="post" th:action="@{/conversion/campaigns/pilot-plan}"
+                  th:if="${phase == 'PENDING' or phase == 'ACTIVE'}">
+                <input type="hidden" name="csrf" th:value="${csrf}">
+                <button class="button" name="action" value="CANCEL"
+                        th:text="${phase == 'PENDING'} ? #{conversion.pilot.cancelPending} : #{conversion.pilot.cancel}"></button>
+            </form>
+        </div>
+    </section>
+</main>
+</body>
+</html>

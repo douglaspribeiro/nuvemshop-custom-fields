@@ -1,0 +1,50 @@
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="component(kind, content, present)">
+    <article class="conversion-information-preview" th:if="${present}" th:switch="${kind.name()}">
+        <h3 th:if="${kind.needsTitle() and kind.name() != 'SIZE'}" th:text="${content.title()}"></h3>
+        <th:block th:case="'FAQ'">
+            <details th:each="row : ${content.rows()}">
+                <summary th:text="${row.get(0)}"></summary>
+                <p th:text="${row.get(1)}"></p>
+            </details>
+        </th:block>
+        <table th:case="'SIZE'">
+            <caption th:text="${content.title()}"></caption>
+            <thead><tr>
+                <th scope="col" th:text="#{conversion.info.size.label}"></th>
+                <th scope="col" th:text="#{conversion.info.size.width}"></th>
+                <th scope="col" th:text="#{conversion.info.size.length}"></th>
+            </tr></thead>
+            <tbody><tr th:each="row : ${content.rows()}">
+                <th scope="row" th:text="${row.get(0)}"></th>
+                <td th:text="${row.get(1)}"></td>
+                <td th:text="${row.get(2)}"></td>
+            </tr></tbody>
+        </table>
+        <th:block th:case="'REVIEW'">
+            <h3 th:text="#{conversion.info.kind.review}"></h3>
+            <th:block th:if="${content.hasValidSource()}">
+                <p th:text="#{conversion.info.review.origin}"></p>
+                <a th:href="${content.url()}" th:text="#{conversion.info.review.link}"></a>
+            </th:block>
+            <p th:unless="${content.hasValidSource()}" th:text="#{conversion.info.review.missing}"></p>
+        </th:block>
+        <th:block th:case="*">
+            <p th:text="${content.body()}"></p>
+            <th:block th:if="${kind.capture()}">
+                <p th:text="${content.benefit()}"></p>
+                <a th:href="${content.url()}" th:text="#{conversion.info.privacy}"></a>
+                <label class="conversion-product">
+                    <span th:text="#{conversion.info.capture.email}"></span>
+                    <input type="email" disabled>
+                </label>
+                <label class="conversion-product">
+                    <input type="checkbox" disabled>
+                    <span th:text="#{conversion.info.capture.consent}"></span>
+                </label>
+                <button type="button" class="button" disabled
+                        th:text="${kind.name() == 'COUPON'} ? #{conversion.info.capture.coupon} : #{conversion.info.capture.wheel}"></button>
+            </th:block>
+            <a th:unless="${kind.capture()}" th:href="${content.url()}" th:text="#{conversion.info.source.link}"></a>
+        </th:block>
+    </article>
+</th:block>
