@@ -20,9 +20,21 @@ export async function signup(selection: Selection, email: string): Promise<{acti
         label: data.label
     };
 }
-export const labels = {
+const PT = {
     consent: 'Quero receber um e-mail quando esta variante voltar ao estoque.',
     submit: 'Avise-me quando voltar', success: 'Aviso por e-mail cadastrado.',
     push: 'Sim, ativar notificação', question: 'Quer receber o aviso também neste navegador?',
-    skip: 'Agora não', error: 'Confira o e-mail e a variante e tente novamente.'
+    skip: 'Agora não', error: 'Confira o e-mail e a variante e tente novamente.',
+    cancel: 'Cancelar aviso', email: 'E-mail'
 };
+const ES: typeof PT = {
+    consent: 'Quiero recibir un e-mail cuando esta variante vuelva al stock.',
+    submit: 'Avisame cuando vuelva', success: 'Aviso por e-mail registrado.',
+    push: 'Sí, activar notificación', question: '¿Querés recibir el aviso también en este navegador?',
+    skip: 'Ahora no', error: 'Revisá el e-mail y la variante e intentá nuevamente.',
+    cancel: 'Cancelar aviso', email: 'E-mail'
+};
+export function labelsFor(locale: string | null | undefined) {
+    return typeof locale === 'string' && locale.toLowerCase().startsWith('es') ? ES : PT;
+}
+export const labels = PT;

@@ -59,10 +59,10 @@
         </form>
     </section>
     <section class="panel" th:if="${reactivationPlan != null}">
-        <h2 th:text="'Reative seu plano ' + ${reactivationPlan.displayName}"></h2>
-        <p>Seu plano anterior já está selecionado. Confira o valor e informe os dados de pagamento para reativar.</p>
+        <h2 th:text="#{billing.reactivation.title(${reactivationPlan.displayName})}"></h2>
+        <p th:text="#{billing.reactivation.detail}"></p>
         <a class="button primary" th:href="@{/admin/billing/reactivate(storeId=${store.storeId})}"
-           th:text="'Reativar meu plano ' + ${reactivationPlan.displayName}"></a>
+           th:text="#{billing.reactivation.action(${reactivationPlan.displayName})}"></a>
     </section>
     <p class="notice" th:if="${paymentSubscription != null and paymentSubscription.upgradePlan != null}"
        th:text="#{admin.billing.upgrade.pending}">Confirmando alteração de plano.</p>
@@ -217,9 +217,8 @@
             <p class="muted" th:if="${paymentSubscription != null and paymentSubscription.provider.name() == 'EFI' and paymentSubscription.status.name() == 'PENDING'}"
                th:text="#{merchant.billing.efi.pending}">Estamos aguardando a confirmação da primeira cobrança pela Efí.</p>
             <p class="muted" th:if="${paymentSubscription != null and paymentSubscription.provider.name() == 'EFI_PIX' and paymentSubscription.status.name() == 'PENDING'}">
-                <span th:if="${store.pixProvisionalActive}">Acesso provisório até
-                    <strong th:text="${#temporals.format(store.pixProvisionalUntil, 'dd/MM/yyyy HH:mm', 'America/Sao_Paulo')}"></strong> (Brasília).</span>
-                Aguardando confirmação do primeiro pagamento Pix.
+                <span th:if="${store.pixProvisionalActive}" th:text="#{billing.pix.pending.provisional(${#temporals.format(store.pixProvisionalUntil, 'dd/MM/yyyy HH:mm', 'America/Sao_Paulo')})}"></span>
+                <span th:text="#{billing.pix.pending.waiting}"></span>
             </p>
             <a class="button small" th:if="${paymentSubscription != null and paymentSubscription.provider.name() == 'EFI' and paymentSubscription.status.name() == 'PENDING'}"
                th:href="@{/admin/billing/processing}" th:text="#{merchant.billing.efi.follow}">Acompanhar confirmação</a>
@@ -280,11 +279,11 @@
     </section>
 
     <section class="panel" th:if="${upgradeHistory!=null and !#lists.isEmpty(upgradeHistory)}">
-        <h2>Ajustes proporcionais de upgrade</h2><p>Estes pagamentos são ajustes únicos, não novas assinaturas nem mensalidades extras.</p>
+        <h2 th:text="#{billing.upgrade.history.title}"></h2><p th:text="#{billing.upgrade.history.detail}"></p>
         <article th:each="adjustment:${upgradeHistory}">
-            <p th:text="'Ajuste proporcional — upgrade '+${adjustment.sourcePlan.displayName}+' → '+${adjustment.targetPlan.displayName}"></p>
-            <p th:text="'R$ '+${#numbers.formatDecimal(adjustment.dueAmount,1,'POINT',2,'COMMA')}+' · '+${adjustment.state.name()=='COMPLETED' ? 'Concluído' : (adjustment.state.name()=='FAILED' ? 'Não pago' : 'Em confirmação')}"></p>
-            <a class="button" th:href="@{/admin/billing/upgrade/efi/processing(id=${adjustment.id})}">Ver detalhes e andamento</a>
+            <p th:text="#{billing.upgrade.history.item(${adjustment.sourcePlan.displayName}, ${adjustment.targetPlan.displayName})}"></p>
+            <p th:text="'R$ '+${#numbers.formatDecimal(adjustment.dueAmount,1,'POINT',2,'COMMA')}+' · '+(adjustment.state.name()=='COMPLETED' ? #{billing.upgrade.history.state.COMPLETED} : (adjustment.state.name()=='FAILED' ? #{billing.upgrade.history.state.FAILED} : #{billing.upgrade.history.state.PENDING}))"></p>
+            <a class="button" th:href="@{/admin/billing/upgrade/efi/processing(id=${adjustment.id})}" th:text="#{billing.upgrade.history.details}"></a>
         </article>
     </section>
 

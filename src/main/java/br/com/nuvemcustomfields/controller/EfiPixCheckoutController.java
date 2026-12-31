@@ -138,6 +138,8 @@ public class EfiPixCheckoutController {
             @RequestParam String cpf,@RequestParam BigDecimal amount,HttpSession session,RedirectAttributes flash) {
         var store=admin.requireCurrentStore(session);
         UUID sessionToken = requireCheckoutForm(store, session, csrf).attempt();
+        // Accept the CPF with or without mask punctuation, like the card form.
+        cpf = cpf.replaceAll("\\D", "");
         if (!cpf.matches("[0-9]{11}")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         LocalDate today = LocalDate.now(EfiScheduledPixGateway.ZONE);
         LocalDate first = today.plusDays(1);

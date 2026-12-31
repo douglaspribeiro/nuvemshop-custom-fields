@@ -102,10 +102,10 @@ class EfiPixCheckoutTest {
         mvc.perform(get("/admin/billing/pay/pix").param("plan","PREMIUM").session(session)).andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Banco de teste")));
         UUID attempt=checkoutForm(session).attempt();
-        when(client.start(eq(91771L),eq(attempt),anyString(),eq(bank.toString()),eq(amount),any()))
+        when(client.start(eq(91771L),eq(attempt),eq("12345678901"),eq(bank.toString()),eq(amount),any()))
                 .thenReturn(new EfiRecurringPixClient.Consent("urn:efi:test",URI.create("https://bank.example/consent")));
         mvc.perform(post("/admin/billing/pay/pix").session(session).param("plan","PREMIUM").param("token",checkoutForm(session).csrf().toString())
-                .param("bank",bank.toString()).param("cpf","12345678901").param("amount","19.99"))
+                .param("bank",bank.toString()).param("cpf","123.456.789-01").param("amount","19.99"))
                 .andExpect(redirectedUrl("https://bank.example/consent"));
         assertThat(subscriptions.findByStoreId(91771L).orElseThrow().isAccessActive()).isFalse();
         var list=json.createArrayNode();

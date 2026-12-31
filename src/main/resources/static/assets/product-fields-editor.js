@@ -65,7 +65,6 @@
             syncCondition();
         });
         optionChoice?.addEventListener('change', syncCondition);
-        let previousRequired = get('required').checked;
         let wasSelect = false;
         const position = form.querySelector('.field-position');
         if (position) {
@@ -190,13 +189,7 @@
                 if (inputType && bounds.length) previousTemporalType = type.value;
             }
             const required = get('required');
-            if (type.value === 'SELECT') {
-                if (!wasSelect) previousRequired = required.checked;
-                required.checked = true;
-            } else if (wasSelect) {
-                required.checked = previousRequired;
-            }
-            required.disabled = type.value === 'SELECT';
+            required.disabled = false;
             wasSelect = type.value === 'SELECT';
             const requiredHelp = form.querySelector('.field-select-required');
             if (requiredHelp) requiredHelp.hidden = !wasSelect;

@@ -352,3 +352,13 @@ it.each([
     expect(tree()).toBeUndefined();
     expect(additions()).toHaveLength(0);
 });
+
+it("redirects to the product page when a field needs file upload",async()=>{
+ fetchPolicy.mockResolvedValue({ok:true,json:async()=>({...configured,fields:[
+   {...configured.fields[0]},
+   {label:"Foto",propertyName:"Foto",fieldType:"FILE_UPLOAD",required:true,options:[]}]})});
+ listeners.get("quickbuy:open")!({...state,eventPayload:product} as unknown as NubeSDKState);
+ await vi.waitFor(()=>expect(navigate).toHaveBeenCalledWith("/produtos/cafe/"));
+ expect(tree()).toBeUndefined();
+ expect(additions()).toHaveLength(0);
+});

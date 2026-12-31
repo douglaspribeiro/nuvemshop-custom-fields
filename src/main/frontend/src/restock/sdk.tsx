@@ -1,6 +1,6 @@
 import {Button, Field, Link, Text} from '@tiendanube/nube-sdk-jsx';
 import type {NubeSDK, NubeSDKState} from '@tiendanube/nube-sdk-types';
-import {enabled, labels, signup} from './client';
+import {enabled, labelsFor, signup} from './client';
 
 const SLOT = 'after_product_detail_add_to_cart';
 export function App(nube: NubeSDK) {
@@ -11,15 +11,17 @@ export function mountSdk(nube: NubeSDK, via: 'app' | 'nc') {
     let selection = '', email = '', status = '', link: string | null = null, busy = false;
     let cancel: string | null = null, label = '';
     let store = 0, product = 0, variant = 0;
+    let labels = labelsFor(null);
     let allowed: Promise<boolean> = Promise.resolve(false);
     function render() {
         const current = generation;
         if (!selection) { nube.clearSlot(SLOT); return; }
         const form = [
             <Text>{labels.consent}</Text>,
-            <Field name="restock-email" label="E-mail" value={email} onChange={({value}) => {email = String(value);}}/>,
+            <Field name="restock-email" label={labels.email} value={email} onChange={({value}) => {email = String(value);}}/>,
             <Button disabled={busy} onClick={async () => {
                 if (busy || current !== generation) return;
+                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { status = labels.error; render(); return; }
                 busy = true;
                 render();
                 try {
@@ -36,7 +38,7 @@ export function mountSdk(nube: NubeSDK, via: 'app' | 'nc') {
         nube.render(SLOT, {type:'col', id:'avise-me-sdk', children:[
             ...(status === labels.success ? [] : form),
             ...(status ? [<Text>{status + ' ' + label}</Text>] : []),
-            ...(cancel ? [<Link href={cancel} target="_blank">Cancelar aviso</Link>] : []),
+            ...(cancel ? [<Link href={cancel} target="_blank">{labels.cancel}</Link>] : []),
             ...(link ? [<Text>{labels.question}</Text>, <Link href={link} target="_blank">{labels.push}</Link>,
                 <Button onClick={() => {link=null; render();}}>{labels.skip}</Button>] : [])
         ]});
@@ -45,6 +47,7 @@ export function mountSdk(nube: NubeSDK, via: 'app' | 'nc') {
         const page = state.location?.page;
         const item = page?.type === 'product' ? page.data.product : null;
         const nextStore = state.store?.id ?? 0;
+        labels = labelsFor(state.store?.language);
         if (nextStore !== store) allowed = nextStore ? enabled(nextStore,via) : Promise.resolve(false);
         const payload = state.eventPayload as {variant_id?: number; variant?: {id?:number}; id?:number} | undefined;
         const variants = item?.variants ?? [];

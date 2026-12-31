@@ -61,6 +61,9 @@ export function PersonalizationFields({ fields, errors, color, values, locale, o
 	const controls = fields.map(field => (
         <Column key={namePrefix + keyOf(field)} gap={4}>{field.fieldType === "FILE_UPLOAD" && upload ? [upload(field), ...errors.filter(e => e.propertyName === keyOf(field)).map(e => <Text color="#c9252d">{e.message}</Text>)] : fieldGroup(field, errors, color, onValueChange, values?.[keyOf(field)], locale, namePrefix)}</Column>
     ));
+    if (fields.some(field => field.required)) {
+        controls.unshift(<Text key="ncf-required-legend" color={color} style={{fontSize:"13px",opacity:"0.8"}}>{messages(locale).requiredLegend}</Text>);
+    }
     if (fields.length > 1) {
         controls.unshift(<Text key="ncf-group-title" color={color} style={{fontSize:"1.125em",fontWeight:"600"}}>{messages(locale).personalizeProduct}</Text>);
     }
@@ -107,7 +110,7 @@ function input(
 ): NubeComponent {
 	const key = keyOf(field);
     const name = namePrefix + key;
-	const label = (field.required || field.fieldType === "SELECT") ? `${field.label} *` : field.label;
+	const label = field.required ? `${field.label} *` : field.label;
 	// Replacing the SDK slot during typing remounts the focused input.
 	// Discrete choices still refresh their selected/checked presentation.
 	const handle = (event: { value?: string }) => {

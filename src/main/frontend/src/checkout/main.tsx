@@ -26,6 +26,9 @@ export function App(nube: NubeSDK) {
     let generation = 0;
     const refresh = async (state: NubeSDKState | null) => {
         releaseCheckout();
+        // Seed from the store language so the first paint is not in the
+        // fallback language while the style/config request is in flight.
+        if (state?.store?.language) locale = state.store.language;
         latestState = state;
         const current = ++generation;
         render(nube, state);
@@ -45,7 +48,7 @@ export function App(nube: NubeSDK) {
 
 	loadStyle(state).then((style) => {
 		textColor = style.color;
-		locale = style.locale;
+		locale = style.locale ?? locale;
 		void refresh(latestState);
 	});
 

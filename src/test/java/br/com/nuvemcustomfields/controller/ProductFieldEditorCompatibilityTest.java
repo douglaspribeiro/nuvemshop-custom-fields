@@ -217,7 +217,7 @@ class ProductFieldEditorCompatibilityTest {
         field=admin.requireRuleWithFields(storeId,productId).getFields().getFirst();
         assertThat(field.getMinSelections()).isNull();assertThat(field.getMaxSelections()).isNull();
     }
-    @Test void selectPromptIsSavedAndListsRequireAChoiceIncludingExistingOptionalFields() throws Exception {
+    @Test void selectPromptIsSavedAndOptionalSelectStaysOptional() throws Exception {
         long storeId = 990088780L, productId = 124L;
         var store = new Store(); store.setStoreId(storeId); store.setStoreCountryCode("BR"); store.setPlan(PlanType.PREMIUM_PLUS);
         stores.saveAndFlush(store); admin.ensureRule(storeId, productId, "Café");
@@ -230,11 +230,13 @@ class ProductFieldEditorCompatibilityTest {
         entityManager.flush(); entityManager.clear();
         var saved = admin.requireRuleWithFields(storeId, productId).getFields().getFirst();
         assertThat(saved.getPlaceholder()).isEqualTo("Escolha a moagem");
-        assertThat(saved.isRequired()).isTrue();
+        // SELECT respects the merchant's required flag instead of forcing a choice.
+        assertThat(saved.isRequired()).isFalse();
         var response = br.com.nuvemcustomfields.dto.FieldResponse.from(saved);
         assertThat(response.placeholder()).isEqualTo("Escolha a moagem");
         assertThat(response.options()).containsExactly("Grano", "Molido");
-        saved.setRequired(false);
+        assertThat(response.required()).isFalse();
+        saved.setRequired(true);
         assertThat(br.com.nuvemcustomfields.dto.FieldResponse.from(saved).required()).isTrue();
     }
     @Test void checkboxCanBeCreatedReloadedAndMadeRequiredWithoutTextConstraints() throws Exception {

@@ -26,12 +26,17 @@
             </select></label>
             <label>Senha inicial <input type="password" name="password" minlength="15" maxlength="256"
                                         autocomplete="new-password" required></label>
+            <small class="muted">Mínimo de 15 caracteres.</small>
             <button type="submit" class="button primary">Criar conta</button>
         </form>
     </section>
     <section class="panel" th:each="operator : ${operators}">
-        <h2 th:text="${operator.username}">Operador</h2>
-        <form class="form" method="post" th:action="@{/backoffice/operators/{id}/access(id=${operator.id})}">
+        <h2><span th:text="${operator.username}">Operador</span>
+            <span class="status" th:text="${operator.active ? 'Ativo' : 'Inativo'}"></span>
+            <span class="status" th:text="${operator.role.name() == 'ADMIN' ? 'Admin' : 'Suporte'}"></span></h2>
+        <form class="form" method="post" th:action="@{/backoffice/operators/{id}/access(id=${operator.id})}"
+              onsubmit="return confirm(this.dataset.confirm)"
+              th:attr="data-confirm=${'Salvar o acesso de “' + operator.username + '” como ' + (operator.active ? 'ativo' : 'inativo') + ' e revogar as sessões dele? Confira o perfil e o estado “Ativo” selecionados antes de confirmar.'}">
             <label>Perfil <select name="role">
                 <option th:each="role : ${roles}" th:value="${role}" th:selected="${role == operator.role}"
                         th:text="${role.name() == 'ADMIN' ? 'Admin' : 'Suporte'}"></option>
@@ -39,12 +44,16 @@
             <label><input type="checkbox" name="active" value="true" th:checked="${operator.active}"> Ativo</label>
             <button type="submit" class="button">Salvar acesso e revogar sessões</button>
         </form>
-        <form class="form" method="post" th:action="@{/backoffice/operators/{id}/password(id=${operator.id})}">
+        <form class="form" method="post" th:action="@{/backoffice/operators/{id}/password(id=${operator.id})}"
+              onsubmit="return confirm(this.dataset.confirm)"
+              th:attr="data-confirm=${'Redefinir a senha de “' + operator.username + '” e revogar as sessões dele?'}">
             <label>Nova senha <input type="password" name="password" minlength="15" maxlength="256"
                                      autocomplete="new-password" required></label>
             <button type="submit" class="button">Redefinir senha e revogar sessões</button>
         </form>
-        <form method="post" th:action="@{/backoffice/operators/{id}/revoke(id=${operator.id})}">
+        <form method="post" th:action="@{/backoffice/operators/{id}/revoke(id=${operator.id})}"
+              onsubmit="return confirm(this.dataset.confirm)"
+              th:attr="data-confirm=${'Revogar todas as sessões de “' + operator.username + '”?'}">
             <button type="submit" class="button">Revogar sessões</button>
         </form>
     </section>

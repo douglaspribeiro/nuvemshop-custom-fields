@@ -91,6 +91,17 @@ public class SupportService {
                 .toList();
     }
 
+    /** Store names for ticket lists, so operators do not work from bare IDs. */
+    @Transactional(readOnly = true)
+    public Map<Long, String> storeNames(java.util.Collection<Long> storeIds) {
+        var names = new java.util.HashMap<Long, String>();
+        storeRepository.findAllById(storeIds).forEach(store -> {
+            if (store.getStoreName() != null && !store.getStoreName().isBlank())
+                names.put(store.getStoreId(), store.getStoreName());
+        });
+        return names;
+    }
+
     @Transactional(readOnly = true)
     public long openTickets() {
         return ticketRepository.countByStatus(SupportTicketStatus.OPEN);

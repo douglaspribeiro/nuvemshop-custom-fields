@@ -1,4 +1,13 @@
 (() => {
+    // Skip link target on every merchant page, including templates whose
+    // <main> has no id yet.
+    if (!document.getElementById("merchant-home-main")) {
+        const main = document.querySelector("main");
+        if (main) {
+            main.id = "merchant-home-main";
+            if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+        }
+    }
     const button = document.querySelector("[data-merchant-home-toggle]");
     const panel = document.getElementById("merchant-home-menu");
     if (!button || !panel || typeof window.matchMedia !== "function") return;

@@ -36,7 +36,7 @@
                         appMark=${conversionApp ? '✦' : (currentApp == 'complements' ? '◇' : (restockApp ? '♧' : '▤'))},
                         appName=${conversionApp} ? #{conversion.app} : (${cashbackApp} ? #{cashback.panel.name} : (${currentApp == 'complements'} ? #{complements.title} : (${restockApp} ? #{complements.restock} : #{common.app.name})))"
         th:attr="data-app-theme=${currentApp}">
-    <a th:if="${home}" class="merchant-home-skip" href="#merchant-home-main" th:text="#{merchant.home.skip}"></a>
+    <a class="merchant-home-skip" href="#merchant-home-main" th:text="#{merchant.home.skip}"></a>
     <script defer th:src="@{/assets/merchant-home-nav.js(v=${assetVersion})}"></script>
     <div class="merchant-topbar-inner">
         <a class="merchant-brand" th:href="${appHref}">

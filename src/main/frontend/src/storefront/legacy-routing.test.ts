@@ -123,12 +123,12 @@ it.each([
         .toBe(showImageZoom === false ? undefined : "https://campos-personalizados.wzhub.pro/public/large");
 });
 
-async function bootSelect(placeholder: string | null, lang = "es-AR") {
+async function bootSelect(placeholder: string | null, lang = "es-AR", required = false) {
     dom = new JSDOM(`<html lang="${lang}"><head><script src="https://campos-personalizados.wzhub.pro/assets/nuvemshop-personalizer.js?store=123"></script></head>
         <body><form id="product_form" data-product-id="456"><button class="js-addtocart" type="submit"><span>Comprar</span></button></form></body></html>`,
         { url: "https://store.test/productos/example", runScripts: "outside-only" });
     Object.assign(dom.window, { fetch: vi.fn().mockResolvedValue({ ok: true, json: async () => ({ enabled: true,
-        fields: [{ label: "Moagem", fieldType: "SELECT", required: false, placeholder, options: ["Grano", "Molido"] }], style: {} }) }) });
+        fields: [{ label: "Moagem", fieldType: "SELECT", required, placeholder, options: ["Grano", "Molido"] }], style: {} }) }) });
     Object.defineProperty(dom.window.document, "readyState", { value: "complete", configurable: true });
     dom.window.eval(source);
     await vi.waitFor(() => expect(dom.window.document.querySelector(".ncf-field select")).not.toBeNull());
@@ -155,7 +155,7 @@ async function nativeSubmitBlocked(form: HTMLFormElement) {
 }
 
 it("blocks AJAX purchase clicks and form submissions until a list item is selected", async () => {
-    const select = await bootSelect("Elegí la molienda");
+    const select = await bootSelect("Elegí la molienda", "es-AR", true);
     const button = dom.window.document.querySelector<HTMLButtonElement>(".js-addtocart")!;
     const nativeAdd = vi.fn();
     button.addEventListener("click", event => { event.preventDefault(); nativeAdd(); });

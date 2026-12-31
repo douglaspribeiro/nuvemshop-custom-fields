@@ -108,6 +108,7 @@ it('shows relevant controls by type while retaining the original values', () => 
     expect(dom.window.document.querySelector('.field-preview-control option')!.textContent).toBe('Ana');
     expect(input('optionsText').closest('label')!.hidden).toBe(false);
     expect(dom.window.document.querySelectorAll('.field-preview-control option')).toHaveLength(3);
+    expect(input('required').disabled).toBe(false);
     select('[name=fieldType]', 'TEXT');
     expect(input('placeholder').value).toBe('Ana');
     expect(input('validationPattern').value).toBe('^ABC$');
@@ -357,7 +358,7 @@ it('previews the whole product in storefront order with every field type and liv
     const document = dom.window.document;
     const preview = document.querySelector<HTMLElement>('[data-product-preview-fields]')!;
     const labels = () => [...preview.children].map(field => field.querySelector('legend, span')?.textContent);
-    expect(labels()).toEqual(['TEXT *', 'TEXTAREA', 'NUMBER', 'SELECT *', 'CHECKBOX', 'IMAGE_SELECT', 'COLOR_SELECT', 'QUANTITY_SELECT', 'FILE_UPLOAD']);
+    expect(labels()).toEqual(['TEXT *', 'TEXTAREA', 'NUMBER', 'SELECT', 'CHECKBOX', 'IMAGE_SELECT', 'COLOR_SELECT', 'QUANTITY_SELECT', 'FILE_UPLOAD']);
     expect([...preview.children].map((field, index) => Boolean(field.querySelector([
         'input[type=text]', 'textarea', 'input[inputmode=decimal]', 'select', 'input[type=checkbox]',
         'img[src*="img"]', 'button[aria-label=Verde]', 'input[type=number]', 'input[accept=".pdf"]'
@@ -378,7 +379,7 @@ it('previews the whole product in storefront order with every field type and liv
         control.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
     };
     edit(document.querySelector<HTMLInputElement>('#configured-field-1 .field-position')!, '9');
-    expect(labels()).toEqual(['TEXTAREA', 'NUMBER', 'SELECT *', 'CHECKBOX', 'IMAGE_SELECT', 'COLOR_SELECT', 'QUANTITY_SELECT', 'TEXT *', 'FILE_UPLOAD']);
+    expect(labels()).toEqual(['TEXTAREA', 'NUMBER', 'SELECT', 'CHECKBOX', 'IMAGE_SELECT', 'COLOR_SELECT', 'QUANTITY_SELECT', 'TEXT *', 'FILE_UPLOAD']);
     expect(dropdown.value).toBe('Azul');
     const draft = document.querySelector<HTMLInputElement>('#new-field [name=label]')!;
     edit(draft, 'Rascunho');

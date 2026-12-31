@@ -8,7 +8,12 @@
     <link rel="stylesheet" th:href="@{/styles/merchant.css}">
 </head>
 <body>
-<header th:fragment="navigation" class="page-header">
+<th:block th:fragment="navigation">
+<p class="notice warning" role="status" th:if="${productionWritesEnabled != true}">
+    <strong th:text="#{production.readonly.title}">Somente leitura</strong>
+    <span th:text="#{production.readonly.detail}"></span>
+</p>
+<header class="page-header">
     <a class="button" th:href="@{/production}" th:text="#{production.item.queue}"></a>
     <div class="production-filter-actions">
         <a class="button small" th:if="${member == null}" th:href="@{/admin/dashboard}" th:text="#{admin.dashboard.title}"></a>
@@ -19,6 +24,7 @@
         </form>
     </div>
 </header>
+</th:block>
 <th:block th:fragment="filterFields(window,filter)">
     <input type="hidden" name="from" th:value="${window.from()}">
     <input type="hidden" name="to" th:value="${window.to()}">

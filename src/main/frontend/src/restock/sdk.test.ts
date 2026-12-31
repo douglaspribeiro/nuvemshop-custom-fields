@@ -1,6 +1,7 @@
 import type {NubeSDK,NubeSDKState} from '@tiendanube/nube-sdk-types';
 import {afterEach, expect, it, vi} from 'vitest';
 import {App} from './sdk';
+import {labelsFor} from './client';
 
 afterEach(()=>vi.unstubAllGlobals());
 it('opens the permission link only after requesting the selected sold-out variant',async()=>{
@@ -27,4 +28,11 @@ it('opens the permission link only after requesting the selected sold-out varian
     expect(children.some((c:{href?:string})=>c.href==='https://app.test/avise-me/ativar?token=test')).toBe(true);
     events.get('product:variant_selected')!({...state,eventPayload:{variant_id:50}} as unknown as NubeSDKState);
     expect(clearSlot).toHaveBeenCalled();
+});
+
+it('localizes the restock widget for Spanish stores',()=>{
+    expect(labelsFor('es-AR').submit).toBe('Avisame cuando vuelva');
+    expect(labelsFor('es').consent).toContain('vuelva al stock');
+    expect(labelsFor('pt-BR').submit).toBe('Avise-me quando voltar');
+    expect(labelsFor(null).submit).toBe('Avise-me quando voltar');
 });

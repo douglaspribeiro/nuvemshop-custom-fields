@@ -26,7 +26,7 @@ body.merchant-page { background:var(--merchant-bg); color:var(--merchant-ink); }
 .merchant-page .button { min-height:40px; border-color:#ccd9d1; border-radius:8px; color:#234337; }
 .merchant-page .button.primary { background:var(--merchant-green); border-color:var(--merchant-green); color:#fff; }
 .merchant-page .button.primary:hover { background:var(--merchant-green-dark); }
-.merchant-page .button:focus-visible,.merchant-page input:focus-visible,.merchant-page select:focus-visible,.merchant-page textarea:focus-visible,.merchant-nav a:focus-visible { outline:3px solid #87c7a6; outline-offset:2px; }
+.merchant-page .button:focus-visible,.merchant-page input:focus-visible,.merchant-page select:focus-visible,.merchant-page textarea:focus-visible,.merchant-nav a:focus-visible { outline:3px solid #176a50; outline-offset:2px; }
 .merchant-page .badge { background:#e8f5ed; color:#155b43; border-color:#cbe5d5; }
 .merchant-page .muted,.merchant-page .status,.merchant-page dt { color:var(--merchant-muted); }
 .merchant-page .table th { color:var(--merchant-muted); }
@@ -347,7 +347,7 @@ body.merchant-page { background:var(--merchant-bg); color:var(--merchant-ink); }
 .merchant-overview-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:16px; }
 .merchant-coming-soon-link { color:var(--merchant-green); font-size:.85rem; font-weight:600; text-underline-offset:3px; white-space:nowrap; }
 .merchant-coming-soon { scroll-margin-top:24px; }
-.merchant-coming-soon-link:focus-visible, #coming-soon-title:focus-visible { outline:3px solid #87c7a6; outline-offset:4px; }
+.merchant-coming-soon-link:focus-visible, #coming-soon-title:focus-visible { outline:3px solid #176a50; outline-offset:4px; }
 @media(max-width:700px) { .merchant-overview-actions { justify-content:flex-start; } }
 
 .merchant-footer{padding-top:24px;padding-bottom:24px;border-top:1px solid var(--border,#e5e7eb);font-size:13px;text-align:center;}
@@ -456,3 +456,6 @@ body.merchant-page { background:var(--merchant-bg); color:var(--merchant-ink); }
 @media (max-width:760px) {
     .merchant-interface-actions { width:100%; align-items:flex-start; }
 }
+
+.merchant-home-skip { position:fixed; z-index:50; top:8px; left:12px; padding:10px 16px; border-radius:6px; background:#10553f; color:#fff; transform:translateY(calc(-100% - 8px)); }
+.merchant-home-skip:focus { transform:none; }

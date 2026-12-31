@@ -10,12 +10,13 @@
 </head>
 <body class="merchant-page product-field-page" th:attr="data-expanded-upload-formats=${expandedUploadFormats == true}">
 <th:block th:replace="~{fragments/merchant-shell :: navigation('products')}"></th:block>
-<main class="shell" th:attr="data-field-unsaved-message=#{editor.unsaved.confirm}" th:with="planNeedsAttention=${store.effectivePlan.name() == 'FREE' or store.effectivePlan.name() == 'FREE_GRATIS' or !canAddField or (planPausedProductIds != null and planPausedProductIds.contains(rule.productId))}">
+<main class="shell" th:attr="data-field-unsaved-message=#{editor.unsaved.confirm}" th:with="planNeedsAttention=${store.effectivePlan.name() == 'FREE' or store.effectivePlan.name() == 'FREE_GRATIS' or !canAddField or (planPausedProductIds != null and planPausedProductIds.contains(rule.productId))}, productPlanPaused=${planPausedProductIds != null and planPausedProductIds.contains(rule.productId)}">
     <section class="page-header">
         <div>
             <p class="eyebrow" th:text="#{admin.fields.eyebrow}">Editor</p>
             <h1 th:text="${rule.productName} ?: #{admin.fields.product.fallback(${rule.productId})}">Produto</h1>
             <p th:text="#{merchant.fields.intro}">Defina os dados preenchidos pelo cliente.</p>
+            <p th:if="${productPlanPaused}"><span class="status is-plan-paused" th:text="#{plan.pause.editor.badge}">Pausado pelo plano</span></p>
         </div>
         <div class="row-actions">
             <a class="button primary" th:if="${canAddField}" data-field-jump href="#new-field" th:text="#{editor.add}">Adicionar campo</a>
@@ -24,6 +25,12 @@
                th:href="@{/admin/products/{id}/live-preview(id=${rule.productId})}" th:text="#{live.preview.title}"></a>
             <a class="button" th:href="@{/admin/products}" th:text="#{admin.products.title}">Produtos</a>
         </div>
+    </section>
+
+    <section class="notice warning" role="status" th:if="${productPlanPaused}">
+        <strong th:text="#{plan.pause.editor.badge}">Pausado pelo plano</strong>
+        <span th:text="#{plan.pause.editor.detail}"></span>
+        <a th:href="@{/admin/billing}" th:text="#{plan.pause.action}">Reativar assinatura</a>
     </section>
 
     <div id="template-ui" hidden th:attr="data-copy-prompt=#{template.copy.prompt},data-failed=#{template.failed},data-saved=#{template.saved}"></div>
@@ -85,6 +92,7 @@
         <details id="buyer-preview" class="panel field-live-preview product-preview" data-product-preview th:attr="data-field-link=#{editor.product.preview.locate}">
             <summary th:text="#{editor.product.preview.title}">Prévia de todos os campos</summary>
             <p class="field-help" th:text="#{editor.product.preview.help}"></p>
+            <p class="notice warning" role="status" th:if="${productPlanPaused}" th:text="#{plan.pause.preview}"></p>
             <p class="muted" data-product-preview-empty th:text="#{admin.fields.list.empty}"></p>
             <div data-product-preview-fields></div>
         </details>
@@ -202,11 +210,15 @@
                                     : @{/admin/products/{productId}/fields#new-field(productId=${rule.productId},duplicateFieldId=${field.id},variantId=${selectedVariant})}" th:text="#{editor.duplicate}">Duplicar campo</a>
                         </div>
                     </form>
-                    <form th:action="@{/admin/products/{productId}/fields/{fieldId}/delete(productId=${rule.productId},fieldId=${field.id})}"
-                          method="post">
-                        <input type="hidden" name="variantId" th:if="${selectedVariant != null}" th:value="${selectedVariant}">
-                        <button class="button danger small" type="submit" th:text="#{admin.fields.delete}">Excluir campo</button>
-                    </form>
+                    <details class="field-delete-confirm">
+                        <summary class="button danger small" th:text="#{admin.fields.delete}">Excluir campo</summary>
+                        <p th:text="#{admin.fields.delete.detail(${field.label})}">Excluir este campo?</p>
+                        <form th:action="@{/admin/products/{productId}/fields/{fieldId}/delete(productId=${rule.productId},fieldId=${field.id})}"
+                              method="post">
+                            <input type="hidden" name="variantId" th:if="${selectedVariant != null}" th:value="${selectedVariant}">
+                            <button class="button danger small" type="submit" th:text="#{admin.fields.delete.confirm}">Confirmar exclusão</button>
+                        </form>
+                    </details>
                 </details>
             </div>
         </div>

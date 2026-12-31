@@ -841,7 +841,7 @@ describe("SDK storefront without a legacy script", () => {
 
 	it("shows the custom list prompt, blocks empty choice and sends a real option", async () => {
         vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ ...DISABLED, enabled: true,
-            fields: [{ label: "Moagem", propertyName: "Moagem", fieldType: "SELECT", required: false,
+            fields: [{ label: "Moagem", propertyName: "Moagem", fieldType: "SELECT", required: true,
                 maxLength: null, placeholder: "Escolha a moagem", validationPattern: null, options: ["Grano", "Molido"] }] }) } as Response);
         await boot();
         const select = field(render.mock.calls[0][1])!;

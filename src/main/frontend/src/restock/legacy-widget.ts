@@ -1,4 +1,4 @@
-import {enabled, labels, signup} from './client';
+import {enabled, labelsFor, signup} from './client';
 
 type Classic = Window & {LS?: {store?: {id?:number}; store_id?:number; storeId?:number}};
 type Variant = Record<string,unknown> & {id:number; available?:boolean; stock?:number};
@@ -9,6 +9,7 @@ async function mount(via: 'app' | 'nc') {
     const product = Number(input?.value);
     const form = input?.form;
     if (!store || !product || !form || !await enabled(store,via) || document.getElementById('avise-me-legado')) return;
+    const labels = labelsFor(document.documentElement.lang);
     const panel = document.createElement('form');
     panel.id = 'avise-me-legado';
     form.after(panel);
@@ -55,7 +56,7 @@ async function mount(via: 'app' | 'nc') {
                 if (result.cancellation) {
                     const cancel = document.createElement('a');
                     cancel.href = result.cancellation;
-                    cancel.textContent = 'Cancelar aviso';
+                    cancel.textContent = labels.cancel;
                     panel.append(cancel);
                 }
                 if (!result.activation) return;

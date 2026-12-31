@@ -382,24 +382,44 @@ public class BackofficeController {
                           @RequestParam(required = false) SupportTicketStatus status,
                           @RequestParam(defaultValue = "") String q, Model model) {
         boolean readOnly = operator.role() == Role.SUPPORT;
+        String query = q.strip().toLowerCase(Locale.ROOT);
         model.addAttribute("supportReadOnly", readOnly);
+        model.addAttribute("query", q);
+        model.addAttribute("selectedStatus", status);
+        model.addAttribute("statuses", SupportTicketStatus.values());
         if (!readOnly) {
-            model.addAttribute("tickets", supportService.allTickets());
+            var tickets = supportService.allTickets();
+            var storeNames = supportService.storeNames(
+                    tickets.stream().map(ticket -> ticket.getStoreId()).distinct().toList());
+            model.addAttribute("storeNames", storeNames);
+            model.addAttribute("tickets", tickets.stream()
+                    .filter(ticket -> status == null || ticket.getStatus() == status)
+                    .filter(ticket -> matchesSupportQuery(query, ticket.getId(), ticket.getStoreId(),
+                            ticket.getSubject(), storeNames.get(ticket.getStoreId())))
+                    .toList());
             model.addAttribute("openTickets", supportService.openTickets());
             return "backoffice/support";
         }
         var tickets = supportService.customFieldTickets();
-        String query = q.strip().toLowerCase(Locale.ROOT);
+        var storeNames = supportService.storeNames(
+                tickets.stream().map(ticket -> ticket.storeId()).distinct().toList());
+        model.addAttribute("storeNames", storeNames);
         model.addAttribute("openTickets", tickets.stream().filter(ticket -> ticket.status() == SupportTicketStatus.OPEN).count());
         model.addAttribute("tickets", tickets.stream()
                 .filter(ticket -> status == null || ticket.status() == status)
-                .filter(ticket -> query.isEmpty() || ticket.subject().toLowerCase(Locale.ROOT).contains(query)
-                        || ticket.id().toString().equals(query) || ticket.storeId().toString().equals(query))
+                .filter(ticket -> matchesSupportQuery(query, ticket.id(), ticket.storeId(),
+                        ticket.subject(), storeNames.get(ticket.storeId())))
                 .toList());
-        model.addAttribute("query", q);
-        model.addAttribute("selectedStatus", status);
-        model.addAttribute("statuses", SupportTicketStatus.values());
         return "backoffice/support";
+    }
+
+    private static boolean matchesSupportQuery(String query, Long ticketId, Long storeId,
+                                               String subject, String storeName) {
+        return query.isEmpty()
+                || subject.toLowerCase(Locale.ROOT).contains(query)
+                || ticketId.toString().equals(query)
+                || storeId.toString().equals(query)
+                || (storeName != null && storeName.toLowerCase(Locale.ROOT).contains(query));
     }
 
     @GetMapping("/backoffice/support/{ticketId}")

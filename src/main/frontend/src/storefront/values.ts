@@ -50,7 +50,7 @@ export function validate(
             }
             continue;
         }
-		if ((field.required || field.fieldType === "SELECT") && !value) {
+		if (field.required && !value) {
 			errors.push({ propertyName: key, label: field.label, message: text.required });
 			continue;
 		}
