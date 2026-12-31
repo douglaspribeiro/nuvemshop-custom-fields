@@ -83,7 +83,7 @@ public class StoreAdminEmailService {
         sendAction(storeId, subject, body, actionLabel, actionUrl, category, sourceKey, null);
     }
 
-    void sendAction(Long storeId, String subject, String body, String actionLabel, String actionUrl,
+    public void sendAction(Long storeId, String subject, String body, String actionLabel, String actionUrl,
             String category, String sourceKey, Runnable beforeTransport) {
         var plain = prepare(storeId, subject, body);
         java.net.URI uri;

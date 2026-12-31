@@ -81,6 +81,7 @@ class OrderProductionIntegrationTest {
     @Autowired BuyerUploadOrders uploadOrders;
     @Autowired StoreDataErasureService erasure;
     @Autowired JdbcTemplate jdbc;
+    @Autowired br.com.nuvemcustomfields.repository.FeatureFlagRepository featureFlags;
     @Autowired ObjectMapper json;
 
     @MockitoBean NuvemshopApiClient api;
@@ -90,6 +91,10 @@ class OrderProductionIntegrationTest {
 
     @BeforeEach
     void initStorage() {
+        var flag = new br.com.nuvemcustomfields.entity.FeatureFlag();
+        flag.setKey(br.com.nuvemcustomfields.service.GlobalReleaseFlags.Flag.ULTRA_PRODUCTION.key());
+        flag.setEnabled(true);
+        featureFlags.saveAndFlush(flag);
         storedObjects.clear();
         when(storage.forStore(anyLong())).thenReturn(storage);
         when(storage.forProvider(any())).thenReturn(storage);

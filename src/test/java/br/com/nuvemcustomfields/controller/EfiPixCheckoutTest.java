@@ -46,12 +46,17 @@ class EfiPixCheckoutTest {
     @Autowired org.springframework.jdbc.core.JdbcTemplate db;
     @Autowired DataSource dataSource;
     @Autowired PaymentSubscriptionService billing;
+    @Autowired FeatureFlagRepository featureFlags;
     @MockitoBean PaymentGatewayRouter router;
     @MockitoBean EfiGateway card;
     @MockitoBean EfiRecurringPixClient client;
 
     @BeforeEach
     void ensurePixSchemaAndClean() {
+        var flag = new FeatureFlag();
+        flag.setKey(SCHEDULED_PIX_ENROLLMENT.key());
+        flag.setEnabled(true);
+        featureFlags.saveAndFlush(flag);
         try {
             db.queryForList("select 1 from efi_pix_recurrences where 1=0");
         } catch (Exception missing) {
@@ -87,6 +92,8 @@ class EfiPixCheckoutTest {
         banks.putArray("participantes").addObject().put("identificador",bank.toString()).put("nome","Banco de teste");
         when(client.participants()).thenReturn(banks);
         var denied=merchant(91772);
+        // Global enrollment is BR-only: a non-BR store must not see or open Pix checkout.
+        stores.findByStoreId(91772L).ifPresent(store -> { store.setStoreCountryCode("AR"); stores.saveAndFlush(store); });
         mvc.perform(get("/admin/billing/pay").param("plan","PREMIUM").session(denied)).andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Pagar com Pix agendado"))));
         mvc.perform(get("/admin/billing/pay").param("plan","PREMIUM").session(session)).andExpect(status().isOk())
