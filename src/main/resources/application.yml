@@ -323,3 +323,35 @@ activation:
 
 homolog:
   allowed-store-ids: ${HOMOLOG_ALLOWED_STORE_IDS:0}
+
+# BAL-01 backup/restore: fail-closed. Capture and restore have independent flags and
+# per-store allowlists; no bucket or credential is configured by default. Restore is
+# not implemented in RC-3.4.0 (capture + encrypted download only).
+backup:
+  capture:
+    enabled: ${BACKUP_CAPTURE_ENABLED:false}
+    allowlist-store-ids: ${BACKUP_CAPTURE_ALLOWLIST_STORE_IDS:}
+    poll-interval: ${BACKUP_CAPTURE_POLL_INTERVAL:PT5M}
+    max-concurrent-stores: ${BACKUP_CAPTURE_MAX_CONCURRENT_STORES:2}
+    requests-per-second-per-store: ${BACKUP_CAPTURE_REQUESTS_PER_SECOND:2}
+    lease: ${BACKUP_CAPTURE_LEASE:PT30M}
+    retry-backoff: ${BACKUP_CAPTURE_RETRY_BACKOFF:PT15M}
+    page-size: ${BACKUP_CAPTURE_PAGE_SIZE:200}
+  restore:
+    enabled: ${BACKUP_RESTORE_ENABLED:false}
+    allowlist-store-ids: ${BACKUP_RESTORE_ALLOWLIST_STORE_IDS:}
+    terms-version: ${BACKUP_RESTORE_TERMS_VERSION:bal01-best-effort-v1}
+  storage:
+    provider: ${BACKUP_STORAGE_PROVIDER:NONE}
+    bucket: ${BACKUP_STORAGE_BUCKET:}
+    prefix: ${BACKUP_STORAGE_PREFIX:backup}
+    region: ${BACKUP_STORAGE_REGION:sa-saopaulo-1}
+    namespace: ${BACKUP_STORAGE_NAMESPACE:}
+    auth: ${BACKUP_STORAGE_AUTH:CONFIG_FILE}
+    config-file: ${BACKUP_STORAGE_CONFIG_FILE:~/.oci/config}
+    profile: ${BACKUP_STORAGE_PROFILE:DEFAULT}
+    max-media-bytes: ${BACKUP_STORAGE_MAX_MEDIA_BYTES:20971520}
+  export:
+    signing-key: ${BACKUP_EXPORT_SIGNING_KEY:}
+    max-bytes: ${BACKUP_EXPORT_MAX_BYTES:536870912}
+    pbkdf2-iterations: ${BACKUP_EXPORT_PBKDF2_ITERATIONS:600000}

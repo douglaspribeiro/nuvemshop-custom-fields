@@ -37,12 +37,45 @@ public interface BackupPlatform {
         }
     }
 
+    /**
+     * How a write is protected against a concurrent edit.
+     * GUARDED: the platform atomically compares the expected revision/absence (CAS).
+     * BEST_EFFORT: no CAS exists (Nuvemshop API); the adapter re-inspects immediately
+     * before writing and verifies by re-reading afterwards, but the window between
+     * re-inspection and write cannot be closed. Only usable with a recorded
+     * {@link BestEffortAcceptance} from the merchant (decision of 2026-12-31).
+     * NONE: writing is not offered.
+     */
+    enum WriteMode { GUARDED, BEST_EFFORT, NONE }
+
+    /** Recorded, explicit merchant acceptance of the best-effort concurrency window. */
+    record BestEffortAcceptance(Installation installation, String acceptedBy,
+                                java.time.Instant acceptedAt, String termsVersion) {
+        public BestEffortAcceptance {
+            if (installation == null || acceptedBy == null || acceptedBy.isBlank()
+                    || acceptedAt == null || termsVersion == null || termsVersion.isBlank()) {
+                throw new IllegalArgumentException("Incomplete best-effort acceptance");
+            }
+        }
+    }
+
     /** Field and relationship coverage must include every value in the proposed write. */
-    record Capability(boolean supported, boolean guardedWrite, Set<String> fields,
+    record Capability(boolean supported, WriteMode writeMode, Set<String> fields,
                       Set<String> links, boolean media) {
         public Capability {
+            writeMode = writeMode == null ? WriteMode.NONE : writeMode;
             fields = Set.copyOf(fields);
             links = Set.copyOf(links);
+        }
+
+        /** Compatibility constructor: {@code true} meant an atomic guarded write. */
+        public Capability(boolean supported, boolean guardedWrite, Set<String> fields,
+                          Set<String> links, boolean media) {
+            this(supported, guardedWrite ? WriteMode.GUARDED : WriteMode.NONE, fields, links, media);
+        }
+
+        public boolean guardedWrite() {
+            return writeMode == WriteMode.GUARDED;
         }
 
         boolean covers(Item item) {
@@ -86,9 +119,11 @@ public interface BackupPlatform {
     Target inspect(Item desired);
 
     /**
-     * Atomically compare the target revision or absence, relevant link revisions and natural-key
-     * ownership before writing. Return REJECTED if any condition fails. A preceding inspect call
-     * does not satisfy this guarantee.
+     * GUARDED adapters atomically compare the target revision or absence, relevant link
+     * revisions and natural-key ownership before writing. BEST_EFFORT adapters re-inspect
+     * immediately before writing and return REJECTED when the observed target no longer
+     * matches {@code mutation.expected()}; a concurrent edit landing after that
+     * re-inspection cannot be detected before the write and must surface in verification.
      */
     WriteResult write(Mutation mutation);
 

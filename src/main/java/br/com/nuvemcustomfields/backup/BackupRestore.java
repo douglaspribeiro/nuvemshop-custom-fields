@@ -14,8 +14,8 @@ import static br.com.nuvemcustomfields.backup.BackupPlatform.*;
 
 public final class BackupRestore {
     public enum Status {
-        READY, COVERAGE_UNAVAILABLE, WAITING_FOR_LINK, CONFLICT, THROTTLED, UNCERTAIN,
-        NEEDS_PREVIEW, VERIFYING, PARTIAL, COMPLETE
+        READY, READY_BEST_EFFORT, COVERAGE_UNAVAILABLE, WAITING_FOR_LINK, CONFLICT, THROTTLED,
+        UNCERTAIN, NEEDS_PREVIEW, VERIFYING, PARTIAL, COMPLETE
     }
 
     public record Preview(String operation, Status status, Action action, Item before, Item desired) { }
@@ -38,13 +38,25 @@ public final class BackupRestore {
 
     private final BackupCapture.Manifest manifest;
     private final Clock clock;
+    private final BestEffortAcceptance acceptance;
     private final Map<String, Attempt> attempts = new HashMap<>();
     private final Map<Ref, Ref> restored = new HashMap<>();
     private final Map<Ref, String> pending = new HashMap<>();
 
     public BackupRestore(BackupCapture.Manifest manifest, Clock clock) {
+        this(manifest, clock, null);
+    }
+
+    /**
+     * @param acceptance recorded merchant acceptance of the best-effort window; required
+     *                   before any BEST_EFFORT write can become READY_BEST_EFFORT. An
+     *                   acceptance for another installation is ignored (fail-closed).
+     */
+    public BackupRestore(BackupCapture.Manifest manifest, Clock clock, BestEffortAcceptance acceptance) {
         this.manifest = manifest;
         this.clock = clock;
+        this.acceptance = acceptance != null
+                && manifest.installation().equals(acceptance.installation()) ? acceptance : null;
     }
 
     public synchronized Preview preview(BackupPlatform platform, String operation, Ref ref) {
@@ -85,7 +97,9 @@ public final class BackupRestore {
             return new Preview(operation, Status.COVERAGE_UNAVAILABLE, action, target.existing(), desired);
         }
 
-        Preview preview = new Preview(operation, Status.READY, action, target.existing(), desired);
+        Status ready = platform.capability(ref.entity(), action).writeMode() == WriteMode.BEST_EFFORT
+                ? Status.READY_BEST_EFFORT : Status.READY;
+        Preview preview = new Preview(operation, ready, action, target.existing(), desired);
         attempts.put(operation, new Attempt(preview, new Mutation(
                 new OperationId(manifest.installation(), manifest.id(), operation), action, desired, target)));
         pending.put(ref, operation);
@@ -100,7 +114,7 @@ public final class BackupRestore {
         }
         Ref ref = attempt.mutation.desired().ref();
         switch (attempt.status) {
-            case READY -> write(platform, attempt);
+            case READY, READY_BEST_EFFORT -> write(platform, attempt);
             case THROTTLED -> {
                 if (!clock.instant().isBefore(attempt.retryAt)) {
                     write(platform, attempt);
@@ -233,7 +247,9 @@ public final class BackupRestore {
         Capability capability = platform.capability(desired.ref().entity(), action);
         boolean image = desired.ref().entity() == Entity.PRODUCT_IMAGE
                 || desired.ref().entity() == Entity.CATEGORY_IMAGE;
-        return capability.supported() && capability.guardedWrite() && capability.covers(desired)
+        boolean modeAllowed = capability.writeMode() == WriteMode.GUARDED
+                || (capability.writeMode() == WriteMode.BEST_EFFORT && acceptance != null);
+        return capability.supported() && modeAllowed && capability.covers(desired)
                 && (!image || desired.media() != null);
     }
 }

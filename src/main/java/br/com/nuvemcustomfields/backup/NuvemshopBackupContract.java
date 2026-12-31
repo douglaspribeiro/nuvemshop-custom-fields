@@ -64,6 +64,11 @@ public enum NuvemshopBackupContract {
 
     public BackupPlatform.Capability documentedCapability(Action action, Set<String> grantedScopes) {
         boolean supported = route(action).isPresent() && candidateScope(action).filter(grantedScopes::contains).isPresent();
-        return new BackupPlatform.Capability(supported, false, fields, links, this == PRODUCT_IMAGE);
+        // The documented API offers no CAS/ETag precondition, so writes are BEST_EFFORT
+        // (merchant decision of 2026-12-31) and still require a recorded acceptance
+        // plus the restore flag before anything is written.
+        BackupPlatform.WriteMode mode = !supported || action == Action.READ
+                ? BackupPlatform.WriteMode.NONE : BackupPlatform.WriteMode.BEST_EFFORT;
+        return new BackupPlatform.Capability(supported, mode, fields, links, this == PRODUCT_IMAGE);
     }
 }

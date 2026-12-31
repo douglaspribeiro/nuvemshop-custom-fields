@@ -33,3 +33,39 @@ mvn25 -B -ntp -Dtest=BackupContractTest test
 A matriz parametrizada percorre leitura, atualização e recriação das seis entidades principais em ambos os mercados. Há casos adicionais para escopo e disponibilidade, isolamento, ID opaco de outra plataforma, reentrega, paginação, interrupção, integridade, espera de `429` e reconciliação de resposta perdida. As simulações de concorrência alteram o destino, a categoria vinculada ou o dono de uma chave tanto antes da releitura quanto entre a releitura e a escrita. A condição precisa recusar sem sobrescrever os itens alterados.
 
 Para homologação autorizada, usar lojas descartáveis A e B em cada mercado, com instalações diferentes e aliases iguais. Registrar método e rota, versão da API, escopos, limites e identificador sanitizado da resposta. Registrar o resultado de releitura, IDs, URL pública e vínculos, inclusive de dependentes. Delimitar o que é comprovado, parcial ou indisponível por operação e mercado. [Roteiro e critérios da BAL-01](https://github.com/douglaspribeiro/roadmap/blob/main/produtos/backup-automatico-loja/roadmap.md) · [Card BAL-01](https://trello.com/c/ZPgdDxLE)
+
+## RC-3.4.0-bal01 — fundação + captura/download (flags desligadas)
+
+Sobre o núcleo acima, esta RC adiciona, tudo atrás de flags fail-closed
+(`backup.capture.enabled` e `backup.restore.enabled`, independentes, com allowlist por
+loja; nenhum bucket/credencial configurado por padrão):
+
+- `WriteMode { GUARDED, BEST_EFFORT, NONE }`: a API documentada não oferece CAS, então
+  escrita é `BEST_EFFORT` e só fica `READY_BEST_EFFORT` com aceite explícito do lojista
+  registrado (`backup_best_effort_acceptances`). Sem aceite, `COVERAGE_UNAVAILABLE`.
+- Adaptador de transporte de leitura das seis entidades com rota
+  (`NuvemshopBackupPlatform` + `NuvemshopBackupTransport`): campos localizados
+  achatados (`name.pt`), allowlist estrita, revisão sintetizada
+  (`updated_at + hash`), mídia com guarda anti-SSRF, 429 tipado com `Retry-After`.
+  Escrita do adaptador é recusada neste marco.
+- Persistência JDBC + migração `V152__backup_bal01_foundation.sql` (V151 já é da
+  RC-3.2.0; renumerar na integração se outra RC reivindicar V152): settings/lease,
+  snapshots com cursor por entidade, itens, índice de mídia deduplicado por
+  loja+SHA-256, restores/itens/mappings (schema já com origem/destino para a v1.1),
+  aceites e auditoria só com IDs/contagens/códigos.
+- Snapshot em bucket configurável (`backup.storage.*`, provedor NONE por padrão;
+  S3/OCI com verificação de privacidade, MEMORY só para teste), manifesto
+  autodescritivo `manifest.json.gz` e mídia em `backup/{storeId}/media/{sha256}`.
+- Job de captura com lease por loja, concorrência global limitada, rate-limit por
+  loja, slot idempotente e retomada após 429/interrupção pelo mesmo snapshot.
+- Download/exportação cifrado com senha do lojista (PBKDF2-HMAC-SHA256 + AES-256-GCM,
+  ZIP com manifesto, itens, mídia deduplicada, LEIA-ME e assinatura SHA-256+HMAC),
+  em `POST /admin/backup/snapshots/{id}/export` (sessão do lojista, `no-store`).
+- Endpoints em `/admin/backup/**`: status, settings, aceite best-effort, listar
+  snapshots, capturar agora, exportar. Restore responde recusa explícita.
+
+Fora deste marco, por desenho: restore completo (preview/diff, pré-restore/undo,
+reinspeção, reconciliação UNCERTAIN, relatório, desfazer) é a RC-3.4.1; importação em
+loja nova é v1.1; UI do lojista, alertas de staleness, erasure plugado e spike ao vivo
+em lojas descartáveis BR/ES-MX são pré-requisitos de rollout — ver
+`docs/backup/bal-01-spike.md`.
