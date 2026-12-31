@@ -23,11 +23,14 @@ class CashbackWebhookController {
 
     private final CashbackOAuth oauth;
     private final CashbackOrderQueue queue;
+    private final CashbackEntitlements entitlements;
     private final ObjectMapper json;
 
-    CashbackWebhookController(CashbackOAuth oauth, CashbackOrderQueue queue, ObjectMapper json) {
+    CashbackWebhookController(CashbackOAuth oauth, CashbackOrderQueue queue,
+                              CashbackEntitlements entitlements, ObjectMapper json) {
         this.oauth = oauth;
         this.queue = queue;
+        this.entitlements = entitlements;
         this.json = json;
     }
 
@@ -65,6 +68,18 @@ class CashbackWebhookController {
             order = NuvemshopCashbackOrders.legacyId(payload.path("id").asText(""));
         } catch (IOException | IllegalArgumentException ex) {
             return ResponseEntity.badRequest().build();
+        }
+        if ("app/uninstalled".equals(event)) {
+            // Neste evento o id é o do app, não o de um pedido.
+            if (!oauth.clientId().equals(Long.toString(order))) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+            try {
+                return entitlements.revokeOnUninstall(oauth.clientId(), store, route)
+                        ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
+            } catch (DataAccessException | TransactionException ex) {
+                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+            }
         }
         if (!CashbackWebhookProvisioner.ORDER_EVENTS.contains(event)) {
             return ResponseEntity.badRequest().build();

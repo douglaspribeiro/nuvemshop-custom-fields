@@ -43,7 +43,9 @@ class CashbackRulesTest {
     private static final Amounts ORDER = new Amounts(BRL, new BigDecimal("100"), new BigDecimal("10"),
             new BigDecimal("15"), new BigDecimal("5"), Redemption.NONE_CONFIRMED);
     private final JdbcTemplate db = mock(JdbcTemplate.class);
-    private final CashbackRules rules = new CashbackRules(db, Clock.fixed(NOW.plusNanos(999), ZoneOffset.UTC), APP);
+    private final CashbackEarnOnRedemptionPolicy earnOnRedemption = mock(CashbackEarnOnRedemptionPolicy.class);
+    private final CashbackRules rules = new CashbackRules(db, Clock.fixed(NOW.plusNanos(999), ZoneOffset.UTC), APP,
+            earnOnRedemption);
 
     @Test
     void locksCurrentInstallationBeforeInsertingFirstImmutableVersion() {
@@ -125,6 +127,19 @@ class CashbackRulesTest {
                 new Snapshot(NOW, "closed", "paid", NOW.minusSeconds(900)), ORDER).credit())
                 .isEqualTo(new BigDecimal("0.00"));
         assertThatThrownBy(() -> rules.addVersion(oldGeneration, SETTINGS)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void cashbackPaidOrderEarnsOnlyWhenMerchantSettingAllowsAtPaymentTime() throws SQLException {
+        mockEffectiveRow(NOW, 2, NOW.minusSeconds(300), "5", 7, 30);
+        var paidWithCashback = new Amounts(BRL, new BigDecimal("100"), new BigDecimal("10"),
+                new BigDecimal("15"), new BigDecimal("5"), Redemption.CASHBACK_USED);
+        var snapshot = new Snapshot(NOW, "closed", "paid", NOW);
+        when(earnOnRedemption.enabledAt(APP, 991L, NOW)).thenReturn(true, false);
+        assertThat(rules.evaluateGrant(INSTALLATION, snapshot, paidWithCashback).outcome())
+                .isEqualTo(Outcome.ELIGIBLE);
+        assertThat(rules.evaluateGrant(INSTALLATION, snapshot, paidWithCashback).outcome())
+                .isEqualTo(Outcome.CASHBACK_USED);
     }
 
     @Test

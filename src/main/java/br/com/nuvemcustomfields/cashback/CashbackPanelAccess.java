@@ -6,12 +6,23 @@ import br.com.nuvemcustomfields.restock.RestockAccess;
 import jakarta.servlet.http.HttpSession;
 import java.security.Principal;
 import java.time.Clock;
+import java.util.Objects;
+import java.util.Optional;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+/**
+ * Acesso ao painel Cashback: sessão da loja (ou sessão própria do app),
+ * instalação vigente com leitura de pedidos e entitlement persistido ativo.
+ * Instalação vigente sem entitlement (nunca concedido, trial/cortesia
+ * vencidos ou revogado) é {@link Decision#PAYWALL}, distinto de
+ * {@link Decision#DENIED} (sem sessão/instalação), para a tela mostrar a
+ * oferta em vez de um 403 mudo. Reinstalar troca a geração, mas o
+ * entitlement é da loja e continua valendo.
+ */
 @Component
 public class CashbackPanelAccess {
     public static final String PATH = "/admin/apps/cashback";
@@ -20,18 +31,21 @@ public class CashbackPanelAccess {
     private final JdbcTemplate db;
     private final ObjectProvider<CashbackOAuth> oauth;
     private final CashbackPanelProperties properties;
+    private final CashbackEntitlements entitlements;
     private final Clock clock;
 
     @Autowired
-    CashbackPanelAccess(JdbcTemplate db, ObjectProvider<CashbackOAuth> oauth, CashbackPanelProperties properties) {
-        this(db, oauth, properties, Clock.systemUTC());
+    CashbackPanelAccess(JdbcTemplate db, ObjectProvider<CashbackOAuth> oauth,
+                        CashbackPanelProperties properties, CashbackEntitlements entitlements) {
+        this(db, oauth, properties, entitlements, Clock.systemUTC());
     }
 
-    CashbackPanelAccess(JdbcTemplate db, ObjectProvider<CashbackOAuth> oauth, CashbackPanelProperties properties,
-                        Clock clock) {
+    CashbackPanelAccess(JdbcTemplate db, ObjectProvider<CashbackOAuth> oauth,
+                        CashbackPanelProperties properties, CashbackEntitlements entitlements, Clock clock) {
         this.db = db;
         this.oauth = oauth;
         this.properties = properties;
+        this.entitlements = entitlements;
         this.clock = clock;
     }
 
@@ -53,42 +67,64 @@ public class CashbackPanelAccess {
         return checkInstallation(installation.storeId(), installation);
     }
 
+    /** Instalação vigente da loja, ou {@code null} se não houver (corrida com desinstalação). */
     CashbackOAuth.Installation installation(long storeId) {
-        var subscription = properties.testSubscriptions().get(storeId);
-        return new CashbackOAuth.Installation(subscription.clientId(), storeId, subscription.generation());
+        CashbackOAuth app = oauth.getIfAvailable();
+        if (app == null) {
+            return null;
+        }
+        try {
+            return currentInstallation(app.clientId(), storeId).orElse(null);
+        } catch (DataAccessException ex) {
+            return null;
+        }
     }
 
     boolean canAdjust(CashbackOAuth.Installation scope) {
-        var subscription = properties.testSubscriptions().get(scope.storeId());
-        return subscription != null && subscription.walletAdjustments()
-                && scope.equals(installation(scope.storeId()));
+        try {
+            return scope.equals(installation(scope.storeId()))
+                    && entitlements.activeAt(scope.clientId(), scope.storeId(), clock.instant())
+                            .map(CashbackEntitlements.Entitlement::walletAdjustments).orElse(false);
+        } catch (DataAccessException ex) {
+            return false;
+        }
     }
 
     private Decision checkInstallation(long storeId, CashbackOAuth.Installation sessionInstallation) {
-        var subscription = properties.testSubscriptions().get(storeId);
-        if (subscription == null || subscription.generation() <= 0 || subscription.validUntil() == null
-                || !subscription.validUntil().isAfter(clock.instant())) {
-            return Decision.DENIED;
-        }
         CashbackOAuth app = oauth.getIfAvailable();
-        if (app == null || !app.clientId().equals(subscription.clientId())) {
+        if (app == null) {
             return Decision.DENIED;
         }
-        if (sessionInstallation != null && (!app.clientId().equals(sessionInstallation.clientId())
-                || subscription.generation() != sessionInstallation.generation())) {
+        if (sessionInstallation != null && !app.clientId().equals(sessionInstallation.clientId())) {
             return Decision.DENIED;
         }
-
         try {
-            boolean installed = db.query("""
-                    SELECT scopes FROM cashback_installations
-                    WHERE client_id = ? AND store_id = ? AND generation = ? AND revoked_at IS NULL
-                    """, (row, index) -> CashbackOrderQueue.canReadOrders(row.getString("scopes")),
-                    app.clientId(), storeId, subscription.generation()).stream().findFirst().orElse(false);
-            return installed ? Decision.ALLOWED : Decision.DENIED;
+            var current = currentInstallation(app.clientId(), storeId);
+            if (current.isEmpty()) {
+                return Decision.DENIED;
+            }
+            // Sessão própria de uma geração anterior não acompanha a
+            // reinstalação: o lojista reautoriza e o entitlement da loja,
+            // que não é por geração, volta a liberar o painel.
+            if (sessionInstallation != null
+                    && sessionInstallation.generation() != current.get().generation()) {
+                return Decision.DENIED;
+            }
+            return entitlements.allows(app.clientId(), storeId, clock.instant())
+                    ? Decision.ALLOWED : Decision.PAYWALL;
         } catch (DataAccessException ex) {
             return Decision.UNAVAILABLE;
         }
+    }
+
+    private Optional<CashbackOAuth.Installation> currentInstallation(String clientId, long storeId) {
+        return db.query("""
+                SELECT generation, scopes FROM cashback_installations
+                WHERE client_id = ? AND store_id = ? AND revoked_at IS NULL
+                """, (row, index) -> CashbackOrderQueue.canReadOrders(row.getString("scopes"))
+                        ? new CashbackOAuth.Installation(clientId, storeId, row.getLong("generation"))
+                        : null,
+                clientId, storeId).stream().filter(Objects::nonNull).findFirst();
     }
 
     // Supplied only by a trusted authentication layer that verifies the individual and installation.
@@ -105,5 +141,5 @@ public class CashbackPanelAccess {
         }
     }
 
-    public enum Decision { ALLOWED, DENIED, UNAVAILABLE }
+    public enum Decision { ALLOWED, PAYWALL, DENIED, UNAVAILABLE }
 }

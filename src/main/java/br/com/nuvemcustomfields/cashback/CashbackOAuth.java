@@ -41,9 +41,11 @@ public class CashbackOAuth {
     private final URI origin;
     private final Set<String> expectedScopes;
     private final CashbackTokenEncryption encryption;
+    private final CashbackEntitlements entitlements;
 
     CashbackOAuth(JdbcTemplate db, RestClient client, Clock clock, SecureRandom random,
-            String clientId, String secret, URI origin, String expectedScopes, CashbackTokenEncryption encryption) {
+            String clientId, String secret, URI origin, String expectedScopes, CashbackTokenEncryption encryption,
+            CashbackEntitlements entitlements) {
         if (!clientId.matches("[1-9][0-9]{0,18}") || secret.isBlank()) {
             throw new IllegalArgumentException("Credenciais de instalação Cashback inválidas.");
         }
@@ -61,6 +63,7 @@ public class CashbackOAuth {
         this.origin = origin;
         this.expectedScopes = parseScopes(expectedScopes);
         this.encryption = encryption;
+        this.entitlements = entitlements;
     }
 
     boolean matchesOrigin(boolean secure, String host, int port) {
@@ -151,7 +154,11 @@ public class CashbackOAuth {
         if (generation == null || generation <= 0) {
             throw new IllegalStateException("Instalação Cashback sem geração vigente.");
         }
-        return new Installation(clientId, storeId, generation);
+        var installation = new Installation(clientId, storeId, generation);
+        // Primeira instalação abre o trial da loja; reinstalar preserva o
+        // entitlement existente (inclusive vencido/revogado, sem reiniciar).
+        entitlements.ensureOnInstall(installation);
+        return installation;
     }
 
     private NuvemshopTokenResponse exchange(String code) {

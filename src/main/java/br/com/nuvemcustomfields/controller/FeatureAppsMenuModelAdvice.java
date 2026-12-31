@@ -55,9 +55,15 @@ public class FeatureAppsMenuModelAdvice {
     @ModelAttribute("cashbackPanelVisible")
     public boolean cashbackPanelVisible(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        return cashback != null && (path.equals("/admin") || path.startsWith("/admin/"))
-                && !path.equals(CashbackPanelAccess.PATH)
-                && cashback.check(request.getSession(false)) == CashbackPanelAccess.Decision.ALLOWED;
+        if (cashback == null || !(path.equals("/admin") || path.startsWith("/admin/"))
+                || path.equals(CashbackPanelAccess.PATH)) {
+            return false;
+        }
+        var decision = cashback.check(request.getSession(false));
+        // PAYWALL também aparece: loja instalada sem entitlement descobre a
+        // oferta em vez de o Cashback simplesmente sumir do menu.
+        return decision == CashbackPanelAccess.Decision.ALLOWED
+                || decision == CashbackPanelAccess.Decision.PAYWALL;
     }
 
     @ModelAttribute("standaloneComplements")

@@ -74,13 +74,15 @@ class NuvemshopCashbackReservationStoreTest {
     private final TransactionStatus tx = mock(TransactionStatus.class);
     private final AtomicReference<Instant> time = new AtomicReference<>(NOW);
     private final Clock clock = mock(Clock.class);
+    private final CashbackEntitlements entitlements = mock(CashbackEntitlements.class);
     private final NuvemshopCashbackReservationStore store =
-            new NuvemshopCashbackReservationStore(db, rules, APP, clock, manager);
+            new NuvemshopCashbackReservationStore(db, rules, APP, clock, manager, entitlements);
 
     @BeforeEach
     void transaction() {
         when(manager.getTransaction(any())).thenReturn(tx);
         when(clock.instant()).thenAnswer(ignored -> time.get());
+        when(entitlements.allows(any(), any(Long.class), any())).thenReturn(true);
     }
 
     @Test
@@ -125,6 +127,18 @@ class NuvemshopCashbackReservationStoreTest {
         verify(db, never()).query(contains(BALANCE), anyMapper(), any(Object[].class));
         verify(db, never()).update(contains("INSERT INTO cashback_redemptions"), any(Object[].class));
         verifyNoInteractions(rules);
+    }
+
+    @Test
+    void withoutActiveEntitlementNoNewRedemptionIsEligible() {
+        activeInstallation();
+        when(entitlements.allows(APP, SHOP, NOW)).thenReturn(false);
+
+        assertThat(store.canRedeem(INTENT)).isFalse();
+        assertThat(store.quote(INTENT)).isEmpty();
+        assertThat(store.prepare(INTENT)).isEmpty();
+        verify(db, never()).query(contains(BALANCE), anyMapper(), any(Object[].class));
+        verify(db, never()).update(contains("INSERT INTO cashback_redemptions"), any(Object[].class));
     }
 
     @Test

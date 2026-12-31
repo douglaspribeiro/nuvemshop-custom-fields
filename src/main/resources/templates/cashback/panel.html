@@ -75,6 +75,21 @@
             <button type="submit" class="btn" th:text="#{cashback.refund.save}">Salvar</button>
         </form>
     </section>
+    <section class="panel" aria-labelledby="cashback-earn-on-redemption-title">
+        <h2 id="cashback-earn-on-redemption-title" th:text="#{cashback.earnOnRedemption.title}">Cashback sobre cashback</h2>
+        <form method="post" th:action="@{${earnOnRedemptionPath}}">
+            <input type="hidden" name="csrf" th:value="${refundPolicyCsrf}">
+            <label for="cashback-earn-on-redemption" th:text="#{cashback.earnOnRedemption.label}">Pedido pago com cashback gera novo cashback?</label>
+            <select id="cashback-earn-on-redemption" name="earn" aria-describedby="cashback-earn-on-redemption-help">
+                <option value="true" th:selected="${earnOnRedemption == true}"
+                        th:text="#{cashback.earnOnRedemption.yes}">Sim, gera novo cashback</option>
+                <option value="false" th:selected="${earnOnRedemption != true}"
+                        th:text="#{cashback.earnOnRedemption.no}">Não, não gera</option>
+            </select>
+            <p id="cashback-earn-on-redemption-help" th:text="#{cashback.earnOnRedemption.help}"></p>
+            <button type="submit" class="btn" th:text="#{cashback.earnOnRedemption.save}">Salvar</button>
+        </form>
+    </section>
     <th:block th:replace="~{cashback/management :: management}"></th:block>
     <th:block th:if="${cashbackCustomization != null}">
         <th:block th:replace="~{cashback/customization :: customization}"></th:block>

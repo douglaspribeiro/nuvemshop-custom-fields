@@ -13,8 +13,9 @@ import org.springframework.web.client.RestClient;
 @ConditionalOnProperty(name = {"cashback.oauth.enabled", "cashback.webhooks.enabled"}, havingValue = "true")
 class CashbackWebhookConfiguration {
     @Bean
-    CashbackLedger cashbackLedger(JdbcTemplate db, CashbackRules rules, CashbackOAuth oauth) {
-        return new CashbackLedger(db, rules, oauth.clientId());
+    CashbackLedger cashbackLedger(JdbcTemplate db, CashbackRules rules, CashbackOAuth oauth,
+                                  CashbackEntitlements entitlements) {
+        return new CashbackLedger(db, rules, oauth.clientId(), entitlements);
     }
 
     @Bean

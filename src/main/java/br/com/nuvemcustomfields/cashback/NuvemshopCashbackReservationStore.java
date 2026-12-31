@@ -42,14 +42,16 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
     private final CashbackRules rules;
     private final String app;
     private final Clock clock;
+    private final CashbackEntitlements entitlements;
     private final TransactionTemplate transactions;
 
     NuvemshopCashbackReservationStore(JdbcTemplate db, CashbackRules rules, String app, Clock clock,
-            PlatformTransactionManager manager) {
+            PlatformTransactionManager manager, CashbackEntitlements entitlements) {
         this.db = db;
         this.rules = rules;
         this.app = app;
         this.clock = clock;
+        this.entitlements = entitlements;
         transactions = new TransactionTemplate(manager);
         transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -197,7 +199,10 @@ final class NuvemshopCashbackReservationStore implements Store, CashbackRedempti
     }
 
     private Optional<Long> eligibleBuyer(Intent intent, Installation installation) {
-        if (!lockInstallation(installation)) {
+        // Novo resgate exige entitlement ativo da loja. Baixa e liberação de
+        // reserva já existente (consume/release) não passam por aqui.
+        if (!lockInstallation(installation)
+                || !entitlements.allows(app, installation.storeId(), now())) {
             return Optional.empty();
         }
         long buyer = NuvemshopCashbackOrders.legacyId(intent.buyer());

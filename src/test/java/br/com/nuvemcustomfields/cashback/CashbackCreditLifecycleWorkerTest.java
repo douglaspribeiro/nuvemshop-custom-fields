@@ -47,6 +47,7 @@ class CashbackCreditLifecycleWorkerTest {
                 .withPropertyValues("cashback.oauth.enabled=true", "cashback.webhooks.enabled=true")
                 .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
                 .withBean(CashbackRules.class, () -> mock(CashbackRules.class))
+                .withBean(CashbackEntitlements.class, () -> mock(CashbackEntitlements.class))
                 .withBean(CashbackOAuth.class, () -> oauth)
                 .withBean(NuvemshopProperties.class, () -> mock(NuvemshopProperties.class))
                 .withBean(RestClient.Builder.class, RestClient::builder);

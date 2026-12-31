@@ -100,6 +100,10 @@ cashback:
     enabled: ${CASHBACK_CREDITS_ENABLED:false}
   panel:
     enabled: ${CASHBACK_PANEL_ENABLED:false}
+  entitlement:
+    # Trial único por loja na primeira instalação; 0 desliga a concessão
+    # automática (paywall até concessão explícita). Ver docs/cashback-entitlement.md.
+    trial-days: ${CASHBACK_TRIAL_DAYS:14}
   notifications:
     enabled: ${CASHBACK_NOTIFICATIONS_ENABLED:false}
     suppression-ready: ${CASHBACK_NOTIFICATIONS_SUPPRESSION_READY:false}

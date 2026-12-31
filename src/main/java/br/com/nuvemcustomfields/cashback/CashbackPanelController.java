@@ -40,11 +40,12 @@ class CashbackPanelController {
     private final CashbackCustomization customization;
 
     private final CashbackRefundPolicy policies;
+    private final CashbackEarnOnRedemptionPolicy earnOnRedemption;
 
     CashbackPanelController(CashbackPanelAccess access, StoreRepository stores, CashbackOAuth oauth,
             CashbackRefundPolicy policies, CashbackOperatorSession operators,
             CashbackDashboard dashboard, CashbackRules rules, CashbackWallet wallet,
-            CashbackCustomization customization) {
+            CashbackCustomization customization, CashbackEarnOnRedemptionPolicy earnOnRedemption) {
         this.access = access;
         this.stores = stores;
         this.oauth = oauth;
@@ -54,6 +55,7 @@ class CashbackPanelController {
         this.wallet = wallet;
         this.operators = operators;
         this.customization = customization;
+        this.earnOnRedemption = earnOnRedemption;
     }
 
     @GetMapping(CashbackPanelAccess.PATH)
@@ -66,8 +68,12 @@ class CashbackPanelController {
         if (store == null) {
             return unavailable(response, model, decision);
         }
+        var installation = access.installation(store.getStoreId());
+        if (installation == null) {
+            return unavailable(response, model, CashbackPanelAccess.Decision.DENIED);
+        }
         model.addAttribute("store", store);
-        return panelView(request, session, access.installation(store.getStoreId()), response, model);
+        return panelView(request, session, installation, response, model);
     }
 
     @GetMapping(CashbackPanelAccess.OWN_PATH)
@@ -91,10 +97,11 @@ class CashbackPanelController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         long storeId = MerchantUiModelInterceptor.storeId(session);
-        if (stores.findActiveByStoreId(storeId).isEmpty()) {
+        var installation = access.installation(storeId);
+        if (installation == null || stores.findActiveByStoreId(storeId).isEmpty()) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
-        return save(access.installation(storeId), mode, CashbackPanelAccess.PATH);
+        return save(installation, mode, CashbackPanelAccess.PATH);
     }
 
     @PostMapping(CashbackPanelAccess.OWN_PATH + "/refund-policy")
@@ -107,6 +114,39 @@ class CashbackPanelController {
         }
         return save((CashbackOAuth.Installation) session.getAttribute(CashbackPanelAccess.SESSION_KEY),
                 mode, CashbackPanelAccess.OWN_PATH);
+    }
+
+    @PostMapping(CashbackPanelAccess.PATH + "/earn-on-redemption")
+    ResponseEntity<Void> saveEarnOnRedemption(HttpServletRequest request, @RequestParam String csrf,
+            @RequestParam boolean earn) {
+        var session = request.getSession(false);
+        if (!validCsrf(session, csrf) || access.check(session) != CashbackPanelAccess.Decision.ALLOWED) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        long storeId = MerchantUiModelInterceptor.storeId(session);
+        var installation = access.installation(storeId);
+        if (installation == null || stores.findActiveByStoreId(storeId).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        return saveEarn(installation, earn, CashbackPanelAccess.PATH);
+    }
+
+    @PostMapping(CashbackPanelAccess.OWN_PATH + "/earn-on-redemption")
+    ResponseEntity<Void> saveOwnEarnOnRedemption(HttpServletRequest request, @RequestParam String csrf,
+            @RequestParam boolean earn) {
+        var session = request.getSession(false);
+        if (!validCsrf(session, csrf) || !oauth.matchesOrigin(request.isSecure(), request.getServerName(),
+                request.getServerPort()) || access.checkOwnSession(session) != CashbackPanelAccess.Decision.ALLOWED) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        return saveEarn((CashbackOAuth.Installation) session.getAttribute(CashbackPanelAccess.SESSION_KEY),
+                earn, CashbackPanelAccess.OWN_PATH);
+    }
+
+    private ResponseEntity<Void> saveEarn(CashbackOAuth.Installation installation, boolean earn, String path) {
+        return earnOnRedemption.save(installation, earn)
+                ? ResponseEntity.status(HttpStatus.SEE_OTHER).location(URI.create(path)).build()
+                : ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     }
 
     private ResponseEntity<Void> save(CashbackOAuth.Installation installation, CashbackRefundPolicy.Mode mode,
@@ -123,6 +163,8 @@ class CashbackPanelController {
         model.addAttribute("refundPolicyCsrf", session.getAttribute(POLICY_CSRF));
         model.addAttribute("refundPolicyPath", path + "/refund-policy");
         model.addAttribute("refundPolicyMode", policies.current(installation));
+        model.addAttribute("earnOnRedemptionPath", path + "/earn-on-redemption");
+        model.addAttribute("earnOnRedemption", earnOnRedemption.current(installation));
     }
 
     private boolean validCsrf(HttpSession session, String csrf) {
@@ -356,8 +398,10 @@ class CashbackPanelController {
 
     private String unavailable(HttpServletResponse response, Model model, CashbackPanelAccess.Decision decision) {
         boolean temporary = decision == CashbackPanelAccess.Decision.UNAVAILABLE;
+        boolean paywall = decision == CashbackPanelAccess.Decision.PAYWALL;
         response.setStatus(temporary ? HttpServletResponse.SC_SERVICE_UNAVAILABLE : HttpServletResponse.SC_FORBIDDEN);
         model.addAttribute("cashbackPanelTemporary", temporary);
+        model.addAttribute("cashbackPanelPaywall", paywall);
         return "cashback/unavailable";
     }
 }

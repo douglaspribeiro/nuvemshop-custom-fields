@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
 import br.com.nuvemcustomfields.cashback.CashbackPanelProperties.OperatorCredential;
-import br.com.nuvemcustomfields.cashback.CashbackPanelProperties.TestSubscription;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -14,6 +13,9 @@ import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import java.util.Optional;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.mock.web.MockHttpSession;
@@ -24,15 +26,14 @@ class CashbackOperatorSessionTest {
 
     @Test
     void productionPropertyShapeBindsNamedCredentialsAndEnablesTheLoginForm() {
-        String prefix = "cashback.panel.test-subscriptions.991.";
+        String prefix = "cashback.panel.operators.991.credentials.ana.";
         var source = new MapConfigurationPropertySource(Map.of(
-                prefix + "client-id", "721", prefix + "generation", "2",
-                prefix + "valid-until", NOW.plusSeconds(7200).toString(),
-                prefix + "wallet-adjustments", "true",
-                prefix + "operators.ana.digest", credential("ana", NOW.plusSeconds(3600)).digest(),
-                prefix + "operators.ana.valid-until", NOW.plusSeconds(3600).toString()));
+                "cashback.panel.enabled", "true",
+                prefix + "digest", credential("ana", NOW.plusSeconds(3600)).digest(),
+                prefix + "valid-until", NOW.plusSeconds(3600).toString()));
         var properties = new Binder(source).bind("cashback.panel", CashbackPanelProperties.class).get();
-        var sessions = new CashbackOperatorSession(properties, Clock.fixed(NOW, ZoneOffset.UTC));
+        var sessions = new CashbackOperatorSession(properties, entitlementsAt(NOW),
+                Clock.fixed(NOW, ZoneOffset.UTC));
         assertThat(sessions.configured(SCOPE)).isTrue();
         assertThat(sessions.authenticate(new MockHttpSession(), SCOPE, "ana", key("ana"))).isTrue();
     }
@@ -103,8 +104,19 @@ class CashbackOperatorSessionTest {
     }
 
     private static CashbackOperatorSession create(Instant now, Map<String, OperatorCredential> credentials) {
-        var subscription = new TestSubscription("721", 2, NOW.plusSeconds(7200), true, credentials);
-        return new CashbackOperatorSession(new CashbackPanelProperties(true, Map.of(991L, subscription)),
-                Clock.fixed(now, ZoneOffset.UTC));
+        var operators = new CashbackPanelProperties.StoreOperators(credentials);
+        return new CashbackOperatorSession(new CashbackPanelProperties(true, Map.of(991L, operators)),
+                entitlementsAt(now), Clock.fixed(now, ZoneOffset.UTC));
+    }
+
+    // Entitlement ativo com ajustes habilitados, só para a geração vigente.
+    private static CashbackEntitlements entitlementsAt(Instant now) {
+        var entitlements = mock(CashbackEntitlements.class);
+        when(entitlements.isCurrentInstallation(SCOPE)).thenReturn(true);
+        var entitlement = new CashbackEntitlements.Entitlement("721", 991,
+                CashbackEntitlements.State.COURTESY, null, null, null, null, true,
+                NOW.minusSeconds(3600), NOW.plusSeconds(7200), null, null, "MANUAL_COURTESY", 2L);
+        when(entitlements.activeAt("721", 991L, now)).thenReturn(Optional.of(entitlement));
+        return entitlements;
     }
 }
