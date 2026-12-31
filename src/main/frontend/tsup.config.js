@@ -29,6 +29,14 @@ const sdk = {
   define: {
     __APP_ORIGIN__: JSON.stringify(APP_ORIGIN),
     __SCRIPT_BUILD_TIME__: JSON.stringify(BUILD_TIME),
+    // Cashback resgate (etapa 2b): desligado por padrao (fail-closed).
+    // Habilitar exige rebuild com as tres variaveis:
+    //   CASHBACK_CHECKOUT_ENABLED=true
+    //   CASHBACK_APP_ID=<id do app cashback no Partner>
+    //   CASHBACK_API_BASE=https://<origem da API>  (sem barra final)
+    __CASHBACK_CHECKOUT_ENABLED__: JSON.stringify(process.env.CASHBACK_CHECKOUT_ENABLED === "true"),
+    __CASHBACK_APP_ID__: JSON.stringify(process.env.CASHBACK_APP_ID ?? ""),
+    __CASHBACK_API_BASE__: JSON.stringify(process.env.CASHBACK_API_BASE ?? ""),
   },
   esbuildOptions(options) {
     options.alias = {

@@ -13,12 +13,19 @@ final class CashbackOrderWorker {
     private final CashbackOrderSource source;
     private final Clock clock;
     private final boolean creditsEnabled;
+    private final CashbackCheckoutSettlementService checkoutSettlement;
 
     CashbackOrderWorker(CashbackOrderQueue queue, CashbackOrderSource source, Clock clock, boolean creditsEnabled) {
+        this(queue, source, clock, creditsEnabled, null);
+    }
+
+    CashbackOrderWorker(CashbackOrderQueue queue, CashbackOrderSource source, Clock clock, boolean creditsEnabled,
+            CashbackCheckoutSettlementService checkoutSettlement) {
         this.queue = queue;
         this.source = source;
         this.clock = clock;
         this.creditsEnabled = creditsEnabled;
+        this.checkoutSettlement = checkoutSettlement;
     }
 
     @Scheduled(fixedDelay = 1000, initialDelay = 1000)
@@ -67,6 +74,16 @@ final class CashbackOrderWorker {
         } catch (CashbackOrderSource.Unavailable ex) {
             queue.finish(job, null, ex.failure());
             return;
+        }
+        // Baixa do resgate (etapa 2b): associa pedido↔reserva pelo cupom em order/paid,
+        // cancelamento/void e pagamento tardio. Falha transitória reprocessa o job inteiro.
+        if (checkoutSettlement != null) {
+            try {
+                checkoutSettlement.onOrder(job.store(), job.order());
+            } catch (CashbackCheckoutSettlementService.Unavailable | org.springframework.dao.DataAccessException ex) {
+                queue.finish(job, null, new Failure("REDEMPTION_SETTLEMENT_UNAVAILABLE", true, null));
+                return;
+            }
         }
         if (creditsEnabled) {
             queue.finish(job, reading.snapshot(), null, reading.credit());

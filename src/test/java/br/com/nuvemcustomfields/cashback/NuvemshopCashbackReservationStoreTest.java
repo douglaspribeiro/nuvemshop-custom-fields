@@ -102,7 +102,7 @@ class NuvemshopCashbackReservationStoreTest {
                 anyMapper(), eq(APP), eq(SHOP), eq(GENERATION), eq(BUYER), eq("BRL"), eq(TIME));
         calls.verify(db).update(contains("INSERT INTO cashback_redemptions"), eq(APP), eq(SHOP), eq(GENERATION),
                 eq(REQUEST.toString()), eq(BUYER), eq("BRL"), any(byte[].class), any(byte[].class),
-                eq(amount("20")), eq(amount("100")), eq(EXPIRES_AT));
+                eq(amount("20")), eq(amount("100")), eq(EXPIRES_AT), eq(TIME));
         calls.verify(db).update(contains("INSERT INTO cashback_redemption_allocations"), eq(APP), eq(SHOP),
                 eq(GENERATION), eq(REQUEST.toString()), eq(82L), eq(amount("20")));
         calls.verify(manager).commit(tx);
@@ -336,15 +336,14 @@ class NuvemshopCashbackReservationStoreTest {
         var older = debitRow(90, "12", "12");
         var newer = debitRow(82, "8", "16");
         when(db.query(argThat(sql -> sql != null && sql.contains("ORDER BY c.expires_at, c.order_id FOR UPDATE")),
-                anyMapper(), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()), eq(BUYER), eq("BRL"),
-                eq(paidAt), eq(paidAt))).thenAnswer(call -> {
+                anyMapper(), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()), eq(BUYER), eq("BRL"))).thenAnswer(call -> {
                     RowMapper<?> mapper = call.getArgument(1);
                     return List.of(mapper.mapRow(older, 0), mapper.mapRow(newer, 1));
                 });
         when(db.update(contains("remaining_amount = remaining_amount - ?"), any(BigDecimal.class),
                 eq(APP), eq(SHOP), eq(GENERATION), any(Long.class), any(BigDecimal.class))).thenReturn(1);
         var observed = LocalDateTime.ofInstant(observedAt, ZoneOffset.UTC);
-        when(db.update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")), eq(true),
+        when(db.update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")),
                 eq(observed), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()))).thenReturn(1);
 
         assertThat(store.consume(payment, observedAt)).isEqualTo(CONSUMED);
@@ -355,13 +354,13 @@ class NuvemshopCashbackReservationStoreTest {
                 eq(amount("12")), eq(APP), eq(SHOP), eq(GENERATION), eq(90L), eq(amount("12")));
         calls.verify(db).update(contains("remaining_amount = remaining_amount - ?"),
                 eq(amount("8")), eq(APP), eq(SHOP), eq(GENERATION), eq(82L), eq(amount("8")));
-        calls.verify(db).update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")), eq(true),
+        calls.verify(db).update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")),
                 eq(observed), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()));
         calls.verify(manager).commit(tx);
 
         storedReservation("CONSUMED", "coupon", observedAt);
         assertThat(store.consume(payment, observedAt)).isEqualTo(ALREADY_SETTLED);
-        verify(db).update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")), eq(true),
+        verify(db).update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")),
                 eq(observed), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()));
     }
 
@@ -379,15 +378,14 @@ class NuvemshopCashbackReservationStoreTest {
 
         var credit = debitRow(90, "20", "30");
         when(db.query(contains("ORDER BY c.expires_at, c.order_id FOR UPDATE"),
-                anyMapper(), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()), eq(BUYER), eq("BRL"),
-                eq(TIME), eq(TIME))).thenAnswer(call -> List.of(((RowMapper<?>) call.getArgument(1)).mapRow(credit, 0)));
+                anyMapper(), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()), eq(BUYER), eq("BRL"))).thenAnswer(call -> List.of(((RowMapper<?>) call.getArgument(1)).mapRow(credit, 0)));
         when(db.update(contains("remaining_amount = remaining_amount - ?"), eq(amount("20")),
                 eq(APP), eq(SHOP), eq(GENERATION), eq(90L), eq(amount("20")))).thenAnswer(ignored -> {
                     updating.countDown();
                     assertThat(secondStarted.await(5, TimeUnit.SECONDS)).isTrue();
                     return 1;
                 });
-        when(db.update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")), eq(true),
+        when(db.update(contains("SET state = 'CONSUMED'"), eq(211L), eq(amount("80")),
                 eq(TIME), eq(APP), eq(SHOP), eq(GENERATION), eq(REQUEST.toString()))).thenAnswer(ignored -> {
                     state.set("CONSUMED");
                     return 1;
@@ -466,8 +464,7 @@ class NuvemshopCashbackReservationStoreTest {
     }
 
     private static Paid payment(String coupon, Instant paidAt) {
-        return new Paid(KEY, "211", "80", "cart", "session", coupon, BRL, amount("100"), amount("20"),
-                amount("80"), true, paidAt);
+        return new Paid(KEY, "211", "80", null, coupon, null, BRL, amount("20"), amount("80"), paidAt, null);
     }
 
     private static ResultSet debitRow(long order, String debit, String remaining) throws SQLException {

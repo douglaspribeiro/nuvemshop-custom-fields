@@ -31,11 +31,12 @@ class CashbackWebhookConfiguration {
     @Bean
     CashbackOrderWorker cashbackOrderWorker(CashbackOrderQueue queue, CashbackOAuth oauth,
             RestClient.Builder client, NuvemshopProperties nuvemshop,
-            @Value("${cashback.credits.enabled:false}") boolean creditsEnabled) {
+            @Value("${cashback.credits.enabled:false}") boolean creditsEnabled,
+            org.springframework.beans.factory.ObjectProvider<CashbackCheckoutSettlementService> settlement) {
         var clock = Clock.systemUTC();
         var source = new NuvemshopCashbackOrders(oauth, CashbackOAuthConfiguration.boundedClient(
                 client.clone().defaultHeader("User-Agent", nuvemshop.userAgent())), clock);
-        return new CashbackOrderWorker(queue, source, clock, creditsEnabled);
+        return new CashbackOrderWorker(queue, source, clock, creditsEnabled, settlement.getIfAvailable());
     }
 
     @Bean

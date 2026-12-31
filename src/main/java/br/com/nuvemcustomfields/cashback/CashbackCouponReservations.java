@@ -5,6 +5,7 @@ import br.com.nuvemcustomfields.cashback.CashbackPlatform.Shop;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -314,6 +315,11 @@ final class CashbackCouponReservations {
 
     // Credits arrive locked, in expiration order, with existing holds already deducted.
     static Optional<Plan> plan(Intent intent, CashbackRules.Settings rule, Instant now, List<Credit> credits) {
+        return plan(intent, rule, now, credits, Duration.ofHours(24));
+    }
+
+    static Optional<Plan> plan(Intent intent, CashbackRules.Settings rule, Instant now, List<Credit> credits,
+            Duration ttl) {
         if (intent.requested().signum() <= 0 || !rule.currency().equals(intent.currency())) {
             return Optional.empty();
         }
@@ -324,7 +330,7 @@ final class CashbackCouponReservations {
         }
 
         var remaining = intent.requested();
-        var expiry = now.plus(24, ChronoUnit.HOURS);
+        var expiry = now.plus(ttl);
         var allocations = new ArrayList<Allocation>();
         for (var credit : credits) {
             if (credit.available().signum() <= 0 || !credit.expiresAt().isAfter(now)) {
@@ -374,7 +380,11 @@ final class CashbackCouponReservations {
     }
 
     interface Platform {
-        // Only true if the platform enforces these terms, including buyer/session binding.
+        // Best-effort (spike 2a): the platform does NOT bind the coupon to buyer/session/cart and
+        // application is not atomic against cart revisions. True only means the adapter can issue a
+        // single-use absolute coupon with minimum base and short validity; the layers around it
+        // (secret long code, email check on settlement, pilot caps, grace window, REVIEW on any
+        // divergence) carry the risk the platform does not eliminate.
         boolean supports(Shop shop);
         Optional<Intent> verify(Shop shop, String checkoutProof);
         Store store();
@@ -433,6 +443,8 @@ final class CashbackCouponReservations {
     sealed interface Issue permits Issued, NoCoupon, Unknown {}
     record Issued(String coupon, Terms terms) implements Issue {}
     // Definitive failure: issuance for this key has been sealed, with no coupon or pending use.
+    // Definitive failure: issuance for this key has been sealed, with no coupon or pending use.
+    // A best-effort adapter that cannot prove sealing must return Unknown instead.
     record NoCoupon() implements Issue {}
     record Unknown() implements Issue {}
     static final class CouponUnavailable extends RuntimeException {}
