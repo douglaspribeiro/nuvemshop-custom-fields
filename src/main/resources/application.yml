@@ -103,6 +103,28 @@ cashback:
   notifications:
     enabled: ${CASHBACK_NOTIFICATIONS_ENABLED:false}
     suppression-ready: ${CASHBACK_NOTIFICATIONS_SUPPRESSION_READY:false}
+    # Remetente verificado por mercado (identidade SES própria do cashback,
+    # nunca emprestada de outro mercado nem do e-mail da loja).
+    senders:
+      BR: ${CASHBACK_NOTIFICATIONS_SENDER_BR:}
+      MX: ${CASHBACK_NOTIFICATIONS_SENDER_MX:}
+      AR: ${CASHBACK_NOTIFICATIONS_SENDER_AR:}
+      CO: ${CASHBACK_NOTIFICATIONS_SENDER_CO:}
+      CL: ${CASHBACK_NOTIFICATIONS_SENDER_CL:}
+      PE: ${CASHBACK_NOTIFICATIONS_SENDER_PE:}
+    # Transporte SES dedicado aos e-mails do comprador. Desligado por padrão;
+    # habilitar sem configuração completa falha na subida (fail-closed).
+    ses:
+      enabled: ${CASHBACK_NOTIFICATIONS_SES_ENABLED:false}
+      host: ${CASHBACK_NOTIFICATIONS_SES_HOST:}
+      port: ${CASHBACK_NOTIFICATIONS_SES_PORT:587}
+      username: ${CASHBACK_NOTIFICATIONS_SES_USERNAME:}
+      password: ${CASHBACK_NOTIFICATIONS_SES_PASSWORD:}
+      configuration-set: ${CASHBACK_NOTIFICATIONS_SES_CONFIGURATION_SET:}
+      public-origin: ${CASHBACK_NOTIFICATIONS_PUBLIC_ORIGIN:}
+      connection-timeout-ms: ${CASHBACK_NOTIFICATIONS_SES_CONNECTION_TIMEOUT_MS:5000}
+      read-timeout-ms: ${CASHBACK_NOTIFICATIONS_SES_READ_TIMEOUT_MS:10000}
+      write-timeout-ms: ${CASHBACK_NOTIFICATIONS_SES_WRITE_TIMEOUT_MS:10000}
 
 nuvemshop:
   client-id: ${NUVEMSHOP_CLIENT_ID:}

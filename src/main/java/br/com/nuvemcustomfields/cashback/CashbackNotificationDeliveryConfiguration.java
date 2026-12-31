@@ -31,7 +31,17 @@ class CashbackNotificationDeliveryConfiguration {
     @ConfigurationProperties(prefix = "cashback.notifications")
     record Senders(Map<String, String> senders) {
         Senders {
-            senders = senders == null ? Map.of() : Map.copyOf(senders);
+            // Blank entries (unset per-market env vars) mean "no sender for
+            // that market" and must not poison the markets that are set.
+            var configured = new java.util.HashMap<String, String>();
+            if (senders != null) {
+                senders.forEach((market, sender) -> {
+                    if (sender != null && !sender.isBlank()) {
+                        configured.put(market, sender.strip());
+                    }
+                });
+            }
+            senders = Map.copyOf(configured);
         }
     }
 }
