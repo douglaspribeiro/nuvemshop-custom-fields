@@ -2,6 +2,7 @@ import { Button, Image, Link, Select, Text } from "@tiendanube/nube-sdk-jsx";
 import type { NubeComponent, NubeSDK, NubeSDKState } from "@tiendanube/nube-sdk-types";
 
 import {createBanner} from "./banner";
+import {readableForeground} from "./contrast";
 import {pageEvents, reportEvent} from "./telemetry";
 
 declare const __APP_ORIGIN__: string;
@@ -25,11 +26,13 @@ function copy(locale: string) {
     return locale.startsWith("es") ? {
         from: "Desde", variant: "Variante", choose: "Seleccionar", native: "Ver opciones del producto", add: "Agregar complemento",
         adding: "Agregando…", added: "Complemento agregado", review: "Revisa el carrito para confirmar la inclusión.",
-        cart: "Ver carrito",
+        cart: "Ver carrito", chooseFirst: "Selecciona una variante para agregar el complemento.",
+        unavailable: "Complemento no disponible en este momento.",
     } : {
         from: "A partir de", variant: "Variante", choose: "Selecionar", native: "Ver opções do produto", add: "Adicionar complemento",
         adding: "Adicionando…", added: "Complemento adicionado", review: "Confira a sacola para confirmar a inclusão.",
-        cart: "Ver sacola",
+        cart: "Ver sacola", chooseFirst: "Selecione uma variante para adicionar o complemento.",
+        unavailable: "Complemento indisponível no momento.",
     };
 }
 
@@ -86,21 +89,23 @@ export function App(nube: NubeSDK) {
                 const variant = offer.chooseVariant ? offer.variants.find(item => item.id === chosen.get(offer.campaignId))
                     : offer.variants[0];
                 const format = new Intl.NumberFormat(offer.locale, { style: "currency", currency: offer.currency });
-                const price = variant ? format.format(Number(variant.price)) :
-                    `${label.from} ${format.format(Math.min(...offer.variants.map(item => Number(item.price))))}`;
+                const prices = offer.variants.map(item => Number(item.price)).filter(Number.isFinite);
+                const price = variant && Number.isFinite(Number(variant.price)) ? format.format(Number(variant.price)) :
+                    prices.length ? `${label.from} ${format.format(Math.min(...prices))}` : undefined;
+                const foreground = readableForeground(offer.background, offer.foreground);
                 const outcome = outcomes.get(outcomeKey(offer));
                 const children: NubeComponent[] = [
-                    <Text heading={3} color={offer.foreground}>{offer.title}</Text>,
-                    <Text color={offer.foreground}>{offer.message}</Text>,
-                    <Text color={offer.foreground}>{offer.name}</Text>,
+                    <Text heading={3} color={foreground}>{offer.title}</Text>,
+                    <Text color={foreground}>{offer.message}</Text>,
+                    <Text color={foreground}>{offer.name}</Text>,
                 ];
                 if (offer.image) children.push(<Image src={new URL(offer.image, __APP_ORIGIN__).href} alt="" width={64} height={64} />);
-                children.push(<Text color={offer.foreground}>{price}</Text>);
+                children.push(<Text color={foreground}>{price ?? label.unavailable}</Text>);
                 if (offer.nativeSelection) {
                     if (/^\/(?![/\\])/.test(offer.productPath)) {
                         const path = offer.productPath as `/${string}`;
                         if (typeof nube.getBrowserAPIs === "function") {
-                            children.push(<Button id={`vc-native-${offer.campaignId}`} variant="link" onClick={() => {
+                            children.push(<Button id={`vc-native-${offer.campaignId}`} variant="link" style={{minHeight: "44px"}} onClick={() => {
                                 if (!hasAccess() || !offers.includes(offer) || pageKey(nube.getState()) !== key) return;
                                 report(offer.campaignId, "CLICK");
                                 nube.getBrowserAPIs().navigate(path);
@@ -121,10 +126,13 @@ export function App(nube: NubeSDK) {
                             render();
                         }} />);
                     if (outcome) {
-                        children.push(<Text color={offer.foreground}>{label[outcome]}</Text>,
-                            <Button onClick={() => nube.send("cart:open")}>{label.cart}</Button>);
+                        children.push(<Text color={foreground}>{label[outcome]}</Text>,
+                            <Button style={{minHeight: "44px"}} onClick={() => nube.send("cart:open")}>{label.cart}</Button>);
                     } else {
-                        children.push(<Button disabled={!variant || !!pending} onClick={() => add(offer, variant)}>
+                        if (offer.chooseVariant && !variant && price) {
+                            children.push(<Text color={foreground}>{label.chooseFirst}</Text>);
+                        }
+                        children.push(<Button style={{minHeight: "44px"}} disabled={!variant || !!pending} onClick={() => add(offer, variant)}>
                             {pending?.offer === offer ? label.adding : label.add}
                         </Button>);
                     }

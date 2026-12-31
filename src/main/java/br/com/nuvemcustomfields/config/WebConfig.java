@@ -18,15 +18,21 @@ public class WebConfig implements WebMvcConfigurer {
     private final BackofficeSessionInterceptor backofficeSessionInterceptor;
     private final ProductComplementsAccessInterceptor productComplementsAccessInterceptor;
     private final MerchantUiModelInterceptor merchantUiModelInterceptor;
+    private final AdminCsrfInterceptor adminCsrfInterceptor;
+    private final ActuatorProtectionInterceptor actuatorProtectionInterceptor;
 
     public WebConfig(AdminSessionInterceptor adminSessionInterceptor, BackofficeSessionInterceptor backofficeSessionInterceptor,
                      UserJourneyAuditInterceptor journeyAudit, ProductComplementsAccessInterceptor productComplementsAccessInterceptor,
-                     MerchantUiModelInterceptor merchantUiModelInterceptor) {
+                     MerchantUiModelInterceptor merchantUiModelInterceptor,
+                     AdminCsrfInterceptor adminCsrfInterceptor,
+                     ActuatorProtectionInterceptor actuatorProtectionInterceptor) {
         this.journeyAudit = journeyAudit;
         this.adminSessionInterceptor = adminSessionInterceptor;
         this.backofficeSessionInterceptor = backofficeSessionInterceptor;
         this.productComplementsAccessInterceptor = productComplementsAccessInterceptor;
         this.merchantUiModelInterceptor = merchantUiModelInterceptor;
+        this.adminCsrfInterceptor = adminCsrfInterceptor;
+        this.actuatorProtectionInterceptor = actuatorProtectionInterceptor;
     }
 
     @Override
@@ -35,6 +41,11 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(backofficeSessionInterceptor);
         registry.addInterceptor(journeyAudit)
                 .addPathPatterns("/admin/**", "/oauth/callback", "/support", "/support/", "/support/tickets/**");
+        registry.addInterceptor(adminCsrfInterceptor)
+                .addPathPatterns("/admin/**")
+                .excludePathPatterns("/admin/embedded", "/admin/nexo/session", "/admin/nexo/open-tab");
+        registry.addInterceptor(actuatorProtectionInterceptor)
+                .addPathPatterns("/actuator/metrics", "/actuator/metrics/**", "/actuator/prometheus");
         registry.addInterceptor(adminSessionInterceptor)
                 .addPathPatterns("/admin/**")
                 .excludePathPatterns("/admin/embedded", "/admin/nexo/session", "/admin/nexo/open-tab");

@@ -109,3 +109,21 @@ it('previews the contextual banner with its link label, end and declared shippin
     expect(banner.hidden).toBe(true);
     expect(field('bannerEnds').disabled).toBe(true);
 });
+
+it('warns and adjusts the preview text color when contrast is too low', () => {
+    const { doc, form, preview } = openPreview();
+    const background = form.elements.namedItem('background') as HTMLInputElement;
+    const foreground = form.elements.namedItem('foreground') as HTMLInputElement;
+    const warning = doc.querySelector<HTMLElement>('#conversion-contrast-warning')!;
+
+    background.value = '#ffffff';
+    foreground.value = '#eeeeee';
+    form.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    expect(warning.hidden).toBe(false);
+    expect(preview.style.getPropertyValue('--preview-fg')).toBe('#000000');
+
+    foreground.value = '#111111';
+    form.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    expect(warning.hidden).toBe(true);
+    expect(preview.style.getPropertyValue('--preview-fg')).toBe('#111111');
+});

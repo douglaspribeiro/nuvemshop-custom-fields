@@ -103,6 +103,34 @@ public class OperatorAccounts {
                 OPERATOR, id).stream().findFirst().orElse(null);
     }
 
+    public long count() {
+        Long total = jdbc.queryForObject("select count(*) from backoffice_operators", Long.class);
+        return total == null ? 0 : total;
+    }
+
+    /**
+     * Creates the first ADMIN from deployment configuration, only while no
+     * operator exists. Never overwrites or resets an existing account, so the
+     * bootstrap variables can stay set (or be removed) after first boot.
+     */
+    @Transactional
+    public boolean bootstrapAdmin(String input, String password) {
+        if (count() > 0) return false;
+        String username = normalize(input);
+        if (!validUsername(username)) throw new IllegalArgumentException("Informe um nome de operador válido.");
+        String hash = OperatorPasswords.hash(username, password);
+        try {
+            jdbc.update("insert into backoffice_operators (username, password_hash, role) values (?, ?, 'ADMIN')",
+                    username, hash);
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            return false;
+        }
+        Long id = jdbc.queryForObject("select id from backoffice_operators where username = ?", Long.class, username);
+        audit(id, "OPERATOR_BOOTSTRAP", "operator:" + id, "SUCCESS");
+        LOGGER.info("backoffice.bootstrap.admin_created username={}", username);
+        return true;
+    }
+
     public List<Operator> list() {
         return jdbc.query("select " + ACCOUNT_COLUMNS + " from backoffice_operators order by username", OPERATOR);
     }

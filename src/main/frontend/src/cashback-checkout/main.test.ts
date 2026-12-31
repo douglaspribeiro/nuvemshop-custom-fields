@@ -95,7 +95,7 @@ describe("Checkout Cashback", () => {
     f.quote.mockResolvedValue({ ...QUOTE, widgetColor: "#EEEEEE" });
     f.start();
     await vi.waitFor(() => expect(f.button("Usar cashback").style)
-      .toEqual({ backgroundColor: "#EEEEEE", color: "#000000" }));
+      .toEqual({ backgroundColor: "#EEEEEE", color: "#000000", minHeight: "44px" }));
   });
 
   it("waits for an authorized quote, shows the amounts, and applies only on click", async () => {

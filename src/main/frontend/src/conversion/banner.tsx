@@ -1,6 +1,7 @@
 import {Link, Text} from "@tiendanube/nube-sdk-jsx";
 import type {NubeComponent, NubeSDK, NubeSDKState} from "@tiendanube/nube-sdk-types";
 
+import {readableForeground} from "./contrast";
 import {bannerLink, pageEvents} from "./telemetry";
 
 declare const __APP_ORIGIN__: string;
@@ -69,12 +70,13 @@ export function createBanner(nube: NubeSDK) {
         const next = JSON.stringify([active, countdown, locale]);
         if (snapshot !== next) {
             const spanish = locale.startsWith("es");
+            const foreground = readableForeground(active.background, active.foreground);
             const children: NubeComponent[] = [
-                <Text heading={3} color={active.foreground}>{active.title}</Text>,
-                <Text color={active.foreground}>{active.message}</Text>,
+                <Text heading={3} color={foreground}>{active.title}</Text>,
+                <Text color={foreground}>{active.message}</Text>,
             ];
             if (active.shippingCondition) {
-                children.push(<Text color={active.foreground}>
+                children.push(<Text color={foreground}>
                     {`${spanish ? "Envío gratis" : "Frete grátis"} · ${active.shippingCondition}`}
                 </Text>);
             }
@@ -85,11 +87,11 @@ export function createBanner(nube: NubeSDK) {
                 }
                 const destination = bannerLink(page, active.id, clickIds.get(active.id) ?? "", href);
                 children.push(<Link href={destination} style={{
-                    color: active.foreground, textDecoration: "underline", minHeight: "44px",
+                    color: foreground, textDecoration: "underline", minHeight: "44px",
                 }}>{active.linkLabel}</Link>);
             }
             // No live announcements on each countdown update.
-            if (countdown) children.push(<Text color={active.foreground}>{countdown}</Text>);
+            if (countdown) children.push(<Text color={foreground}>{countdown}</Text>);
             nube.render(SLOT, {
                 type: "col", id: "wzhub-conversion-banner", gap: 8,
                 style: {backgroundColor: active.background, padding: "12px", borderRadius: "8px",

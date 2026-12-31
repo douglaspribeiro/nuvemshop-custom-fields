@@ -728,7 +728,13 @@
     }
 
     function isAppOrigin(origin) {
-        return origin === appOrigin || origin.indexOf("localhost") !== -1;
+        if (origin === appOrigin) return true;
+        try {
+            const hostname = new URL(origin).hostname;
+            return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+        } catch (error) {
+            return false;
+        }
     }
 
     function getStoreId() {

@@ -25,7 +25,7 @@ export function CashbackCheckoutView({ view, locale, amounts, widgetColor, onUse
     case "error":
       components.push(
         <Text key="cashback-error">{copy.error}</Text>,
-        <Button key="cashback-retry" variant="secondary" width="100%" onClick={onRetry}>{copy.retry}</Button>,
+        <Button key="cashback-retry" variant="secondary" width="100%" style={{ minHeight: "44px" }} onClick={onRetry}>{copy.retry}</Button>,
       );
       break;
     case "ready":
@@ -36,7 +36,7 @@ export function CashbackCheckoutView({ view, locale, amounts, widgetColor, onUse
     case "confirm":
       components.push(
         <Text key="cashback-confirm">{copy.confirmation}</Text>,
-        <Button key="cashback-keep" variant="secondary" width="100%" onClick={onKeep}>{copy.keep}</Button>,
+        <Button key="cashback-keep" variant="secondary" width="100%" style={{ minHeight: "44px" }} onClick={onKeep}>{copy.keep}</Button>,
       );
       break;
     case "applied":
@@ -45,7 +45,7 @@ export function CashbackCheckoutView({ view, locale, amounts, widgetColor, onUse
   }
   if (canUse && (view === "ready" || view === "confirm" || view === "applying")) {
     components.push(
-      <Button key="cashback-use" variant="primary" width="100%" style={widgetButtonStyle(widgetColor)} disabled={view === "applying"} onClick={onUse}>
+      <Button key="cashback-use" variant="primary" width="100%" style={{ ...widgetButtonStyle(widgetColor), minHeight: "44px" }} disabled={view === "applying"} onClick={onUse}>
         {view === "confirm" ? copy.replace : view === "applying" ? copy.applying : copy.use}
       </Button>,
     );

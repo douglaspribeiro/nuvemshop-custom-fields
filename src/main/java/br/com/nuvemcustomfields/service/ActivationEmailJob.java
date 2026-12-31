@@ -202,13 +202,18 @@ public class ActivationEmailJob {
         if (dryRun) {
             event.simulated(); log.info("nc39.email.simulated store_id={} step={}", store.getStoreId(), event.getStep()); return null;
         }
+        if (!StoreAdminEmailService.validRecipient(store.getStoreEmail())) {
+            suppress(event, "invalid_recipient");
+            return null;
+        }
+        var copy = templates.copy(event.getStep(), store.getStoreCountryCode(), store.getStoreName());
+        String unsubscribeUrl = protection.prepare(event, store.getStoreEmail());
+        // Reserve only after validation/preparation, so a pre-SMTP failure can retry (NC-61).
         if (onceGuard != null && !onceGuard.tryReserve(
                 store.getStoreId(), EmailDispatchGuardService.activationType(event.getStep()), "activation:" + event.getId())) {
             suppress(event, "already_contacted");
             return null;
         }
-        var copy = templates.copy(event.getStep(), store.getStoreCountryCode(), store.getStoreName());
-        String unsubscribeUrl = protection.prepare(event, store.getStoreEmail());
         event.templateVersion(VERSION);
         event.claim();
         outbox.saveAndFlush(event); // Committed by REQUIRES_NEW before any SMTP call.

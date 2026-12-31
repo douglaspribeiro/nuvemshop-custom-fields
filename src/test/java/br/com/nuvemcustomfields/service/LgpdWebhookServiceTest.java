@@ -43,7 +43,7 @@ class LgpdWebhookServiceTest {
         );
         assertThat(message.getValue())
                 .contains("Pedido recebido: Exclusao dos dados do cliente")
-                .contains("nao persiste dados pessoais")
+                .contains("tratamento manual")
                 .doesNotContain("456")
                 .doesNotContain("cliente@example.com");
     }

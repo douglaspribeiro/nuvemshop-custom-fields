@@ -10,7 +10,7 @@ spring:
   datasource:
     url: ${MYSQL_URL:jdbc:mysql://${DB_HOST}:${DB_PORT:3306}/${DB_NAME:app-custom-fields}?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&cachePrepStmts=true&prepStmtCacheSize=250&prepStmtCacheSqlLimit=2048&serverTimezone=America/Sao_Paulo}
     username: ${DB_USER:${MYSQL_USER:}}
-    password: ${DB_PASSWORD:${MYSQL_PASS:}}
+    password: ${DB_PASSWORD:}}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -38,6 +38,12 @@ app:
 # Configuração inválida não libera nenhuma exceção.
 features:
   allowed: ${FEATURES_ALLOWED:5538394:apps-menu,5538394:product-complements,5538394:merchant-interface-preview}
+
+backoffice:
+  bootstrap:
+    # First ADMIN, created only while backoffice_operators is empty.
+    username: ${BACKOFFICE_BOOTSTRAP_USERNAME:}
+    password: ${BACKOFFICE_BOOTSTRAP_PASSWORD:}
 
 production:
   operator-access-enabled: ${PRODUCTION_OPERATOR_ACCESS_ENABLED:false}
@@ -69,6 +75,7 @@ server:
     use-relative-redirects: true
 
 management:
+  actuator-token: ${ACTUATOR_TOKEN:}
   # Este endpoint deve ficar acessivel somente ao Prometheus (rede interna/proxy).
   endpoints:
     web:
@@ -98,8 +105,8 @@ cashback:
     suppression-ready: ${CASHBACK_NOTIFICATIONS_SUPPRESSION_READY:false}
 
 nuvemshop:
-  client-id: ${NUVEMSHOP_CLIENT_ID:change-me}
-  client-secret: ${NUVEMSHOP_CLIENT_SECRET:change-me}
+  client-id: ${NUVEMSHOP_CLIENT_ID:}
+  client-secret: ${NUVEMSHOP_CLIENT_SECRET:}
   redirect-uri: ${NUVEMSHOP_REDIRECT_URI:http://localhost:8080/oauth/callback}
   auth-url: ${NUVEMSHOP_AUTH_URL:https://www.nuvemshop.com.br/apps/{clientId}/authorize}
   token-url: ${NUVEMSHOP_TOKEN_URL:https://www.nuvemshop.com.br/apps/authorize/token}

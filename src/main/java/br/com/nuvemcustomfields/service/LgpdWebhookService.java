@@ -45,7 +45,7 @@ public class LgpdWebhookService {
                     + ". A solicitação foi processada no Avise-me.");
             return;
         }
-        String message = "Pedido recebido: %s%n%nO aplicativo nao persiste dados pessoais de compradores nem o conteudo dos pedidos."
+        String message = "Pedido recebido: %s%n%nA solicitacao foi registrada para tratamento manual: localizar os dados do titular nos recursos ativos da loja (incluindo uploads, cashback e producao, quando aplicavel) e responder/excluir conforme a LGPD."
                 .formatted(requestType);
         supportService.openAutomatedTicket(storeId, SUBJECT, message);
     }

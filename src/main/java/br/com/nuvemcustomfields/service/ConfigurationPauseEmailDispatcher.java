@@ -53,13 +53,15 @@ public class ConfigurationPauseEmailDispatcher {
                 var notice=tx.execute(status -> preview(row));
                 if (notice==null) { finish(row.getId(), SKIPPED); continue; }
                 String sourceKey = "pause:" + row.getId();
-                if (onceGuard != null && !onceGuard.tryReserve(row.getStoreId(), "CONFIGURATION_PAUSE", sourceKey)) {
-                    finish(row.getId(), SKIPPED); continue;
-                }
                 String path=subscriptions.reactivationPlan(row.getStoreId()).isPresent()
                         ? "/admin/billing/reactivate?storeId="+row.getStoreId() : "/admin/billing";
+                // Reserve only after recipient/link validation, so a pre-SMTP failure can retry (NC-61).
                 emails.sendAction(row.getStoreId(), notice.subject(), notice.body(), notice.action(), baseUrl+path,
-                        "CONFIGURATION_PAUSE", sourceKey);
+                        "CONFIGURATION_PAUSE", sourceKey, () -> {
+                            if (onceGuard != null && !onceGuard.tryReserve(row.getStoreId(), "CONFIGURATION_PAUSE", sourceKey)) {
+                                throw new EmailDispatchGuardService.DuplicateEmailDispatchException(row.getStoreId(), "CONFIGURATION_PAUSE");
+                            }
+                        });
                 finish(row.getId(), SENT);
             } catch (EmailDispatchGuardService.DuplicateEmailDispatchException ex) {
                 finish(row.getId(), SKIPPED);
