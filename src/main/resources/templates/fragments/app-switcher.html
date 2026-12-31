@@ -13,13 +13,7 @@
         </summary>
         <nav class="apps-switcher-menu" th:aria-label="#{merchant.shell.apps}">
             <span class="apps-menu-label" th:text="#{merchant.shell.apps}">Aplicativos</span>
-            <a th:if="${current == 'conversion'}" th:href="@{/conversion/campaigns}" class="apps-row" data-app-theme="conversion" aria-current="true">
-                <span class="apps-icon" aria-hidden="true">✦</span>
-                <span class="apps-row-name" th:text="#{conversion.app}"></span>
-                <small th:text="#{complements.current}"></small>
-            </a>
-            <th:block th:unless="${current == 'conversion'}">
-            <a th:href="@{/admin}" class="apps-row" data-app-theme="nc" th:aria-current="${current == 'nc'} ? 'true'">
+            <a th:if="${mainPanelVisible != false}" th:href="@{/admin}" class="apps-row" data-app-theme="nc" th:aria-current="${current == 'nc'} ? 'true'">
                 <img th:src="@{/images/logo.gif}" width="24" height="24" alt="">
                 <span class="apps-row-name" th:text="#{complements.nc}">Campos Personalizados</span>
                 <small th:text="${current == 'nc'} ? #{complements.current} : #{complements.open}">Abrir</small>
@@ -28,6 +22,14 @@
                 <span class="apps-icon" aria-hidden="true">◇</span>
                 <span class="apps-row-name" th:text="#{complements.title}">Complementos de Produto</span>
                 <small th:text="${current == 'complements'} ? #{complements.current} : #{complements.open}">Abrir</small>
+            </a>
+            <a th:if="${current == 'conversion' or conversionPanelVisible == true}"
+               th:href="${current == 'conversion'} ? @{/conversion/campaigns} : @{/conversion/enter}"
+               class="apps-row" data-app-theme="conversion"
+               th:aria-current="${current == 'conversion'} ? 'true'">
+                <span class="apps-icon" aria-hidden="true">✦</span>
+                <span class="apps-row-name" th:text="#{conversion.app}"></span>
+                <small th:text="${current == 'conversion'} ? #{complements.current} : #{complements.open}">Abrir</small>
             </a>
             <a th:if="${cashbackPanelVisible == true}" th:href="@{/admin/apps/cashback}" class="apps-row" data-app-theme="cashback"
                th:aria-current="${current == 'cashback'} ? 'true'">
@@ -50,7 +52,6 @@
                 <p th:text="#{complements.restock.detail}"></p>
                 <a th:href="@{/avise-me}" th:text="#{merchant.shell.discover}">Conhecer</a>
             </details>
-            </th:block>
         </nav>
     </details>
 </section>

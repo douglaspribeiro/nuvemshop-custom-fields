@@ -16,6 +16,8 @@ class ConversionPilotPlanTest {
     @Test
     void monthlyCycleRetainsAccessUpToTheExclusiveEndAfterCancellation() {
         assertThat(installation.pilotPlan(start).phase()).isEqualTo(PREVIEW);
+        assertThat(installation.pilotAccess(start)).isFalse();
+        assertThat(installation.pilotAccess(start, true)).isTrue();
         installation.changePilotPlan(REQUEST, start);
         assertThat(installation.pilotPlan(start).phase()).isEqualTo(PENDING);
         assertThat(installation.pilotAccess(start)).isFalse();

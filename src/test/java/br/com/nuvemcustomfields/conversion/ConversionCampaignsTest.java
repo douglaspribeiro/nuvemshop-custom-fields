@@ -20,7 +20,7 @@ class ConversionCampaignsTest {
     private final ConversionInstallationRepository installations = mock(ConversionInstallationRepository.class);
     private final ConversionCampaignRepository repository = mock(ConversionCampaignRepository.class);
     private final ConversionEvents events = mock(ConversionEvents.class);
-    private final ConversionCampaigns campaigns = new ConversionCampaigns(stores, installations, repository, events);
+    private final ConversionCampaigns campaigns = new ConversionCampaigns(stores, installations, repository, events, ConversionTestAccess.enabled());
     private final ConversionInstallation own = new ConversionInstallation(10, ZoneId.of("America/Sao_Paulo"));
     private final ConversionInstallation other = new ConversionInstallation(20, ZoneId.of("America/Argentina/Buenos_Aires"));
     private final ConversionSession session = new ConversionSession(10, own.id(), "token");
@@ -73,7 +73,7 @@ class ConversionCampaignsTest {
         campaign.edit(1, CampaignCopy.from("Rascunho privado", "Texto privado", "#FFFFFF", "#111111"), Set.of(43L));
         when(repository.findPublishedByProduct(own.id(), 42)).thenReturn(List.of(campaign));
 
-        var publicController = new ConversionPublicController(campaigns);
+        var publicController = new ConversionPublicController(campaigns, ConversionTestAccess.enabled());
         var response = publicController.published(10, 42);
         assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
         assertThat(response.getBody()).containsExactly(

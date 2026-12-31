@@ -6,8 +6,6 @@ import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -15,8 +13,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
-@Profile("local-homolog & !prod & !production")
-@ConditionalOnProperty(name = "local.homologation.enabled", havingValue = "true")
 class ConversionInformation {
     private static final String SELECT = """
             SELECT kind, revision, draft_title, draft_body, draft_url, draft_benefit,
@@ -26,10 +22,12 @@ class ConversionInformation {
             """;
 
     private final ConversionCampaigns campaigns;
+    private final ConversionCatalog catalog;
     private final JdbcTemplate jdbc;
 
-    ConversionInformation(ConversionCampaigns campaigns, JdbcTemplate jdbc) {
+    ConversionInformation(ConversionCampaigns campaigns, ConversionCatalog catalog, JdbcTemplate jdbc) {
         this.campaigns = campaigns;
+        this.catalog = catalog;
         this.jdbc = jdbc;
     }
 
@@ -100,8 +98,8 @@ class ConversionInformation {
         return row;
     }
 
-    private static void requireProduct(ConversionSession session, long productId) {
-        if (ConversionFixture.forStore(session.storeId()).offer(productId) == null) {
+    private void requireProduct(ConversionSession session, long productId) {
+        if (productId <= 0 || catalog.offer(session.storeId(), productId) == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
     }

@@ -18,13 +18,16 @@ class ConversionCampaigns {
     private final ConversionInstallationRepository installations;
     private final ConversionCampaignRepository campaigns;
     private final ConversionEvents events;
+    private final ConversionAccess access;
 
     ConversionCampaigns(StoreRepository stores, ConversionInstallationRepository installations,
-                        ConversionCampaignRepository campaigns, ConversionEvents events) {
+                        ConversionCampaignRepository campaigns, ConversionEvents events,
+                        ConversionAccess access) {
         this.stores = stores;
         this.installations = installations;
         this.campaigns = campaigns;
         this.events = events;
+        this.access = access;
     }
 
     @Transactional(readOnly = true)
@@ -64,8 +67,9 @@ class ConversionCampaigns {
 
     @Transactional
     public void publish(ConversionSession session, long id, long revision) {
-        requireStore(stores.findByStoreIdForUpdate(session.storeId()));
-        if (!requireInstallation(session).pilotAccess(Instant.now())) {
+        var installation = requireInstallation(session);
+        requireStore(stores.findByStoreIdForUpdate(session.storeId()), installation);
+        if (!installation.pilotAccess(Instant.now(), access.freePreviewAllowed(session.storeId()))) {
             throw new CampaignCopy.Invalid("conversion.pilot.accessEnded");
         }
         var campaign = campaign(session, id);
@@ -92,11 +96,19 @@ class ConversionCampaigns {
 
     @Transactional
     public void revoke(ConversionSession session) {
-        requireStore(stores.findByStoreIdForUpdate(session.storeId()));
+        // Revocation stays available even after the flag/allowlist is turned off.
+        stores.findByStoreIdForUpdate(session.storeId());
         installations.findByStoreId(session.storeId())
                 .filter(installation -> installation.id().equals(session.installationId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN))
                 .revoke(Instant.now());
+    }
+
+    /** app/uninstalled webhook: revoking the installation cuts panel and public reads at once. */
+    @Transactional
+    public void uninstall(long storeId) {
+        stores.findByStoreIdForUpdate(storeId);
+        installations.findByStoreId(storeId).ifPresent(installation -> installation.revoke(Instant.now()));
     }
 
     @Transactional(readOnly = true)
@@ -129,11 +141,15 @@ class ConversionCampaigns {
     }
 
     private Optional<ConversionInstallation> publishedInstallation(long storeId, long productId, Instant now) {
-        if (storeId <= 0 || productId <= 0 || stores.findByStoreId(storeId).filter(ConversionCampaigns::accessible).isEmpty()) {
+        if (storeId <= 0 || productId <= 0 || !access.enabled(storeId)) {
             return Optional.empty();
         }
-        return installations.findByStoreId(storeId).filter(ConversionInstallation::active)
-                .filter(installation -> installation.pilotAccess(now));
+        var installation = installations.findByStoreId(storeId).filter(ConversionInstallation::active)
+                .filter(candidate -> candidate.pilotAccess(now, access.freePreviewAllowed(storeId)))
+                .orElse(null);
+        if (installation == null) return Optional.empty();
+        return stores.findByStoreId(storeId).filter(store -> accessible(store, installation))
+                .map(store -> installation);
     }
 
     @Transactional
@@ -183,21 +199,30 @@ class ConversionCampaigns {
 
     @Transactional(readOnly = true)
     public ConversionInstallation.PilotPlan pilotPlan(ConversionSession session) {
-        requireStore(stores.findByStoreId(session.storeId()));
-        return requireInstallation(session).pilotPlan(Instant.now());
+        var installation = requireInstallation(session);
+        requireStore(stores.findByStoreId(session.storeId()), installation);
+        return installation.pilotPlan(Instant.now(), access.freePreviewAllowed(session.storeId()));
     }
 
     @Transactional
     public void pilotAction(ConversionSession session, ConversionInstallation.PilotAction action) {
-        requireStore(stores.findByStoreIdForUpdate(session.storeId()));
-        requireInstallation(session).changePilotPlan(action, Instant.now());
+        // The simulated pilot plan is a homologation tool. A real store only gains a paid
+        // period through billing, which is not wired yet, so no action here grants access.
+        if (!access.fixtureEnabled(session.storeId())) {
+            throw new CampaignCopy.Invalid("conversion.pilot.accessEnded");
+        }
+        var installation = requireInstallation(session);
+        requireStore(stores.findByStoreIdForUpdate(session.storeId()), installation);
+        installation.changePilotPlan(action, Instant.now());
     }
 
     Owner requireOwner(ConversionSession session, boolean write) {
+        access.requireEnabled(session.storeId());
+        var installation = requireInstallation(session);
         // Serialize campaign writes and revocation on the same store row used by store access blocking.
         var store = requireStore(write ? stores.findByStoreIdForUpdate(session.storeId())
-                : stores.findByStoreId(session.storeId()));
-        return new Owner(store.getStoreName(), store.getStoreCountryCode(), requireInstallation(session).zone());
+                : stores.findByStoreId(session.storeId()), installation);
+        return new Owner(store.getStoreName(), store.getStoreCountryCode(), installation.zone());
     }
 
     private ConversionInstallation requireInstallation(ConversionSession session) {
@@ -206,13 +231,20 @@ class ConversionCampaigns {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
     }
 
-    private static Store requireStore(Optional<Store> store) {
-        return store.filter(ConversionCampaigns::accessible)
+    private Store requireStore(Optional<Store> store, ConversionInstallation installation) {
+        return store.filter(candidate -> accessible(candidate, installation))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
     }
 
-    static boolean accessible(Store store) {
-        return store.getAccessBlockedAt() == null && !store.isErasurePending();
+    /**
+     * The Vitrine is a separate Partner app: a real store only serves while its own
+     * installation credential is present (revoked by its own app/uninstalled webhook),
+     * regardless of the main app's state. The fictional homologation identity is exempt.
+     */
+    boolean accessible(Store store, ConversionInstallation installation) {
+        if (store.getAccessBlockedAt() != null || store.isErasurePending()) return false;
+        return access.fixtureEnabled(store.getStoreId())
+                || (installation != null && installation.hasOwnCredential());
     }
 
     private ConversionCampaign campaign(ConversionSession session, long id) {

@@ -28,7 +28,7 @@ import org.thymeleaf.web.servlet.JakartaServletWebApplication;
 
 class ConversionEditorTest {
     private final ConversionCampaigns campaigns = mock(ConversionCampaigns.class);
-    private final ConversionEditor editor = new ConversionEditor(campaigns);
+    private final ConversionEditor editor = new ConversionEditor(campaigns, ConversionTestAccess.fixtureCatalog(), ConversionTestAccess.enabled());
 
     @ParameterizedTest
     @EnumSource(ConversionFixture.class)
@@ -38,7 +38,7 @@ class ConversionEditorTest {
         var model = new ExtendedModelMap();
         when(campaigns.editPage(grant, null)).thenReturn(new ConversionCampaigns.Panel(owner(region), List.of()));
 
-        var html = render(editor.edit(null, request, model), request, model);
+        var html = render(editor.edit(null, null, 1, request, model), request, model);
         var start = html.indexOf("<fieldset disabled aria-describedby=\"conversion-discounts-help\">");
         assertThat(start).isNotNegative();
         var section = html.substring(start, html.indexOf("</fieldset>", start));
@@ -61,7 +61,7 @@ class ConversionEditorTest {
     }
 
     @Test
-    void showsTheEmptyListAndOnlyTheAuthorizedAppInTheSwitcher() {
+    void showsTheEmptyListAndTheUnifiedDashboardSwitcher() {
         var request = signedIn(ConversionFixture.BR);
         var grant = ConversionSession.require(request);
         var model = new ExtendedModelMap();
@@ -70,10 +70,13 @@ class ConversionEditorTest {
         var view = editor.list(request, model);
         model.addAttribute("cashbackPanelVisible", true);
         var html = render(view, request, model);
+        // Separate Partner app, unified dashboard: the switcher keeps the other visible
+        // apps reachable from inside the Vitrine, and hides the ones not visible.
         assertThat(html).contains("Nenhuma campanha criada", "data-app-theme=\"conversion\"",
-                "href=\"/conversion/campaigns/new\"", "aria-current=\"true\"", "Loja fictícia BR")
-                .doesNotContain("href=\"/admin\"", "href=\"/admin/apps/complements\"", "href=\"/avise-me/painel\"",
-                        "href=\"/admin/apps/cashback\"", "/publish", "/pause");
+                "href=\"/conversion/campaigns/new\"", "aria-current=\"true\"", "Loja fictícia BR",
+                "href=\"/admin\"", "href=\"/admin/apps/cashback\"")
+                .doesNotContain("href=\"/admin/apps/complements\"", "href=\"/avise-me/painel\"",
+                        "/publish", "/pause");
     }
 
     @Test
@@ -161,7 +164,7 @@ class ConversionEditorTest {
         var entry = new ConversionCampaigns.CampaignView(51, 2, copy(), Set.of(900001L), null, banner, false, false, null);
         when(campaigns.editPage(grant, 51L)).thenReturn(new ConversionCampaigns.Panel(owner, List.of(entry)));
         var model = new ExtendedModelMap();
-        assertThat(render(editor.edit(51L, request, model), request, model)).contains("2030-01-01T09:00",
+        assertThat(render(editor.edit(51L, null, 1, request, model), request, model)).contains("2030-01-01T09:00",
                 "2030-01-02T09:00", "https://loja.example/oferta", "Ver regras", "Em pedidos acima de R$ 100");
     }
 

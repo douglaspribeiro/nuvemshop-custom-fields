@@ -22,7 +22,8 @@ public record FeatureAccessProperties(String allowed, boolean scheduledPixGlobal
         SCHEDULED_PIX("scheduled-pix"),
         MERCHANT_INTERFACE_PREVIEW("merchant-interface-preview"),
         LIVE_PREVIEW("live-preview"),
-        FIELD_CONDITIONS("field-conditions");
+        FIELD_CONDITIONS("field-conditions"),
+        CONVERSION_SHOWCASE("conversion-showcase");
 
         private final String key;
         Feature(String key) { this.key = key; }

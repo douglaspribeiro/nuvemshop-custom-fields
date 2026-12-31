@@ -15,7 +15,7 @@ class ConversionOfferControllerTest {
     private static final long PARENT = 900001;
     private final ConversionCampaigns campaigns = mock(ConversionCampaigns.class);
     private final ComplementStorefrontController complements = mock(ComplementStorefrontController.class);
-    private final ConversionOfferController controller = new ConversionOfferController(campaigns, complements);
+    private final ConversionOfferController controller = new ConversionOfferController(campaigns, complements, ConversionTestAccess.enabled(), ConversionTestAccess.fixtureCatalog());
 
     @Test
     void savesPublishesAndRemovesTheComplementIndependentlyOfTheCopy() {
@@ -66,8 +66,9 @@ class ConversionOfferControllerTest {
 
     @Test
     void noCatalogAccessWhenTheInstallationOrPublishedOfferIsMissing() {
+        when(campaigns.publishedOffers(123, PARENT))
+                .thenReturn(new ConversionCampaigns.PublishedOffers(List.of(), null));
         assertThat(controller.offers(123, PARENT).getBody()).isEmpty();
-        verifyNoInteractions(campaigns);
         published(List.of(), null);
         assertThat(controller.offers(STORE, PARENT).getBody()).isEmpty();
         verifyNoInteractions(complements);

@@ -13,7 +13,7 @@ const WAIT_MS = 10000;
 const REFRESH_MS = 15_000;
 const ACCESS_REMAINING = "X-Conversion-Access-Ms";
 
-type Variant = { id: number; name: string; price: string; stock: number };
+type Variant = { id: number; name: string; price: string; stock: number | null };
 type Offer = {
     campaignId: number; productId: number; name: string; image: string | null; productPath: string;
     title: string; message: string; background: string; foreground: string; locale: string; currency: string;

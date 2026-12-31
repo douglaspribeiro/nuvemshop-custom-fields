@@ -42,7 +42,7 @@ class LocalConversionEntry {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         var store = stores.findByStoreIdForUpdate(market.storeId).orElseGet(() -> createFixture(market));
-        if (!FIXTURE_TOKEN.equals(store.getAccessToken()) || !ConversionCampaigns.accessible(store)) {
+        if (!FIXTURE_TOKEN.equals(store.getAccessToken()) || store.getAccessBlockedAt() != null || store.isErasurePending()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         var installation = installations.findByStoreId(market.storeId)

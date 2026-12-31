@@ -21,6 +21,7 @@ public class FeatureAppsMenuModelAdvice {
     private final RestockAccess restock;
     private final GlobalReleaseFlags releaseFlags;
     private final CashbackPanelAccess cashback;
+    private br.com.nuvemcustomfields.conversion.ConversionInstallations conversionAccess;
 
     @Autowired
     public FeatureAppsMenuModelAdvice(FeatureAccessProperties features, EfiScheduledPixGateway scheduledPixGateway,
@@ -58,6 +59,31 @@ public class FeatureAppsMenuModelAdvice {
         return cashback != null && (path.equals("/admin") || path.startsWith("/admin/"))
                 && !path.equals(CashbackPanelAccess.PATH)
                 && cashback.check(request.getSession(false)) == CashbackPanelAccess.Decision.ALLOWED;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void conversionAccess(br.com.nuvemcustomfields.conversion.ConversionInstallations conversionAccess) {
+        this.conversionAccess = conversionAccess;
+    }
+
+    @ModelAttribute("mainPanelVisible")
+    public boolean mainPanelVisible(HttpServletRequest request) {
+        var session = request.getSession(false);
+        return session != null
+                && session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY) instanceof Long;
+    }
+
+    @ModelAttribute("conversionPanelVisible")
+    public boolean conversionPanelVisible(HttpServletRequest request) {
+        var session = request.getSession(false);
+        if (session == null || conversionAccess == null) return false;
+        // Unified dashboard: visible from the main panel (discovery/install) and inside the
+        // Vitrine itself, for the same allowlisted store.
+        if (session.getAttribute(AdminSessionInterceptor.STORE_SESSION_KEY) instanceof Long storeId) {
+            return conversionAccess.panelVisible(storeId);
+        }
+        return conversionAccess.conversionSessionStoreId(session)
+                .map(conversionAccess::panelVisible).orElse(false);
     }
 
     @ModelAttribute("standaloneComplements")

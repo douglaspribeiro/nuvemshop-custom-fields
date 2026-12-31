@@ -104,6 +104,29 @@ cashback:
     enabled: ${CASHBACK_NOTIFICATIONS_ENABLED:false}
     suppression-ready: ${CASHBACK_NOTIFICATIONS_SUPPRESSION_READY:false}
 
+# Vitrine de Conversão: desligada por padrão. Loja real exige enabled=true E grant
+# "<storeId>:conversion-showcase" em FEATURES_ALLOWED. OAuth/script/billing só ligam
+# com credenciais próprias configuradas; nada aqui expõe produção por padrão.
+conversion:
+  enabled: ${CONVERSION_ENABLED:false}
+  oauth:
+    client-id: ${CONVERSION_OAUTH_CLIENT_ID:}
+    client-secret: ${CONVERSION_OAUTH_CLIENT_SECRET:}
+    expected-scopes: ${CONVERSION_OAUTH_EXPECTED_SCOPES:}
+  script-id: ${CONVERSION_SCRIPT_ID:}
+  billing:
+    enabled: ${CONVERSION_BILLING_ENABLED:false}
+    provider: ${CONVERSION_BILLING_PROVIDER:}
+  pilot:
+    free-preview-enabled: ${CONVERSION_PILOT_FREE_PREVIEW_ENABLED:false}
+    monthly-reference-brl: ${CONVERSION_PILOT_MONTHLY_REFERENCE_BRL:59}
+  telemetry:
+    max-events-per-minute-per-ip: ${CONVERSION_TELEMETRY_MAX_PER_IP:60}
+    max-events-per-minute-per-store: ${CONVERSION_TELEMETRY_MAX_PER_STORE:600}
+    retention-days: ${CONVERSION_TELEMETRY_RETENTION_DAYS:180}
+  catalog:
+    page-size: ${CONVERSION_CATALOG_PAGE_SIZE:50}
+
 nuvemshop:
   client-id: ${NUVEMSHOP_CLIENT_ID:}
   client-secret: ${NUVEMSHOP_CLIENT_SECRET:}

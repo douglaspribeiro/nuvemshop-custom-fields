@@ -6,35 +6,34 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@Profile("local-homolog & !prod & !production")
-@ConditionalOnProperty(name = "local.homologation.enabled", havingValue = "true")
 class ConversionOfferController {
     static final String ACCESS_REMAINING = "X-Conversion-Access-Ms";
 
     private final ConversionCampaigns campaigns;
     private final ComplementStorefrontController complements;
+    private final ConversionAccess access;
+    private final ConversionCatalog catalog;
 
-    ConversionOfferController(ConversionCampaigns campaigns, ComplementStorefrontController complements) {
+    ConversionOfferController(ConversionCampaigns campaigns, ComplementStorefrontController complements,
+                              ConversionAccess access, ConversionCatalog catalog) {
         this.campaigns = campaigns;
         this.complements = complements;
+        this.access = access;
+        this.catalog = catalog;
     }
 
     @CrossOrigin(originPatterns = "*", exposedHeaders = ACCESS_REMAINING)
     @GetMapping("/public/stores/{storeId}/conversion/products/{productId}/offers")
     ResponseEntity<List<Offer>> offers(@PathVariable long storeId, @PathVariable long productId) {
         var response = ResponseEntity.ok().cacheControl(CacheControl.noStore());
-        var fixture = java.util.Arrays.stream(ConversionFixture.values())
-                .filter(candidate -> candidate.storeId == storeId).findFirst().orElse(null);
-        if (fixture == null || fixture.offer(productId) == null) {
-            return response.body(List.of());
+        if (!access.enabled(storeId)) {
+            return ResponseEntity.status(404).cacheControl(CacheControl.noStore()).build();
         }
 
         try {
@@ -48,7 +47,7 @@ class ConversionOfferController {
 
             var offers = window.campaigns().stream()
                     .filter(campaign -> campaign.complementId() != null && campaign.complementId() != productId)
-                    .map(campaign -> resolve(fixture, campaign))
+                    .map(campaign -> resolve(storeId, campaign))
                     .filter(java.util.Objects::nonNull)
                     .filter(offer -> displayed.add(offer.productId()))
                     .toList();
@@ -63,14 +62,16 @@ class ConversionOfferController {
         }
     }
 
-    private static Offer resolve(ConversionFixture fixture, ConversionCampaigns.PublishedCampaign campaign) {
-        var product = fixture.offer(campaign.complementId());
+    private Offer resolve(long storeId, ConversionCampaigns.PublishedCampaign campaign) {
+        var product = catalog.offer(storeId, campaign.complementId());
         if (product == null) return null;
-        var available = product.variants().stream().filter(variant -> variant.stock() > 0).toList();
+        var available = product.variants().stream().filter(ConversionFixture.Variant::inStock).toList();
         if (available.isEmpty()) return null;
+        var context = catalog.context(storeId);
         return new Offer(campaign.id(), product.id(), product.name(), product.image(), product.productPath(),
                 campaign.title(), campaign.message(), campaign.background(), campaign.foreground(),
-                StoreLocale.tagFor(fixture.name()), fixture.currency, product.variants().size() > 1, product.nativeSelection(), available);
+                StoreLocale.tagFor(context.country()), context.currency(), product.variants().size() > 1,
+                product.nativeSelection(), available);
     }
 
     record Offer(long campaignId, long productId, String name, String image, String productPath, String title,

@@ -4,8 +4,6 @@ import br.com.nuvemcustomfields.conversion.InformationContent.Kind;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -15,15 +13,15 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 @RequestMapping(ConversionInformationEditor.PATH)
-@Profile("local-homolog & !prod & !production")
-@ConditionalOnProperty(name = "local.homologation.enabled", havingValue = "true")
 class ConversionInformationEditor {
     static final String PATH = ConversionEditor.PATH + "/information";
     private static final String VIEW = "conversion/information";
     private final ConversionInformation information;
+    private final ConversionCatalog catalog;
 
-    ConversionInformationEditor(ConversionInformation information) {
+    ConversionInformationEditor(ConversionInformation information, ConversionCatalog catalog) {
         this.information = information;
+        this.catalog = catalog;
     }
 
     @ModelAttribute
@@ -32,11 +30,18 @@ class ConversionInformationEditor {
     }
 
     @GetMapping
-    public String edit(@RequestParam(required = false) Long product, HttpServletRequest request, Model model) {
+    public String edit(@RequestParam(required = false) Long product,
+                       @RequestParam(required = false) String q,
+                       @RequestParam(required = false, defaultValue = "1") int pageNumber,
+                       HttpServletRequest request, Model model) {
         var session = ConversionSession.require(request);
-        var catalog = ConversionFixture.forStore(session.storeId()).products;
-        long productId = product == null ? catalog.getFirst().id() : product;
-        return page(session, productId, request, model);
+        var catalogPage = catalog.page(session.storeId(), pageNumber, q);
+        if (catalogPage.items().isEmpty() && product == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND);
+        }
+        long productId = product == null ? catalogPage.items().getFirst().id() : product;
+        return page(session, productId, q, pageNumber, request, model);
     }
 
     @PostMapping("/{productId}/{kind}/save")
@@ -58,7 +63,7 @@ class ConversionInformationEditor {
             model.addAttribute("errorKind", kind);
             // A stale form must be reloaded before editing the new revision.
             if (response.getStatus() == 422) model.addAttribute("submitted", submitted);
-            return page(session, productId, request, model);
+            return page(session, productId, null, 1, request, model);
         }
     }
 
@@ -85,10 +90,18 @@ class ConversionInformationEditor {
         return "conversion/unavailable";
     }
 
-    private String page(ConversionSession session, long productId, HttpServletRequest request, Model model) {
+    private String page(ConversionSession session, long productId, String query, int pageNumber,
+                        HttpServletRequest request, Model model) {
         var data = information.page(session, productId);
         ConversionEditor.page(data.owner(), session, request, model);
-        model.addAttribute("catalog", ConversionFixture.forStore(session.storeId()).products);
+        var catalogPage = catalog.page(session.storeId(), pageNumber, query);
+        var items = new java.util.ArrayList<>(catalogPage.items());
+        if (items.stream().noneMatch(item -> item.id() == productId)) {
+            items.add(catalog.summary(session.storeId(), productId));
+        }
+        model.addAttribute("catalog", items);
+        model.addAttribute("catalogPage", catalogPage);
+        model.addAttribute("catalogQuery", query == null ? "" : query);
         model.addAttribute("productId", productId);
         model.addAttribute("components", data.components());
         model.addAttribute("buyerComponents", data.access()

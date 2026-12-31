@@ -28,10 +28,13 @@ enum ConversionFixture {
         this.products = products;
     }
 
-    record Variant(long id, String name, String price, int stock) {}
+    /** stock is null when the store does not manage stock for the variant (unbounded). */
+    record Variant(long id, String name, String price, Integer stock) {
+        public boolean inStock() { return stock == null || stock > 0; }
+    }
 
     record Offer(long id, String name, String image, String productPath, boolean nativeSelection, List<Variant> variants) {
-        public boolean available() { return variants.stream().anyMatch(variant -> variant.stock() > 0); }
+        public boolean available() { return variants.stream().anyMatch(Variant::inStock); }
     }
 
     Offer offer(long productId) {
@@ -48,6 +51,13 @@ enum ConversionFixture {
             return new Offer(productId, product.name(), productId == 900002 ? "/images/caderno-floral.webp" : null,
                     (this == BR ? "/produtos/" : "/productos/") + productId, this == AR && variants.size() > 1, variants);
         }).orElse(null);
+    }
+
+    static boolean isFixture(long storeId) {
+        for (ConversionFixture fixture : values()) {
+            if (fixture.storeId == storeId) return true;
+        }
+        return false;
     }
 
     static ConversionFixture forStore(long storeId) {

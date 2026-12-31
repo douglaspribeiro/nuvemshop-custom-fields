@@ -45,6 +45,7 @@ public class WebhookController {
         this.productionItems = productionItems;
     }
 
+
     @PostMapping("/webhooks/nuvemshop")
     public ResponseEntity<Void> receive(
             @RequestHeader(name = "x-linkedstore-hmac-sha256", required = false) String hmac,
@@ -63,6 +64,7 @@ public class WebhookController {
         var order = lifecycleService.handle(payload);
         if (order != null) productionItems.synchronize(payload.storeId(), order);
         restock.ncEvent(payload);
+        // The Vitrine is a separate Partner app: its lifecycle arrives on /webhooks/conversion.
         LOGGER.info("webhook.receive.done event={} store_id={}", payload.event(), payload.storeId());
         return ResponseEntity.noContent().build();
     }

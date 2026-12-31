@@ -34,25 +34,25 @@ class ConversionEventsTest {
     void usesThePublishedBannerDestinationEvenWhenClickStorageFails() {
         var campaigns = mock(ConversionCampaigns.class);
         var events = mock(ConversionEvents.class);
-        var endpoint = new ConversionTelemetryController(campaigns, events);
+        var endpoint = new ConversionTelemetryController(campaigns, events, ConversionTestAccess.enabled(), ConversionTestAccess.limiter());
         var eventId = UUID.randomUUID();
         when(campaigns.bannerLink(10, 42, 3)).thenReturn(java.util.Optional.of("https://loja.example/regras"));
         doThrow(new DataAccessResourceFailureException("test"))
                 .when(events).record(eq(3L), eq(ConversionEvents.Kind.CLICK), eq(eventId), any());
-        var redirect = endpoint.follow(10L, 42L, 3L, eventId, null);
+        var redirect = endpoint.follow(10L, 42L, 3L, eventId, null, new org.springframework.mock.web.MockHttpServletRequest());
         assertThat(redirect.getStatusCode().value()).isEqualTo(303);
         assertThat(redirect.getHeaders().getLocation()).hasToString("https://loja.example/regras");
-        assertThat(endpoint.follow(10L, 42L, 3L, eventId, "prefetch").getStatusCode().value()).isEqualTo(204);
-        assertThat(endpoint.follow(10L, 99L, 3L, eventId, null).getStatusCode().value()).isEqualTo(404);
+        assertThat(endpoint.follow(10L, 42L, 3L, eventId, "prefetch", new org.springframework.mock.web.MockHttpServletRequest()).getStatusCode().value()).isEqualTo(204);
+        assertThat(endpoint.follow(10L, 99L, 3L, eventId, null, new org.springframework.mock.web.MockHttpServletRequest()).getStatusCode().value()).isEqualTo(404);
     }
 
     @Test
     void telemetryUnavailabilityIsReportedOutsideTheCartPath() {
         var campaigns = mock(ConversionCampaigns.class);
-        var endpoint = new ConversionTelemetryController(campaigns, mock(ConversionEvents.class));
+        var endpoint = new ConversionTelemetryController(campaigns, mock(ConversionEvents.class), ConversionTestAccess.enabled(), ConversionTestAccess.limiter());
         var event = new ConversionEvents.Input(3L, ConversionEvents.Kind.IMPRESSION, UUID.randomUUID());
         doThrow(new DataAccessResourceFailureException("test")).when(campaigns).recordEvent(10, 42, event);
-        assertThat(endpoint.event(10L, 42L, event).getStatusCode().value()).isEqualTo(503);
-        assertThat(endpoint.event(10L, 42L, new ConversionEvents.Input(3L, null, null)).getStatusCode().value()).isEqualTo(400);
+        assertThat(endpoint.event(10L, 42L, event, new org.springframework.mock.web.MockHttpServletRequest()).getStatusCode().value()).isEqualTo(503);
+        assertThat(endpoint.event(10L, 42L, new ConversionEvents.Input(3L, null, null), new org.springframework.mock.web.MockHttpServletRequest()).getStatusCode().value()).isEqualTo(400);
     }
 }

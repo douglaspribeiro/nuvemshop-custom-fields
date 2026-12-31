@@ -85,7 +85,7 @@
         <th:block th:if="${conversionApp}">
             <th:block th:replace="~{fragments/app-switcher :: switcher(${currentApp},false)}"></th:block>
         </th:block>
-        <th:block th:if="${!conversionApp and cashbackStandalone != true and standaloneComplements != true and (cashbackPanelVisible == true or (restockPanelVisible and restockSupportStandalone != true) or (productComplementsVisible and (appsMenuVisible or complementsApp or active == 'apps-directory')))}">
+        <th:block th:if="${!conversionApp and cashbackStandalone != true and standaloneComplements != true and (conversionPanelVisible == true or cashbackPanelVisible == true or (restockPanelVisible and restockSupportStandalone != true) or (productComplementsVisible and (appsMenuVisible or complementsApp or active == 'apps-directory')))}">
             <th:block th:replace="~{fragments/app-switcher :: switcher(${currentApp},${restockPanelVisible})}"></th:block>
         </th:block>
         <button class="button merchant-home-menu-toggle" type="button" data-merchant-home-toggle hidden

@@ -24,7 +24,7 @@ class ConversionInformationTest {
     private static final InformationContent POLICY = new InformationContent("Trocas", "Prazo: 7 dias", "https://example.test/trocas", null);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final ConversionCampaigns campaigns = mock(ConversionCampaigns.class);
-    private final ConversionInformation information = new ConversionInformation(campaigns, jdbc);
+    private final ConversionInformation information = new ConversionInformation(campaigns, ConversionTestAccess.fixtureCatalog(), jdbc);
 
     @Test
     void savesFirstDraftWithInstallationProductAndKindScope() {
@@ -56,7 +56,7 @@ class ConversionInformationTest {
     @Test
     void publishesOnlyTheSelectedSnapshotAndPausesOnlyThatComponent() {
         row(Kind.POLICY, new ConversionInformation.Component(Kind.POLICY, 2, POLICY, null, false));
-        when(campaigns.pilotPlan(SESSION)).thenReturn(new ConversionInstallation.PilotPlan(ConversionInstallation.PilotPhase.PREVIEW, null));
+        when(campaigns.pilotPlan(SESSION)).thenReturn(new ConversionInstallation.PilotPlan(ConversionInstallation.PilotPhase.PREVIEW, null, true));
         information.change(SESSION, PRODUCT, Kind.POLICY, 2, true);
         verify(jdbc).update(contains("published_title = draft_title"), eq("installation"), eq(PRODUCT), eq("POLICY"));
 
@@ -136,7 +136,7 @@ class ConversionInformationTest {
     @ValueSource(strings = {"javascript:alert(1)", "http://example.test/reviews", "https://user@example.test/reviews"})
     void refusesMissingOrInvalidReviewSourceDuringSaveAndPublication(String url) {
         var content = new InformationContent("Compra verificada", "", url, null);
-        when(campaigns.pilotPlan(SESSION)).thenReturn(new ConversionInstallation.PilotPlan(ConversionInstallation.PilotPhase.PREVIEW, null));
+        when(campaigns.pilotPlan(SESSION)).thenReturn(new ConversionInstallation.PilotPlan(ConversionInstallation.PilotPhase.PREVIEW, null, true));
         assertThatThrownBy(() -> information.save(SESSION, PRODUCT, Kind.REVIEW, 0, content))
                 .hasMessage("conversion.info.error.url");
         var row = new ConversionInformation.Component(Kind.REVIEW, 1, content, content, true);

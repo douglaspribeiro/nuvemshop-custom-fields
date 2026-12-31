@@ -37,6 +37,13 @@ class ConversionEvents {
                 installationId, campaignId, utc(from), utc(until));
     }
 
+    /** Retention purge in bounded batches; returns rows removed in this batch. */
+    int purgeOlderThan(Instant cutoff, int batchSize) {
+        return jdbc.update("""
+                DELETE FROM conversion_campaign_events WHERE recorded_at < ? LIMIT ?
+                """, utc(cutoff), Math.max(1, Math.min(batchSize, 10_000)));
+    }
+
     private static LocalDateTime utc(Instant time) {
         return LocalDateTime.ofInstant(time, ZoneOffset.UTC);
     }

@@ -4,7 +4,6 @@ import br.com.nuvemcustomfields.i18n.AppLocaleResolver;
 import br.com.nuvemcustomfields.i18n.StoreLocale;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -13,13 +12,12 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.time.temporal.ChronoUnit;
-import org.springframework.beans.factory.annotation.Value;
+import br.com.nuvemcustomfields.dto.ProductSummary;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -31,8 +29,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Controller
 @RequestMapping(ConversionEditor.PATH)
-@Profile("local-homolog & !prod & !production")
-@ConditionalOnProperty(name = "local.homologation.enabled", havingValue = "true")
 class ConversionEditor {
     static final String PATH = "/conversion/campaigns";
     private static final String HOME = "redirect:" + PATH;
@@ -41,12 +37,13 @@ class ConversionEditor {
     private static final String FOREGROUND = "#372219";
 
     private final ConversionCampaigns campaigns;
+    private final ConversionCatalog catalog;
+    private final ConversionAccess access;
 
-    @Value("${conversion.pilot.monthly-reference-brl:59}")
-    private BigDecimal monthlyReferenceBrl = new BigDecimal("59");
-
-    ConversionEditor(ConversionCampaigns campaigns) {
+    ConversionEditor(ConversionCampaigns campaigns, ConversionCatalog catalog, ConversionAccess access) {
         this.campaigns = campaigns;
+        this.catalog = catalog;
+        this.access = access;
     }
 
     @ModelAttribute
@@ -103,7 +100,7 @@ class ConversionEditor {
         model.addAttribute("periodEnd", plan.periodEnd() == null ? null :
                 format.format(ZonedDateTime.ofInstant(plan.periodEnd(), panel.owner().zone())));
         model.addAttribute("monthlyReference", NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR"))
-                .format(monthlyReferenceBrl));
+                .format(access.properties().pilot().monthlyReference()));
         return "conversion/pilot-plan";
     }
 
@@ -113,8 +110,12 @@ class ConversionEditor {
                                   RedirectAttributes flash) {
         var grant = ConversionSession.require(request);
         grant.requireCsrf(csrf);
-        campaigns.pilotAction(grant, action);
-        flash.addFlashAttribute("notice", "conversion.pilot.updated");
+        try {
+            campaigns.pilotAction(grant, action);
+            flash.addFlashAttribute("notice", "conversion.pilot.updated");
+        } catch (CampaignCopy.Invalid refused) {
+            flash.addFlashAttribute("error", refused.getMessage());
+        }
         return HOME + "/pilot-plan";
     }
 
@@ -128,11 +129,15 @@ class ConversionEditor {
     }
 
     @GetMapping({"/new", "/{id}/edit"})
-    public String edit(@PathVariable(required = false) Long id, HttpServletRequest request, Model model) {
+    public String edit(@PathVariable(required = false) Long id,
+                       @RequestParam(required = false) String q,
+                       @RequestParam(required = false, defaultValue = "1") int page,
+                       HttpServletRequest request, Model model) {
         var grant = ConversionSession.require(request);
         var data = campaigns.editPage(grant, id);
-        editModel(data.owner(), grant, id, request, model);
-        model.addAttribute("campaignForm", id == null ? CampaignForm.empty() : CampaignForm.of(data.entries().getFirst(), data.owner().zone()));
+        var form = id == null ? CampaignForm.empty() : CampaignForm.of(data.entries().getFirst(), data.owner().zone());
+        editModel(data.owner(), grant, id, form, q, page, request, model);
+        model.addAttribute("campaignForm", form);
         return EDITOR;
     }
 
@@ -144,22 +149,15 @@ class ConversionEditor {
         var grant = ConversionSession.require(request);
         grant.requireCsrf(csrf);
         var data = campaigns.editPage(grant, id);
-        editModel(data.owner(), grant, id, request, model);
+        editModel(data.owner(), grant, id, campaignForm, null, 1, request, model);
         try {
             if (errors.hasErrors()) {
                 throw new CampaignCopy.Invalid("conversion.error.form");
             }
-            var allowed = ConversionFixture.forStore(grant.storeId()).products.stream()
-                    .map(product -> product.id()).collect(Collectors.toSet());
             var requested = campaignForm.products() == null ? List.<Long>of() : campaignForm.products();
-            if (!allowed.containsAll(requested)) {
-                throw new CampaignCopy.Invalid("conversion.error.products");
-            }
             var products = Set.copyOf(requested);
             var complementId = campaignForm.complementId();
-            if (complementId != null && !allowed.contains(complementId)) {
-                throw new CampaignCopy.Invalid("conversion.error.complement");
-            }
+            catalog.validateSelection(grant.storeId(), products, complementId);
             var copy = CampaignCopy.from(campaignForm.title(), campaignForm.message(), campaignForm.background(),
                     campaignForm.foreground());
             var banner = campaignForm.bannerEnabled() ? CampaignBanner.from(campaignForm.bannerStarts(),
@@ -204,8 +202,9 @@ class ConversionEditor {
         var grant = ConversionSession.require(request);
         grant.requireCsrf(csrf);
         campaigns.revoke(grant);
+        boolean fixture = access.fixtureEnabled(grant.storeId());
         request.getSession(false).invalidate();
-        return "redirect:/local/homologacao";
+        return fixture ? "redirect:/local/homologacao" : "redirect:/admin";
     }
 
     @ExceptionHandler({ResponseStatusException.class, DataAccessException.class})
@@ -224,14 +223,42 @@ class ConversionEditor {
         return "conversion/unavailable";
     }
 
-    private static void editModel(ConversionCampaigns.Owner owner, ConversionSession grant, Long id,
-                                  HttpServletRequest request, Model model) {
+    private void editModel(ConversionCampaigns.Owner owner, ConversionSession grant, Long id,
+                           CampaignForm form, String query, int pageNumber,
+                           HttpServletRequest request, Model model) {
         page(owner, grant, request, model);
         model.addAttribute("campaignId", id);
-        var fixture = ConversionFixture.forStore(grant.storeId());
-        model.addAttribute("catalog", fixture.products);
-        model.addAttribute("offerChoices", fixture.products.stream().map(product -> fixture.offer(product.id())).toList());
-        model.addAttribute("currency", fixture.currency);
+        var catalogPage = catalog.page(grant.storeId(), pageNumber, query);
+        // Selected products outside this page stay checked instead of being dropped on save.
+        var items = new ArrayList<>(catalogPage.items());
+        var present = items.stream().map(ProductSummary::id).collect(Collectors.toSet());
+        if (form != null && form.products() != null) {
+            form.products().stream().filter(productId -> !present.contains(productId))
+                    .forEach(productId -> items.add(catalog.summary(grant.storeId(), productId)));
+        }
+        model.addAttribute("catalog", items);
+        model.addAttribute("catalogPage", catalogPage);
+        model.addAttribute("catalogQuery", query == null ? "" : query);
+        model.addAttribute("offerChoices", offerChoices(grant.storeId(), items, form));
+        model.addAttribute("currency", catalog.context(grant.storeId()).currency());
+    }
+
+    private List<ConversionFixture.Offer> offerChoices(long storeId, List<ProductSummary> items, CampaignForm form) {
+        var choices = new ArrayList<ConversionFixture.Offer>();
+        for (var item : items) {
+            // Fixture offers carry price/stock for the preview; real offers resolve lazily
+            // only for the selected complement, never one API call per catalog row.
+            var offer = access.fixtureEnabled(storeId) ? catalog.offer(storeId, item.id()) : null;
+            choices.add(offer != null ? offer
+                    : new ConversionFixture.Offer(item.id(), item.name(), item.imageUrl(), null, false, List.of()));
+        }
+        if (form != null && form.complementId() != null
+                && choices.stream().noneMatch(choice -> choice.id() == form.complementId())) {
+            var selected = catalog.offer(storeId, form.complementId());
+            choices.add(selected != null ? selected : new ConversionFixture.Offer(form.complementId(),
+                    catalog.summary(storeId, form.complementId()).name(), null, null, false, List.of()));
+        }
+        return choices;
     }
 
     static Locale page(ConversionCampaigns.Owner owner, ConversionSession grant, HttpServletRequest request,

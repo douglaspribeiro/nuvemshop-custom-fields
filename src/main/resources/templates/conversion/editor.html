@@ -18,6 +18,18 @@
         <a class="button" th:href="@{/conversion/campaigns}" th:text="#{conversion.back}"></a>
     </header>
     <p class="notice error" role="alert" th:if="${error}" th:text="#{${error}}"></p>
+    <form method="get" class="conversion-catalog-search"
+          th:action="${campaignId == null} ? @{/conversion/campaigns/new} : @{/conversion/campaigns/{id}/edit(id=${campaignId})}">
+        <label for="catalog-q" th:text="#{conversion.catalog.search}"></label>
+        <input id="catalog-q" name="q" type="search" th:value="${catalogQuery}">
+        <button class="button" type="submit" th:text="#{conversion.catalog.search.action}"></button>
+        <a class="button" th:if="${catalogPage.hasPrevious()}"
+           th:href="${campaignId == null} ? @{/conversion/campaigns/new(q=${catalogQuery},page=${catalogPage.previousPage()})} : @{/conversion/campaigns/{id}/edit(id=${campaignId},q=${catalogQuery},page=${catalogPage.previousPage()})}"
+           th:text="#{conversion.catalog.previous}"></a>
+        <a class="button" th:if="${catalogPage.hasNext()}"
+           th:href="${campaignId == null} ? @{/conversion/campaigns/new(q=${catalogQuery},page=${catalogPage.nextPage()})} : @{/conversion/campaigns/{id}/edit(id=${campaignId},q=${catalogQuery},page=${catalogPage.nextPage()})}"
+           th:text="#{conversion.catalog.next}"></a>
+    </form>
     <div class="conversion-editor">
         <form method="post" id="conversion-form" class="panel conversion-form"
               th:action="${campaignId == null} ? @{/conversion/campaigns/new} : @{/conversion/campaigns/{id}/edit(id=${campaignId})}">
@@ -45,6 +57,7 @@
             <fieldset aria-describedby="conversion-products-help">
                 <legend th:text="#{conversion.products}"></legend>
                 <p id="conversion-products-help" class="muted" th:text="#{conversion.products.detail}"></p>
+                <p class="muted" th:if="${#lists.isEmpty(catalog)}" th:text="#{conversion.catalog.empty}"></p>
                 <label class="conversion-product" th:each="product : ${catalog}">
                     <input type="checkbox" name="products" th:value="${product.id()}" th:checked="${campaignForm.includes(product.id())}">
                     <span th:text="${product.name()}"></span>
@@ -55,7 +68,8 @@
                 <option value="" th:text="#{conversion.complement.none}"></option>
                 <option th:each="offer : ${offerChoices}" th:value="${offer.id()}" th:text="${offer.name()}"
                         th:selected="${offer.id() == campaignForm.complementId()}"
-                        th:data-image="${offer.image()}" th:data-price="${offer.variants().getFirst().price()}"
+                        th:data-image="${offer.image()}"
+                        th:data-price="${#lists.isEmpty(offer.variants()) ? '' : offer.variants().getFirst().price()}"
                         th:data-stock="${offer.available()}"></option>
             </select>
             <p id="conversion-compatibility" class="muted" th:text="#{conversion.complement.compatibility}"></p>

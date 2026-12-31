@@ -18,7 +18,7 @@ import static org.mockito.Mockito.*;
 
 class ConversionInformationEditorTest {
     private final ConversionInformation service = mock(ConversionInformation.class);
-    private final ConversionInformationEditor editor = new ConversionInformationEditor(service);
+    private final ConversionInformationEditor editor = new ConversionInformationEditor(service, ConversionTestAccess.fixtureCatalog());
 
     @Test
     void separatesPublishedInformationFromDraftsAndPreventsCaptureSubmission() {
@@ -34,7 +34,7 @@ class ConversionInformationEditorTest {
                 new ConversionInformation.Component(Kind.SIZE, 2, sizes, sizes, true));
         prepare(request, ConversionFixture.BR, records, true);
         var model = new ExtendedModelMap();
-        var html = ConversionEditorTest.render(editor.edit(null, request, model), request, model);
+        var html = ConversionEditorTest.render(editor.edit(null, null, 1, request, model), request, model);
         assertThat(html).contains("Novo &lt;script&gt;", "Posso trocar?", "Outra resposta.", "Enviar novidades",
                         "Oferta no futuro.", "Consultar avaliações na fonte", "<caption>Medidas</caption>",
                         "scope=\"row\">P", "name=\"product\"", "type=\"email\" disabled")
@@ -52,7 +52,7 @@ class ConversionInformationEditorTest {
                 : ConversionInformation.Component.empty(kind)).toList();
         prepare(request, ConversionFixture.AR, records, false);
         var model = new ExtendedModelMap();
-        var html = ConversionEditorTest.render(editor.edit(900001L, request, model), request, model);
+        var html = ConversionEditorTest.render(editor.edit(900001L, null, 1, request, model), request, model);
         assertThat(html).contains("Tabla de medidas", "Fuente de reseñas", "Captación con ruleta",
                 "Ningún componente visible en este producto.", "Visible only while active");
         assertThat(html.substring(html.indexOf("id=\"info-buyer-title\""))).doesNotContain("Visible only while active");
@@ -68,7 +68,7 @@ class ConversionInformationEditorTest {
         prepare(request, fixture, List.of(new ConversionInformation.Component(Kind.REVIEW, 2, review, review, true)), true);
 
         var model = new ExtendedModelMap();
-        var html = ConversionEditorTest.render(editor.edit(null, request, model), request, model);
+        var html = ConversionEditorTest.render(editor.edit(null, null, 1, request, model), request, model);
         assertThat(html).doesNotContain(untrusted, "name=\"title\"");
         assertThat(html.substring(html.indexOf("id=\"info-buyer-title\"")))
                 .contains("<h3>" + label + "</h3>", "https://example.test/reviews");
@@ -82,7 +82,7 @@ class ConversionInformationEditorTest {
         var component = new ConversionInformation.Component(Kind.REVIEW, 2, review, review, true);
         prepare(request, fixture, List.of(component), true);
         var model = new ExtendedModelMap();
-        var html = ConversionEditorTest.render(editor.edit(null, request, model), request, model);
+        var html = ConversionEditorTest.render(editor.edit(null, null, 1, request, model), request, model);
         String guidance = fixture == ConversionFixture.BR ? "Informe um endereço HTTPS válido" : "Indica una dirección HTTPS válida";
         assertThat(html).contains(guidance).doesNotContain("href=\"javascript:", "Compra verificada");
         assertThat(html.substring(html.indexOf("id=\"info-buyer-title\"")))
@@ -91,7 +91,7 @@ class ConversionInformationEditorTest {
 
     @Test
     void requiresSessionAndCsrfBeforeCallingTheService() {
-        assertThatThrownBy(() -> editor.edit(null, new MockHttpServletRequest(), new ExtendedModelMap()))
+        assertThatThrownBy(() -> editor.edit(null, null, 1, new MockHttpServletRequest(), new ExtendedModelMap()))
                 .isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> editor.change(900001, Kind.WHEEL, "publish", 1, "wrong",
                 request(ConversionFixture.BR), new RedirectAttributesModelMap()))
