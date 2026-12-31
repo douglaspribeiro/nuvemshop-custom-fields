@@ -45,11 +45,18 @@ describe("validate", () => {
 	});
 
 	it("valida SELECT contra as opcoes", () => {
-		const select = field({ fieldType: "SELECT", options: ["P", "M", "G"] });
+		const select = field({ fieldType: "SELECT", required: true, options: ["P", "M", "G"] });
 		expect(validate([select], {})).toHaveLength(1);
 		expect(validate([select], { Nome: "   " })).toHaveLength(1);
 		expect(validate([select], { Nome: "M" })).toEqual([]);
 		expect(validate([select], { Nome: "XG" })).toHaveLength(1);
+	});
+
+	it("aceita SELECT opcional sem escolha, sem inventar dado no pedido", () => {
+		const select = field({ fieldType: "SELECT", required: false, options: ["P", "M", "G"] });
+		expect(validate([select], {})).toEqual([]);
+		expect(validate([select], { Nome: "" })).toEqual([]);
+		expect(toCartProperties([select], {})).toEqual({});
 	});
 
 	it("aplica regex do lojista", () => {

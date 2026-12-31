@@ -71,7 +71,7 @@ public record FieldResponse(
         return new FieldResponse(
                 field.getLabel(),
                 field.getFieldType(),
-                field.isRequired() || field.getFieldType() == FieldType.SELECT,
+                field.isRequired(),
                 (field.getFieldType() == FieldType.FILE_UPLOAD || field.getFieldType().isTemporal()) ? null : field.getMaxLength(),
                 field.getPlaceholder(),
                 field.getValidationPattern(),

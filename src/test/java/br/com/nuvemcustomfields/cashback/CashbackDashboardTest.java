@@ -3,11 +3,12 @@ package br.com.nuvemcustomfields.cashback;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.nuvemcustomfields.cashback.CashbackOAuth.Installation;
-import br.com.nuvemcustomfields.cashback.CashbackPanelProperties.TestCycle;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Map;
+import java.util.Optional;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
@@ -55,9 +56,7 @@ class CashbackDashboardTest {
                     ('app',1,2,12,2,'RESTORATION',50,10), ('app',1,1,1,1,'REVERSAL',100,80)
                     """);
 
-            var cycle = new TestCycle("app", 2, Instant.parse("2026-11-25T06:00:00Z"),
-                    Instant.parse("2026-12-25T06:00:00Z"), 2L);
-            var dashboard = dashboard(db, Map.of(1L, cycle));
+            var dashboard = dashboard(db, true);
             var snapshot = dashboard.load(SCOPE);
             assertThat(snapshot.start()).isEqualTo("2026-11-25T06:00:00");
             assertThat(snapshot.end()).isEqualTo("2026-12-25T06:00:00");
@@ -74,7 +73,7 @@ class CashbackDashboardTest {
             assertThat(snapshot.metrics().get(2).rate()).isNull();
             assertThat(dashboard.load(new Installation("app", 2, 2)).creditLimit()).isNull();
             assertThat(dashboard.load(new Installation("app", 2, 2)).metrics()).hasSize(1);
-            var calendarMonth = dashboard(db, Map.of()).load(SCOPE);
+            var calendarMonth = dashboard(db, false).load(SCOPE);
             assertThat(calendarMonth.metrics().get(1).granted()).isEqualByComparingTo("550");
             assertThat(calendarMonth.metrics().get(1).observed()).isEqualByComparingTo("800");
         } finally {
@@ -89,7 +88,7 @@ class CashbackDashboardTest {
             var db = new JdbcTemplate(source);
             createTables(db);
             db.update("INSERT INTO cashback_installations VALUES ('app',1,2,NULL,NULL)");
-            var dashboard = dashboard(db, Map.of());
+            var dashboard = dashboard(db, false);
             assertThat(dashboard.load(SCOPE).metrics()).isEmpty();
             assertThat(dashboard.setPaused(SCOPE, true)).isTrue();
             assertThat(dashboard.load(SCOPE).paused()).isTrue();
@@ -106,8 +105,16 @@ class CashbackDashboardTest {
         }
     }
 
-    private static CashbackDashboard dashboard(JdbcTemplate db, Map<Long, TestCycle> cycles) {
-        return new CashbackDashboard(db, new CashbackPanelProperties(true, Map.of(), cycles), Clock.fixed(NOW, ZoneOffset.UTC));
+    private static CashbackDashboard dashboard(JdbcTemplate db, boolean withCycle) {
+        var entitlements = mock(CashbackEntitlements.class);
+        var entitlement = new CashbackEntitlements.Entitlement("app", 1,
+                CashbackEntitlements.State.ACTIVE, "PRO", 2L,
+                Instant.parse("2026-11-25T06:00:00Z"), Instant.parse("2026-12-25T06:00:00Z"),
+                false, Instant.parse("2026-11-25T06:00:00Z"), Instant.parse("2026-12-25T06:00:00Z"),
+                null, null, "BILLING", 2L);
+        when(entitlements.find("app", 1L)).thenReturn(withCycle ? Optional.of(entitlement) : Optional.empty());
+        when(entitlements.find("app", 2L)).thenReturn(Optional.empty());
+        return new CashbackDashboard(db, entitlements, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static void createTables(JdbcTemplate db) {

@@ -18,7 +18,9 @@ class CashbackWebhookControllerTest {
     private static final String SIGNATURE = "a".repeat(64);
     private final CashbackOAuth oauth = mock(CashbackOAuth.class);
     private final CashbackOrderQueue queue = mock(CashbackOrderQueue.class);
-    private final CashbackWebhookController controller = new CashbackWebhookController(oauth, queue, new ObjectMapper());
+    private final CashbackEntitlements entitlements = mock(CashbackEntitlements.class);
+    private final CashbackWebhookController controller =
+            new CashbackWebhookController(oauth, queue, entitlements, new ObjectMapper());
 
     @Test
     void confirmsOnlyAfterDurableAcceptanceAndRetriesOnStorageFailure() throws Exception {
@@ -58,7 +60,7 @@ class CashbackWebhookControllerTest {
 
     @Test
     void refusesUnknownEventAndInvalidIdentifiers() throws Exception {
-        var unsupported = body("991", "app/uninstalled");
+        var unsupported = body("991", "product/updated");
         var invalid = body("0", "order/updated");
         when(oauth.verifiesWebhook(unsupported, SIGNATURE)).thenReturn(true);
         when(oauth.verifiesWebhook(invalid, SIGNATURE)).thenReturn(true);
@@ -75,6 +77,23 @@ class CashbackWebhookControllerTest {
         when(oauth.verifiesWebhook(body, SIGNATURE)).thenReturn(true);
         assertThat(controller.receive(ROUTE, request(body, SIGNATURE)).getStatusCode())
                 .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void uninstallRevokesEntitlementOnlyForThisApp() throws Exception {
+        var uninstall = ("{ \"id\": 721, \"store_id\": \"991\", \"event\": \"app/uninstalled\" }")
+                .getBytes(StandardCharsets.UTF_8);
+        var otherApp = ("{ \"id\": 999, \"store_id\": \"991\", \"event\": \"app/uninstalled\" }")
+                .getBytes(StandardCharsets.UTF_8);
+        when(oauth.clientId()).thenReturn("721");
+        when(oauth.verifiesWebhook(uninstall, SIGNATURE)).thenReturn(true);
+        when(oauth.verifiesWebhook(otherApp, SIGNATURE)).thenReturn(true);
+        when(entitlements.revokeOnUninstall("721", 991L, ROUTE)).thenReturn(true);
+        assertThat(controller.receive(ROUTE, request(otherApp, SIGNATURE)).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(controller.receive(ROUTE, request(uninstall, SIGNATURE)).getStatusCode())
+                .isEqualTo(HttpStatus.NO_CONTENT);
+        verifyNoInteractions(queue);
     }
 
     private static byte[] body(String store, String event) {

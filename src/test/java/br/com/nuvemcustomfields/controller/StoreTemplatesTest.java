@@ -301,7 +301,7 @@ class StoreTemplatesTest {
         assertThat(product(123)).hasSize(5);assertThat(product(123).getFirst().getId()).isEqualTo(first);
         var copied=templates.saveProduct(store,123,"Cópia completa",null);
         assertThat(copied.fields().subList(1,5)).isEqualTo(model.fields());
-        assertThat(product(123).stream().filter(f->f.getFieldType()==FieldType.SELECT).findFirst().orElseThrow().isRequired()).isTrue();
+        assertThat(product(123).stream().filter(f->f.getFieldType()==FieldType.SELECT).findFirst().orElseThrow().isRequired()).isFalse();
     }
     @Test void concurrentDifferentProductsCannotExceedFreeProductQuota() throws Exception {
         var model=model("Nome");var owner=stores.findByStoreId(store).orElseThrow();owner.setPlan(PlanType.FREE);stores.saveAndFlush(owner);

@@ -25,6 +25,8 @@ type Dictionary = {
     maxSelections: (max: number) => string;
     selectionCount: (count: number, max?: number | null) => string;
 	required: string;
+	requiredLegend: string;
+	optional: string;
 	maxLength: (max: number) => string;
 	number: string;
     temporal: Record<"format" | "range" | "day" | "zone", string>;
@@ -58,17 +60,19 @@ const PT: Dictionary = {
     maxSelections: max => `Selecione no máximo ${max} opções.`,
     selectionCount: (count, max) => max != null ? `${count} de ${max} selecionadas` : `${count} selecionadas`,
     personalizationPaused: "A personalização deste produto está temporariamente indisponível. Após a compra, envie as informações de personalização diretamente à loja, informando o número do pedido.",
-	required: "Campo obrigatorio.",
-	maxLength: (max) => `Use no maximo ${max} caracteres.`,
-	number: "Informe um numero valido.",
+	required: "Campo obrigatório.",
+	requiredLegend: "* Campo obrigatório",
+	optional: "(opcional)",
+	maxLength: (max) => `Use no máximo ${max} caracteres.`,
+	number: "Informe um número válido.",
     temporal: {
         format: "Informe uma data ou hora válida no formato indicado.",
         range: "Informe um valor dentro dos limites permitidos.",
         day: "Selecione um dia da semana permitido.",
         zone: "Escolha um horário que ocorra uma única vez no fuso da loja.",
     },
-	select: "Selecione uma opcao valida.",
-	pattern: "Formato invalido.",
+	select: "Selecione uma opção válida.",
+	pattern: "Formato inválido.",
 	checkoutTitle: "Itens Personalizados",
 };
 
@@ -98,6 +102,8 @@ const ES: Dictionary = {
     selectionCount: (count, max) => max != null ? `${count} de ${max} seleccionadas` : `${count} seleccionadas`,
     personalizationPaused: "La personalización de este producto está temporalmente no disponible. Después de la compra, envía la información de personalización directamente a la tienda, indicando el número de pedido.",
 	required: "Campo obligatorio.",
+	requiredLegend: "* Campo obligatorio",
+	optional: "(opcional)",
 	maxLength: (max) => `Usá como máximo ${max} caracteres.`,
 	number: "Ingresá un número válido.",
     temporal: {

@@ -49,10 +49,11 @@ final class CashbackCalculation {
                 && ("open".equals(payment.status()) || "closed".equals(payment.status()));
     }
 
-    static Grant grant(Snapshot payment, Amounts amounts, Optional<Version> applicable) {
+    static Grant grant(Snapshot payment, Amounts amounts, Optional<Version> applicable,
+                       boolean earnOnRedemption) {
         var base = amounts.productBase();
         var rule = applicable.orElse(null);
-        var outcome = eligibility(payment, amounts, rule);
+        var outcome = eligibility(payment, amounts, rule, earnOnRedemption);
         var credit = BigDecimal.ZERO.setScale(base.scale());
         if (outcome == Outcome.ELIGIBLE) {
             credit = percentageOf(base, rule.settings().earnPercent());
@@ -63,7 +64,8 @@ final class CashbackCalculation {
         return new Grant(amounts.currency(), base, credit, outcome, rule);
     }
 
-    private static Outcome eligibility(Snapshot payment, Amounts amounts, Version rule) {
+    private static Outcome eligibility(Snapshot payment, Amounts amounts, Version rule,
+            boolean earnOnRedemption) {
         if (!confirmedPayment(payment)) {
             return Outcome.NOT_PAID;
         }
@@ -73,7 +75,10 @@ final class CashbackCalculation {
         if (!amounts.currency().equals(rule.settings().currency())) {
             return Outcome.CURRENCY_MISMATCH;
         }
-        if (amounts.redemption() == Redemption.CASHBACK_USED) {
+        // Pedido pago com cashback só gera novo cashback se o lojista aceita
+        // (configuração da loja, padrão sim). Atribuição desconhecida nunca
+        // concede, mesmo com a configuração ligada.
+        if (amounts.redemption() == Redemption.CASHBACK_USED && !earnOnRedemption) {
             return Outcome.CASHBACK_USED;
         }
         if (amounts.redemption() == Redemption.UNKNOWN) {

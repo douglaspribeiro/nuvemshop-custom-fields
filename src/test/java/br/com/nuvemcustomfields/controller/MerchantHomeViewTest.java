@@ -92,10 +92,10 @@ class MerchantHomeViewTest {
     }
 
     @Test
-    void classicHomeKeepsItsOriginalNavigationWithoutThePreviewScript() {
+    void classicHomeKeepsItsOriginalNavigationWithSkipLink() {
         String html = render("admin/classic/index", "pt-BR", Map.of("newMerchantUi", false));
-        assertThat(html).contains("merchant-classic.css", "merchant-nav");
-        assertThat(html).doesNotContain("merchant-home-nav.js", "aria-controls=\"merchant-home-menu\"", "merchant-app-theme.css");
+        assertThat(html).contains("merchant-classic.css", "merchant-nav", "merchant-home-skip");
+        assertThat(html).doesNotContain("merchant-workspace.css");
     }
 
     @ParameterizedTest

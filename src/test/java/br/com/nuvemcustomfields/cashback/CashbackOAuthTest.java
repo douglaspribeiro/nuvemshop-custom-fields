@@ -49,6 +49,7 @@ class CashbackOAuthTest {
 
     private final JdbcTemplate db = mock(JdbcTemplate.class);
     private final CashbackTokenEncryption encryption = mock(CashbackTokenEncryption.class);
+    private final CashbackEntitlements entitlements = mock(CashbackEntitlements.class);
     private final RestClient.Builder client = RestClient.builder();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(client).build();
     private final CashbackOAuth oauth = build(ORIGIN);
@@ -107,7 +108,7 @@ class CashbackOAuthTest {
         when(primary.clientId()).thenReturn("111");
 
         assertThatThrownBy(() -> new CashbackOAuthConfiguration().cashbackOAuth(db, client, primary,
-                "222", "333", clientId, "synthetic-secret", ORIGIN, "not-used", ""))
+                entitlements, "222", "333", clientId, "synthetic-secret", ORIGIN, "not-used", ""))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("ID de app próprio");
         verifyNoInteractions(db);
     }
@@ -194,7 +195,7 @@ class CashbackOAuthTest {
 
     private CashbackOAuth build(URI origin) {
         return new CashbackOAuth(db, client.build(), Clock.fixed(NOW, ZoneOffset.UTC), new SecureRandom(),
-                CLIENT_ID, "cashback-secret", origin, "read_orders,read_products", encryption);
+                CLIENT_ID, "cashback-secret", origin, "read_orders,read_products", encryption, entitlements);
     }
 
     private ResponseActions expectExchange(String code) {

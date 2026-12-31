@@ -23,11 +23,13 @@ public class CashbackLedger {
     private final CashbackRules rules;
     private final String app;
     private final CashbackRefunds refunds;
+    private final CashbackEntitlements entitlements;
 
-    CashbackLedger(JdbcTemplate db, CashbackRules rules, String app) {
+    CashbackLedger(JdbcTemplate db, CashbackRules rules, String app, CashbackEntitlements entitlements) {
         this.db = db;
         this.rules = rules;
         this.app = app;
+        this.entitlements = entitlements;
         this.refunds = new CashbackRefunds(db, app);
     }
 
@@ -35,6 +37,14 @@ public class CashbackLedger {
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<Review> grant(Claim job, Snapshot order, Evidence evidence, Instant now) {
         if (!CashbackCalculation.confirmedPayment(order) || alreadyGranted(job)) {
+            return Optional.empty();
+        }
+        // Emissão exige entitlement da loja vigente no pagamento do pedido:
+        // sem entitlement, vencido ou revogado, nenhum crédito novo nasce
+        // (a flag global cashback.credits.enabled sozinha não concede).
+        // Estorno e liberação de crédito já emitido não passam por aqui.
+        var entitlement = entitlements.activeAt(app, job.store(), order.paidAt());
+        if (entitlement.isEmpty() || creditLimitReached(entitlement.get(), job.store())) {
             return Optional.empty();
         }
         var installation = new Installation(app, job.store(), job.generation());
@@ -60,6 +70,21 @@ public class CashbackLedger {
                 SELECT order_id FROM cashback_credits
                 WHERE client_id = ? AND store_id = ? AND order_id = ?
                 """, (row, index) -> row.getLong(1), app, job.store(), job.order()).isEmpty();
+    }
+
+    // Franquia do ciclo do entitlement, contada por loja (todas as gerações).
+    // A fila já segura a trava da instalação, então concessões da mesma loja
+    // são serializadas e a contagem não corre com outra emissão.
+    private boolean creditLimitReached(CashbackEntitlements.Entitlement entitlement, long store) {
+        if (entitlement.creditLimit() == null || entitlement.cycleStart() == null
+                || entitlement.cycleEnd() == null) {
+            return false;
+        }
+        Long used = db.queryForObject("""
+                SELECT COUNT(*) FROM cashback_credits
+                WHERE client_id = ? AND store_id = ? AND granted_at >= ? AND granted_at < ?
+                """, Long.class, app, store, utc(entitlement.cycleStart()), utc(entitlement.cycleEnd()));
+        return used != null && used >= entitlement.creditLimit();
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

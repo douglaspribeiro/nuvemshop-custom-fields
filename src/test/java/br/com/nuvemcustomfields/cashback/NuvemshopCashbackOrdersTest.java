@@ -2,6 +2,8 @@ package br.com.nuvemcustomfields.cashback;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,6 +21,8 @@ import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.web.client.RestClient;
 
 class NuvemshopCashbackOrdersTest {
@@ -100,6 +104,47 @@ class NuvemshopCashbackOrdersTest {
         assertThat(evidence.entries()).containsExactly(
                 new Entry("PAID", "-4000", Instant.parse("2026-12-22T11:41:00Z")),
                 new Entry("PAID", "-1000", null));
+        server.verify();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void attributesOurCashbackCouponSoEarnOnRedemptionPolicyApplies() {
+        var oauth = mock(CashbackOAuth.class);
+        when(oauth.clientId()).thenReturn("721");
+        when(oauth.orderCredential(991, "protected")).thenReturn("order-token");
+        var db = mock(JdbcTemplate.class);
+        when(db.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(java.util.List.of(true));
+        var client = RestClient.builder();
+        var server = MockRestServiceServer.bindTo(client).build();
+        server.expect(requestTo(ORDER_URL
+                        + ",customer,currency,products,subtotal,total,total_paid_by_customer,"
+                        + "total_paid_by_customer_including_fees,shipping_cost_customer,discount,"
+                        + "discount_gateway,discount_coupon,coupon_id,coupon,promotional_discount"))
+                .andRespond(withSuccess("""
+                        {"id":81,"store_id":"991","status":"open","payment_status":"paid",
+                         "updated_at":"2026-12-22T11:45:00Z","paid_at":"2026-12-22T11:40:00Z",
+                         "customer":{"id":321,"email":"buyer@example.com"},"currency":"BRL",
+                         "products":[{"price":"50.00","quantity":2}],
+                         "subtotal":"100.00","total":"95.00","total_paid_by_customer":"95.00",
+                         "total_paid_by_customer_including_fees":"95.00","shipping_cost_customer":"15.00",
+                         "discount":"20.00","discount_gateway":"10.00","discount_coupon":"10.00",
+                         "coupon_id":"555","coupon":[{"id":555}],
+                         "promotional_discount":{"total_discount_amount":"0.00","contents":[],"promotions_applied":[]}}
+                        """, MediaType.APPLICATION_JSON));
+        var source = new NuvemshopCashbackOrders(oauth, client.build(),
+                Clock.fixed(NOW, ZoneOffset.UTC), db);
+        var claim = new Claim(7, 991, 2, 81, 1, 1, "lease");
+
+        var reading = source.open(claim, "protected").read(true, true);
+
+        assertThat(reading.credit()).isInstanceOfSatisfying(
+                br.com.nuvemcustomfields.cashback.CashbackPaidOrder.Merchandise.class, merchandise -> {
+                    assertThat(merchandise.amounts().redemption())
+                            .isEqualTo(CashbackCalculation.Redemption.CASHBACK_USED);
+                    assertThat(merchandise.amounts().productBase()).isEqualByComparingTo("80.00");
+                });
         server.verify();
     }
 }

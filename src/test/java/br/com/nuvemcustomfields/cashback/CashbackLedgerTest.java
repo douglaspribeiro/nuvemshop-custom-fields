@@ -59,7 +59,8 @@ class CashbackLedgerTest {
     private static final Merchandise BUYER = new Merchandise(321, AMOUNTS);
     private final JdbcTemplate db = mock(JdbcTemplate.class);
     private final CashbackRules rules = mock(CashbackRules.class);
-    private final CashbackLedger ledger = new CashbackLedger(db, rules, APP);
+    private final CashbackEntitlements entitlements = mock(CashbackEntitlements.class);
+    private final CashbackLedger ledger = new CashbackLedger(db, rules, APP, entitlements);
 
     @Test
     void insertsOnePendingCreditAndAuditableMovementWithAppliedRuleAndFullRemainingAmount() {
@@ -127,6 +128,7 @@ class CashbackLedgerTest {
 
     @Test
     void parksAmbiguityAndKeepsIneligibleOrdersWithoutMovements() {
+        entitled(JOB.store(), PAID.paidAt(), null);
         var installation = new Installation(APP, JOB.store(), JOB.generation());
         assertThat(ledger.grant(JOB, PAID, Review.CREDIT_DISCOUNT_UNATTRIBUTED, NOW)).isEmpty();
         when(rules.effectiveAt(installation, PAID.paidAt())).thenReturn(Optional.of(version(installation, PAID)));
@@ -289,6 +291,7 @@ class CashbackLedgerTest {
     }
 
     private void ruleGrants(Claim job, Snapshot order) {
+        entitled(job.store(), order.paidAt(), null);
         var installation = new Installation(APP, job.store(), job.generation());
         when(rules.evaluateGrant(installation, order, BUYER.amounts()))
                 .thenReturn(new Grant(BRL, decimal("90.00"), decimal("4.50"), Outcome.ELIGIBLE,
@@ -298,6 +301,34 @@ class CashbackLedgerTest {
     private static Version version(Installation installation, Snapshot order) {
         return new Version(installation, 4, order.paidAt().minusSeconds(300), Policy.NET_MERCHANDISE_NO_CASHBACK,
                 new Settings(BRL, decimal("5"), decimal("10"), 7, 30, decimal("20")));
+    }
+
+    @Test
+    void withoutActiveEntitlementNoCreditIsGrantedEvenWithRule() {
+        when(entitlements.activeAt(APP, 991L, PAID.paidAt())).thenReturn(Optional.empty());
+        assertThat(ledger.grant(JOB, PAID, BUYER, NOW)).isEmpty();
+        assertThat(ledger.grant(JOB, PAID, Review.CREDIT_DISCOUNT_UNATTRIBUTED, NOW)).isEmpty();
+        verifyNoInteractions(rules);
+        verify(db, never()).update(contains("INSERT"), any(Object[].class));
+    }
+
+    @Test
+    void creditLimitOfTheEntitlementCycleBlocksNewGrants() {
+        entitled(991L, PAID.paidAt(), 2L);
+        when(db.queryForObject(contains("COUNT(*) FROM cashback_credits"), eq(Long.class),
+                eq(APP), eq(991L), any(), any())).thenReturn(2L);
+        assertThat(ledger.grant(JOB, PAID, BUYER, NOW)).isEmpty();
+        verifyNoInteractions(rules);
+        verify(db, never()).update(contains("INSERT"), any(Object[].class));
+    }
+
+    private void entitled(long store, Instant paidAt, Long creditLimit) {
+        var entitlement = new CashbackEntitlements.Entitlement(APP, store,
+                CashbackEntitlements.State.ACTIVE, "PRO", creditLimit,
+                creditLimit == null ? null : NOW.minusSeconds(86400),
+                creditLimit == null ? null : NOW.plusSeconds(86400),
+                false, NOW.minusSeconds(86400), NOW.plusSeconds(86400), null, null, "BILLING", 2L);
+        when(entitlements.activeAt(APP, store, paidAt)).thenReturn(Optional.of(entitlement));
     }
 
     private void existingCredit(long store) {

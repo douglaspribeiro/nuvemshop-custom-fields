@@ -23,7 +23,7 @@
         </form>
     </section>
     <section class="panel">
-        <form th:if="${supportReadOnly}" class="row-actions" method="get" th:action="@{/backoffice/support}">
+        <form class="row-actions" method="get" th:action="@{/backoffice/support}">
             <label>Buscar <input type="search" name="q" th:value="${query}" placeholder="Assunto, chamado ou loja"></label>
             <label>Status <select name="status">
                 <option value="">Todos</option>
@@ -34,12 +34,15 @@
             <a class="button" th:href="@{/backoffice/support}">Limpar</a>
         </form>
         <div style="overflow-x:auto" tabindex="0" aria-label="Tabela de chamados" role="region">
-        <div class="empty" th:if="${#lists.isEmpty(tickets)}">Nenhum chamado recebido.</div>
+        <div class="empty" th:if="${#lists.isEmpty(tickets)}">
+            <span th:if="${(query != null and !#strings.isEmpty(query)) or selectedStatus != null}">Nenhum chamado corresponde à busca ou ao filtro. <a th:href="@{/backoffice/support}">Limpar filtros</a></span>
+            <span th:unless="${(query != null and !#strings.isEmpty(query)) or selectedStatus != null}">Nenhum chamado recebido.</span>
+        </div>
         <table class="table" th:if="${!#lists.isEmpty(tickets)}">
             <thead>
             <tr>
-                <th>ID</th>
-                <th>Loja</th>
+                <th scope="col">ID</th>
+                <th scope="col">Loja</th>
                 <th th:unless="${supportReadOnly}">Plano</th>
                 <th>Aplicativo</th>
                 <th>Assunto</th>
@@ -51,7 +54,8 @@
             <tbody>
             <tr th:each="ticket : ${tickets}" th:classappend="${!supportReadOnly and ticket.priority} ? ' priority-ticket' : ''">
                 <td th:text="${ticket.id}">1</td>
-                <td th:text="${ticket.storeId}">0</td>
+                <td><strong th:text="${storeNames != null and storeNames.containsKey(ticket.storeId) ? storeNames.get(ticket.storeId) : 'Loja sem nome'}">Loja</strong>
+                    <small class="muted" th:text="'ID ' + ${ticket.storeId}">ID 0</small></td>
                 <td th:unless="${supportReadOnly}"><strong th:if="${ticket.priority}">Prioritário · </strong><span th:text="${ticket.planAtOpen == null ? '-' : ticket.planAtOpen.displayName}">Free</span></td>
                 <td th:text="${ticket.app.displayName}">Aplicativo</td>
                 <td th:text="${ticket.subject}">Assunto</td>

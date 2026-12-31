@@ -79,11 +79,14 @@
                     </a>
                     <a class="button small" th:if="${newMerchantUi == true and atLimit}"
                        th:href="@{/admin/billing}" th:text="#{merchant.upgrade.view}"></a>
-                    <form th:if="${configuredProductIds.contains(product.id)}"
-                          th:action="@{/admin/products/{productId}/delete(productId=${product.id})}"
-                          method="post">
-                        <button class="button danger small" type="submit" th:text="#{admin.products.remove}">Remover</button>
-                    </form>
+                    <details class="product-remove-confirm" th:if="${configuredProductIds.contains(product.id)}">
+                        <summary class="button danger small" th:text="#{admin.products.remove}">Remover</summary>
+                        <p th:text="#{admin.products.remove.detail(${product.name})}">Remover a configuração deste produto?</p>
+                        <form th:action="@{/admin/products/{productId}/delete(productId=${product.id})}"
+                              method="post">
+                            <button class="button danger small" type="submit" th:text="#{admin.products.remove.confirm}">Confirmar remoção</button>
+                        </form>
+                    </details>
                 </div>
             </article>
         </div>

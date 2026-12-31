@@ -18,13 +18,15 @@
     </section>
     <section class="panel">
         <h2>Recursos deste ambiente</h2>
+        <p class="muted">Ativar ou desativar vale para todas as lojas deste ambiente.</p>
         <table class="table">
             <thead><tr><th scope="col">Recurso</th><th scope="col">Estado</th><th scope="col">Ação</th></tr></thead>
             <tbody>
             <tr th:each="flag : ${releaseFlags}">
                 <th scope="row" th:text="${flag.description}"></th>
                 <td th:text="${flag.enabled ? 'Ativo' : 'Inativo'}"></td>
-                <td><form th:action="@{/backoffice/flags}" method="post">
+                <td><form th:action="@{/backoffice/flags}" method="post" onsubmit="return confirm(this.dataset.confirm)"
+                          th:attr="data-confirm=${(flag.enabled ? 'Desativar “' : 'Ativar “') + flag.description + '” para TODAS as lojas neste ambiente?'}">
                     <input type="hidden" name="key" th:value="${flag.key}">
                     <input type="hidden" name="description" th:value="${flag.description}">
                     <input type="hidden" name="enabled" th:value="${!flag.enabled}">
@@ -39,7 +41,8 @@
     <section class="grid two">
         <div class="panel">
             <h2>Nova flag</h2>
-            <form class="form" th:action="@{/backoffice/flags}" method="post">
+            <form class="form" th:action="@{/backoffice/flags}" method="post"
+                  onsubmit="return confirm('Salvar a flag “' + this.key.value + '” neste ambiente? Se a chave já existir, o estado atual será sobrescrito para todas as lojas.')">
                 <label>
                     Chave
                     <input name="key" required>
@@ -49,7 +52,7 @@
                     Ativa
                 </label>
                 <label>
-                    Descricao
+                    Descrição
                     <input name="description" maxlength="500">
                 </label>
                 <button class="button primary" type="submit">Salvar</button>
@@ -62,7 +65,7 @@
                 <tr th:each="flag : ${flags}">
                     <td th:text="${flag.key}">flag</td>
                     <td th:text="${flag.enabled ? 'Ativa' : 'Inativa'}">Ativa</td>
-                    <td th:text="${flag.description}">Descricao</td>
+                    <td th:text="${flag.description}">Descrição</td>
                 </tr>
                 </tbody>
             </table>

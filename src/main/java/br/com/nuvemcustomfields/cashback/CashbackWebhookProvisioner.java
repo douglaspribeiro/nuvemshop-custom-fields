@@ -20,6 +20,10 @@ import org.springframework.web.client.RestClientResponseException;
 
 final class CashbackWebhookProvisioner {
     static final List<String> ORDER_EVENTS = List.of("order/created", "order/paid", "order/updated", "order/cancelled");
+    // app/uninstalled revoga instalação e entitlement; chega na mesma rota
+    // assinada dos pedidos e é tratado à parte no controller.
+    static final List<String> EVENTS = List.of("order/created", "order/paid", "order/updated",
+            "order/cancelled", "app/uninstalled");
     private static final String WEBHOOKS = "https://api.nuvemshop.com.br/2025-03/{store}/webhooks";
     private static final int PAGE_SIZE = 100;
     private static final int MAX_PAGES = 5;
@@ -96,7 +100,7 @@ final class CashbackWebhookProvisioner {
         var current = new LinkedHashMap<String, Long>();
         var removals = new ArrayList<Long>();
         for (var subscription : existing) {
-            if (!ORDER_EVENTS.contains(subscription.event())) {
+            if (!EVENTS.contains(subscription.event())) {
                 continue;
             }
             if (work.callback().equals(subscription.url())) {
@@ -107,7 +111,7 @@ final class CashbackWebhookProvisioner {
                 removals.add(subscription.id());
             }
         }
-        for (String event : ORDER_EVENTS) {
+        for (String event : EVENTS) {
             if (!current.containsKey(event)) {
                 requireCurrent(work, credential);
                 var created = api.post().uri(WEBHOOKS, work.store()).header("Authentication", "bearer " + token)

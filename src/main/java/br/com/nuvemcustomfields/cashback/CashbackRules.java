@@ -22,14 +22,18 @@ public class CashbackRules {
     private final JdbcTemplate db;
     private final Clock clock;
     private final String clientId;
+    private final CashbackEarnOnRedemptionPolicy earnOnRedemption;
 
-    CashbackRules(JdbcTemplate db, Clock clock, String clientId) {
+    CashbackRules(JdbcTemplate db, Clock clock, String clientId,
+                  CashbackEarnOnRedemptionPolicy earnOnRedemption) {
         this.db = db;
         this.clock = clock;
         this.clientId = clientId;
+        this.earnOnRedemption = earnOnRedemption;
     }
 
-    // Version 1: net merchandise, excluding shipping/interest and any use of Cashback.
+    // Version 1: net merchandise, excluding shipping/interest. Whether an order
+    // paid with Cashback earns again is the merchant setting (default yes).
     enum Policy { NET_MERCHANDISE_NO_CASHBACK }
 
     record Settings(Currency currency, BigDecimal earnPercent, BigDecimal minimumProducts,
@@ -122,7 +126,9 @@ public class CashbackRules {
     Grant evaluateGrant(Installation installation, Snapshot payment, Amounts amounts) {
         var applied = CashbackCalculation.confirmedPayment(payment) ? effectiveAt(installation, payment.paidAt())
                 : Optional.<Version>empty();
-        return CashbackCalculation.grant(payment, amounts, applied);
+        boolean earn = !CashbackCalculation.confirmedPayment(payment)
+                || earnOnRedemption.enabledAt(clientId, installation.storeId(), payment.paidAt());
+        return CashbackCalculation.grant(payment, amounts, applied, earn);
     }
 
     private static Settings readSettings(ResultSet row) throws SQLException {

@@ -68,3 +68,14 @@ it("closes the app disclosure on Escape and preserves a reachable navigation acr
         dom.window.close();
     }
 });
+
+it("gives the skip link a target on pages whose main has no id", () => {
+    const dom = new JSDOM(`<a class="merchant-home-skip" href="#merchant-home-main">Pular</a><main class="shell"><h1>Produtos</h1></main>`,
+        {runScripts: "outside-only"});
+    try {
+        dom.window.eval(script);
+        const main = dom.window.document.querySelector("main")!;
+        expect(main.id).toBe("merchant-home-main");
+        expect(main.getAttribute("tabindex")).toBe("-1");
+    } finally { dom.window.close(); }
+});

@@ -13,8 +13,9 @@ import org.springframework.web.client.RestClient;
 @ConditionalOnProperty(name = {"cashback.oauth.enabled", "cashback.webhooks.enabled"}, havingValue = "true")
 class CashbackWebhookConfiguration {
     @Bean
-    CashbackLedger cashbackLedger(JdbcTemplate db, CashbackRules rules, CashbackOAuth oauth) {
-        return new CashbackLedger(db, rules, oauth.clientId());
+    CashbackLedger cashbackLedger(JdbcTemplate db, CashbackRules rules, CashbackOAuth oauth,
+                                  CashbackEntitlements entitlements) {
+        return new CashbackLedger(db, rules, oauth.clientId(), entitlements);
     }
 
     @Bean
@@ -29,13 +30,14 @@ class CashbackWebhookConfiguration {
     }
 
     @Bean
-    CashbackOrderWorker cashbackOrderWorker(CashbackOrderQueue queue, CashbackOAuth oauth,
+    CashbackOrderWorker cashbackOrderWorker(CashbackOrderQueue queue, CashbackOAuth oauth, JdbcTemplate db,
             RestClient.Builder client, NuvemshopProperties nuvemshop,
-            @Value("${cashback.credits.enabled:false}") boolean creditsEnabled) {
+            @Value("${cashback.credits.enabled:false}") boolean creditsEnabled,
+            org.springframework.beans.factory.ObjectProvider<CashbackCheckoutSettlementService> settlement) {
         var clock = Clock.systemUTC();
         var source = new NuvemshopCashbackOrders(oauth, CashbackOAuthConfiguration.boundedClient(
-                client.clone().defaultHeader("User-Agent", nuvemshop.userAgent())), clock);
-        return new CashbackOrderWorker(queue, source, clock, creditsEnabled);
+                client.clone().defaultHeader("User-Agent", nuvemshop.userAgent())), clock, db);
+        return new CashbackOrderWorker(queue, source, clock, creditsEnabled, settlement.getIfAvailable());
     }
 
     @Bean

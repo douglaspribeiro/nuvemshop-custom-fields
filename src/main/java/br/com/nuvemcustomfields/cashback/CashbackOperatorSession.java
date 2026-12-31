@@ -12,7 +12,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.UUID;
+import org.springframework.dao.DataAccessException;
 
 class CashbackOperatorSession {
     private static final String AUTH = "cashbackOperatorAuthentication";
@@ -20,16 +22,17 @@ class CashbackOperatorSession {
     private static final Duration LIFETIME = Duration.ofMinutes(15);
     private static final Duration ATTEMPT_WINDOW = Duration.ofMinutes(1);
     private final CashbackPanelProperties properties;
+    private final CashbackEntitlements entitlements;
     private final Clock clock;
 
-    CashbackOperatorSession(CashbackPanelProperties properties, Clock clock) {
+    CashbackOperatorSession(CashbackPanelProperties properties, CashbackEntitlements entitlements, Clock clock) {
         this.properties = properties;
+        this.entitlements = entitlements;
         this.clock = clock;
     }
 
     boolean configured(Installation scope) {
-        var subscription = subscription(scope);
-        return subscription != null && subscription.operators().values().stream()
+        return adjustmentsEnabled(scope) && credentials(scope).values().stream()
                 .anyMatch(credential -> clock.instant().isBefore(credential.validUntil()));
     }
 
@@ -77,17 +80,26 @@ class CashbackOperatorSession {
     }
 
     private OperatorCredential credential(Installation scope, String id) {
-        var subscription = subscription(scope);
-        return subscription == null || id == null || !id.matches("[a-z0-9][a-z0-9_-]{0,47}")
-                ? null : subscription.operators().get(id);
+        return !adjustmentsEnabled(scope) || id == null || !id.matches("[a-z0-9][a-z0-9_-]{0,47}")
+                ? null : credentials(scope).get(id);
     }
 
-    private CashbackPanelProperties.TestSubscription subscription(Installation scope) {
-        var subscription = properties.testSubscriptions().get(scope.storeId());
-        return subscription != null && subscription.walletAdjustments()
-                && scope.clientId().equals(subscription.clientId()) && scope.generation() == subscription.generation()
-                && subscription.validUntil() != null && clock.instant().isBefore(subscription.validUntil())
-                ? subscription : null;
+    private Map<String, OperatorCredential> credentials(Installation scope) {
+        var operators = properties.operators().get(scope.storeId());
+        return operators == null ? Map.of() : operators.credentials();
+    }
+
+    // A credencial nominal continua provisionada por configuração, mas só vale
+    // com entitlement ativo da loja e ajustes de carteira habilitados nele.
+    // E a credencial só vale para a geração vigente da instalação.
+    private boolean adjustmentsEnabled(Installation scope) {
+        try {
+            return entitlements.isCurrentInstallation(scope)
+                    && entitlements.activeAt(scope.clientId(), scope.storeId(), clock.instant())
+                    .map(CashbackEntitlements.Entitlement::walletAdjustments).orElse(false);
+        } catch (DataAccessException ex) {
+            return false;
+        }
     }
 
     private static byte[] digest(String key) {

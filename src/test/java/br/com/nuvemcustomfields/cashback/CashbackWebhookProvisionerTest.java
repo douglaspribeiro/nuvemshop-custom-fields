@@ -56,7 +56,7 @@ class CashbackWebhookProvisionerTest {
     void createsAllTopicsOnceAndRecognizesThemOnTheNextRun() {
         list(1, "[]");
         long id = 0;
-        for (String event : CashbackWebhookProvisioner.ORDER_EVENTS) {
+        for (String event : CashbackWebhookProvisioner.EVENTS) {
             create(event, entry(++id, event, CURRENT));
         }
         list(1, currentList());
@@ -75,6 +75,7 @@ class CashbackWebhookProvisionerTest {
         create("order/created", entry(21, "order/created", CURRENT));
         create("order/paid", entry(22, "order/paid", CURRENT));
         create("order/cancelled", entry(23, "order/cancelled", CURRENT));
+        create("app/uninstalled", entry(24, "app/uninstalled", CURRENT));
         server.expect(requestTo(URL + "/8")).andExpect(method(HttpMethod.DELETE))
                 .andRespond(withStatus(HttpStatus.NO_CONTENT));
         worker.provisionNext();
@@ -101,6 +102,7 @@ class CashbackWebhookProvisionerTest {
         create("order/paid", entry(2, "order/paid", CURRENT));
         create("order/updated", entry(3, "order/updated", CURRENT));
         create("order/cancelled", entry(4, "order/cancelled", CURRENT));
+        create("app/uninstalled", entry(5, "app/uninstalled", CURRENT));
         worker.provisionNext();
         worker.provisionNext();
         verify(provisions).finish(WORK, new Failure("RATE_LIMIT", true, NOW.plusSeconds(90)));
@@ -153,8 +155,8 @@ class CashbackWebhookProvisionerTest {
     }
 
     private static String currentList() {
-        return CashbackWebhookProvisioner.ORDER_EVENTS.stream()
-                .map(event -> entry(CashbackWebhookProvisioner.ORDER_EVENTS.indexOf(event) + 1, event, CURRENT))
+        return CashbackWebhookProvisioner.EVENTS.stream()
+                .map(event -> entry(CashbackWebhookProvisioner.EVENTS.indexOf(event) + 1, event, CURRENT))
                 .collect(Collectors.joining(",", "[", "]"));
     }
 

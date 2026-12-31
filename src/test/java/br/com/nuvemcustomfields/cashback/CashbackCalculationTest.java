@@ -29,7 +29,7 @@ class CashbackCalculationTest {
     void grantsOnlyOnNetPaidMerchandiseAfterProductDiscounts() {
         var rule = version(BR_RULE);
         var decision = CashbackCalculation.grant(PAID, amounts(BRL, "100", "10", Redemption.NONE_CONFIRMED),
-                Optional.of(rule));
+                Optional.of(rule), true);
         assertThat(decision.eligibleBase()).isEqualTo(new BigDecimal("90.00"));
         assertThat(decision.credit()).isEqualTo(new BigDecimal("4.50"));
         assertThat(decision.outcome()).isEqualTo(Outcome.ELIGIBLE);
@@ -47,7 +47,7 @@ class CashbackCalculationTest {
     void doesNotGrantOnOtherPaymentStates(String status, String payment, boolean hasPaidAt) {
         var snapshot = new Snapshot(PAID_AT, status, payment, hasPaidAt ? PAID_AT : null);
         var decision = CashbackCalculation.grant(snapshot, amounts(BRL, "100", "10", Redemption.NONE_CONFIRMED),
-                Optional.of(version(BR_RULE)));
+                Optional.of(version(BR_RULE)), true);
         assertThat(decision.credit()).isEqualTo(new BigDecimal("0.00"));
         assertThat(decision.outcome()).isEqualTo(Outcome.NOT_PAID);
     }
@@ -56,24 +56,39 @@ class CashbackCalculationTest {
     @CsvSource({
             "CASHBACK_USED, CASHBACK_USED", "UNKNOWN, REDEMPTION_UNKNOWN"
     })
-    void doesNotGrantWhenCashbackWasUsedOrItsAttributionIsUnknown(Redemption redemption, Outcome outcome) {
+    void doesNotGrantWhenMerchantDisabledEarnOnRedemptionOrAttributionIsUnknown(
+            Redemption redemption, Outcome outcome) {
         var decision = CashbackCalculation.grant(PAID, amounts(BRL, "100", "10", redemption),
-                Optional.of(version(BR_RULE)));
+                Optional.of(version(BR_RULE)), false);
         assertThat(decision.credit()).isEqualTo(new BigDecimal("0.00"));
         assertThat(decision.outcome()).isEqualTo(outcome);
     }
 
     @Test
+    void grantsNormallyOnCashbackPaidOrderWhenMerchantAcceptsIt() {
+        var decision = CashbackCalculation.grant(PAID, amounts(BRL, "100", "10", Redemption.CASHBACK_USED),
+                Optional.of(version(BR_RULE)), true);
+        assertThat(decision.outcome()).isEqualTo(Outcome.ELIGIBLE);
+        assertThat(decision.eligibleBase()).isEqualTo(new BigDecimal("90.00"));
+        assertThat(decision.credit()).isEqualTo(new BigDecimal("4.50"));
+        // Atribuição desconhecida continua sem conceder, mesmo aceitando.
+        var unknown = CashbackCalculation.grant(PAID, amounts(BRL, "100", "10", Redemption.UNKNOWN),
+                Optional.of(version(BR_RULE)), true);
+        assertThat(unknown.outcome()).isEqualTo(Outcome.REDEMPTION_UNKNOWN);
+        assertThat(unknown.credit()).isEqualTo(new BigDecimal("0.00"));
+    }
+
+    @Test
     void respectsTheInclusiveMinimumOnTheProductBaseAndNoCreditAfterFullDiscount() {
         var rule = Optional.of(version(BR_RULE));
-        assertThat(CashbackCalculation.grant(PAID, amounts(BRL, "100", "90", Redemption.NONE_CONFIRMED), rule)
+        assertThat(CashbackCalculation.grant(PAID, amounts(BRL, "100", "90", Redemption.NONE_CONFIRMED), rule, true)
                 .credit()).isEqualTo(new BigDecimal("0.50"));
-        var below = CashbackCalculation.grant(PAID, amounts(BRL, "100", "90.01", Redemption.NONE_CONFIRMED), rule);
+        var below = CashbackCalculation.grant(PAID, amounts(BRL, "100", "90.01", Redemption.NONE_CONFIRMED), rule, true);
         assertThat(below.outcome()).isEqualTo(Outcome.BELOW_MINIMUM);
         assertThat(below.credit()).isEqualTo(new BigDecimal("0.00"));
         var noMinimum = version(settings(BRL, "5", "0", "20"));
         var free = CashbackCalculation.grant(PAID, amounts(BRL, "100", "100", Redemption.NONE_CONFIRMED),
-                Optional.of(noMinimum));
+                Optional.of(noMinimum), true);
         assertThat(free.outcome()).isEqualTo(Outcome.ZERO_CREDIT);
         assertThat(free.credit()).isEqualTo(new BigDecimal("0.00"));
     }
@@ -84,16 +99,16 @@ class CashbackCalculationTest {
         Currency currency = Currency.getInstance(code);
         var rule = version(settings(currency, "5", "0", "20"));
         var result = CashbackCalculation.grant(PAID, amounts(currency, products, "0", Redemption.NONE_CONFIRMED),
-                Optional.of(rule));
+                Optional.of(rule), true);
         assertThat(result.credit()).isEqualTo(new BigDecimal(expected));
     }
 
     @Test
     void failsClosedWithoutAVersionOrForADifferentCurrency() {
         var amounts = amounts(BRL, "100", "10", Redemption.NONE_CONFIRMED);
-        var missing = CashbackCalculation.grant(PAID, amounts, Optional.empty());
+        var missing = CashbackCalculation.grant(PAID, amounts, Optional.empty(), true);
         var other = version(settings(Currency.getInstance("MXN"), "5", "10", "20"));
-        var mismatch = CashbackCalculation.grant(PAID, amounts, Optional.of(other));
+        var mismatch = CashbackCalculation.grant(PAID, amounts, Optional.of(other), true);
         assertThat(missing.outcome()).isEqualTo(Outcome.NO_RULE);
         assertThat(mismatch.outcome()).isEqualTo(Outcome.CURRENCY_MISMATCH);
         assertThat(missing.credit()).isEqualTo(new BigDecimal("0.00"));

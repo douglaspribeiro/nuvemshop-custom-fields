@@ -21,18 +21,18 @@ import org.springframework.transaction.annotation.Transactional;
 class CashbackDashboard {
     private final JdbcTemplate db;
     private final NamedParameterJdbcTemplate query;
-    private final CashbackPanelProperties settings;
+    private final CashbackEntitlements entitlements;
     private final Clock clock;
 
     @Autowired
-    CashbackDashboard(JdbcTemplate db, CashbackPanelProperties settings) {
-        this(db, settings, Clock.systemUTC());
+    CashbackDashboard(JdbcTemplate db, CashbackEntitlements entitlements) {
+        this(db, entitlements, Clock.systemUTC());
     }
 
-    CashbackDashboard(JdbcTemplate db, CashbackPanelProperties settings, Clock clock) {
+    CashbackDashboard(JdbcTemplate db, CashbackEntitlements entitlements, Clock clock) {
         this.db = db;
         this.query = new NamedParameterJdbcTemplate(db);
-        this.settings = settings;
+        this.entitlements = entitlements;
         this.clock = clock;
     }
 
@@ -40,10 +40,13 @@ class CashbackDashboard {
     public Snapshot load(Installation scope) {
         var now = clock.instant();
         var month = utc(now).toLocalDate().withDayOfMonth(1);
-        var billing = settings.testCycles().get(scope.storeId());
-        boolean hasCycle = billing != null && billing.matches(scope, now);
-        var start = hasCycle ? utc(billing.start()) : month.atStartOfDay();
-        var end = hasCycle ? utc(billing.end()) : month.plusMonths(1).atStartOfDay();
+        // Ciclo e franquia vêm do entitlement persistido da loja; sem ciclo
+        // vigente, o painel mostra o mês calendário sem franquia configurada.
+        var entitlement = entitlements.find(scope.clientId(), scope.storeId())
+                .filter(value -> value.cycleContains(now));
+        boolean hasCycle = entitlement.isPresent();
+        var start = hasCycle ? utc(entitlement.get().cycleStart()) : month.atStartOfDay();
+        var end = hasCycle ? utc(entitlement.get().cycleEnd()) : month.plusMonths(1).atStartOfDay();
         var paused = db.query("""
                 SELECT CASE WHEN widget_paused_generation = generation THEN TRUE ELSE FALSE END
                 FROM cashback_installations
@@ -97,7 +100,7 @@ class CashbackDashboard {
                 """, args, (row, index) -> new Metrics(row.getString("currency"), row.getBigDecimal("granted"),
                 row.getBigDecimal("redeemed"), row.getBigDecimal("observed"), row.getLong("credit_count"),
                 row.getLong("order_count")));
-        return new Snapshot(start, end, rows, hasCycle ? billing.creditLimit() : null, paused);
+        return new Snapshot(start, end, rows, hasCycle ? entitlement.get().creditLimit() : null, paused);
     }
 
     boolean setPaused(Installation scope, boolean paused) {

@@ -835,6 +835,14 @@
                 controls.set(field, widget);
                 return widget;
             });
+            if (activeFields.some(field => field.required)) {
+                const legend = document.createElement("p");
+                legend.className = "ncf-required-legend";
+                legend.style.cssText = "margin:0 0 12px;font-size:13px;opacity:.8";
+                legend.textContent = locale.toLowerCase().startsWith("es")
+                    ? "* Campo obligatorio" : "* Campo obrigatório";
+                nodes.unshift(legend);
+            }
             if (activeFields.length > 1) {
                 const heading = document.createElement("h3");
                 heading.className = "ncf-fields-title";
@@ -1628,7 +1636,7 @@
 
         const text = document.createElement("span");
         text.className = "ncf-label";
-        text.textContent = field.label;
+        text.textContent = field.label + (field.required ? " *" : "");
         wrapper.appendChild(text);
 
         if (["DATE", "TIME", "DATE_TIME"].includes(field.fieldType)) {
@@ -1637,7 +1645,7 @@
 
         const input = createInput(field);
         input.name = "properties[" + (field.propertyName || field.label) + "]";
-        input.required = Boolean(field.required) || field.fieldType === "SELECT";
+        input.required = Boolean(field.required);
 
         if (field.maxLength) {
             input.maxLength = field.maxLength;
@@ -1704,7 +1712,7 @@
         const spanish = document.documentElement.lang.toLowerCase().startsWith("es");
         const group=document.createElement("fieldset");group.className="ncf-field ncf-quantity-options";
         group.style.cssText="border:0;padding:0;margin:0 0 12px;min-width:0;color:inherit";
-        const legend=document.createElement("legend");legend.textContent=field.label;legend.className="ncf-label";group.append(legend);
+        const legend=document.createElement("legend");legend.textContent=field.label + (field.required ? " *" : "");legend.className="ncf-label";group.append(legend);
         const aggregate=document.createElement("input");aggregate.type="hidden";
         aggregate.name="properties["+(field.propertyName||field.label)+"]";group.append(aggregate);
         const style=document.createElement("style");style.textContent='.ncf-quantity-options{font:inherit;color:inherit}.ncf-quantity-list{display:grid;grid-template-columns:minmax(0,1fr);column-gap:24px;row-gap:0;margin:8px 0}.ncf-quantity-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:10px 0;border:0;border-bottom:1px solid #ddd;border-bottom-color:color-mix(in srgb,currentColor 16%,transparent)}.ncf-quantity-name{min-width:0;overflow-wrap:anywhere;line-height:1.4;font-size:14px}.ncf-quantity-stepper{display:flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;width:110px;min-width:110px;border:0;background:transparent}.ncf-quantity-stepper button{appearance:none;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:34px;min-width:34px;height:34px;min-height:34px;padding:0;border:1px solid currentColor;border-radius:50%;background:var(--main-background,transparent);color:var(--main-foreground,inherit);font:inherit;font-size:18px;line-height:1;box-shadow:none;cursor:pointer}.ncf-quantity-stepper button:disabled{opacity:.35;cursor:default}.ncf-quantity-stepper input{appearance:textfield;-moz-appearance:textfield;box-sizing:border-box;width:30px;min-width:30px;min-height:34px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--main-foreground,inherit);font:inherit;font-size:14px;text-align:center;box-shadow:none}.ncf-quantity-stepper input::-webkit-inner-spin-button,.ncf-quantity-stepper input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.ncf-quantity-stepper :focus-visible{outline:2px solid currentColor;outline-offset:2px}.ncf-quantity-counter,.ncf-quantity-help{display:block;font-size:13px;line-height:1.5;opacity:.85}@media(min-width:700px){.ncf-quantity-list{grid-template-columns:repeat(var(--ncf-quantity-columns,1),minmax(0,1fr))}}';group.append(style);

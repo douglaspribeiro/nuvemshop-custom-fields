@@ -2,6 +2,8 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <body>
 <header class="merchant-topbar" th:fragment="navigation(active)">
+    <a class="merchant-home-skip" href="#merchant-home-main" th:text="#{merchant.home.skip}"></a>
+    <script defer th:src="@{/assets/merchant-home-nav.js(v=${assetVersion})}"></script>
     <div class="merchant-topbar-inner">
         <a class="merchant-brand" th:href="@{/admin}" th:aria-label="#{common.app.name}">
             <img th:src="@{/images/logo.gif}" width="36" height="36" alt="">

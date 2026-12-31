@@ -23,6 +23,8 @@ function setup(initial: Checkout, available: string, supported = true) {
       id: "same-quote", currency: "BRL", availableMinor: available, applicableMinor: "100",
     }),
     apply: vi.fn<CashbackCheckoutProvider["apply"]>().mockResolvedValue("applied"),
+    remove: vi.fn<CashbackCheckoutProvider["remove"]>().mockResolvedValue(undefined),
+    notifyCouponRemoved: vi.fn(),
   };
   return {
     surface, provider,

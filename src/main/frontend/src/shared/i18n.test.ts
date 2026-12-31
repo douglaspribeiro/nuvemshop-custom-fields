@@ -39,7 +39,7 @@ describe("validate", () => {
 
 	it("usa portugues quando a loja e brasileira", () => {
 		const errors = validate([field()], {}, "pt-BR");
-		expect(errors[0].message).toBe("Campo obrigatorio.");
+		expect(errors[0].message).toBe("Campo obrigatório.");
 	});
 
 	it("localiza todas as mensagens de validacao", () => {
@@ -56,7 +56,10 @@ describe("validate", () => {
 
 	it("nao deixa nenhuma mensagem em portugues quando o locale e es", () => {
 		const pt = messages("pt-BR");
-		const portugueseMessages = [pt.required, pt.number, pt.select, pt.pattern, pt.maxLength(3)];
+		const es = messages("es");
+		// "Formato inválido." is spelled the same in both languages.
+		const portugueseMessages = [pt.required, pt.number, pt.select, pt.maxLength(3)]
+			.filter((message) => ![es.required, es.number, es.select, es.pattern, es.maxLength(3)].includes(message));
 		const produced = [
 			...validate([field()], {}, "es"),
 			...validate([field({ maxLength: 3 })], { nome: "abcdef" }, "es"),

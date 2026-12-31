@@ -275,9 +275,9 @@ describe("Patagonia transition", () => {
         expect(notice?.isConnected).toBe(false);
     });
 
-	it("shows a custom select prompt and requires a choice even for previously optional lists", async () => {
+	it("shows a custom select prompt and requires a choice for required lists", async () => {
         dispose = startPatagonia(runtime, vi.fn().mockResolvedValue({ ...configuration, fields: [{
-            ...configuration.fields[0], fieldType: "SELECT", required: false,
+            ...configuration.fields[0], fieldType: "SELECT", required: true,
             placeholder: "Elegí la molienda", options: ["Grano", "Molido"] }]}));
         await ready();
         const select = field() as unknown as HTMLSelectElement;

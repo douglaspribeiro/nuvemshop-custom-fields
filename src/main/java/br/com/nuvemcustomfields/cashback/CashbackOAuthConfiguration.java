@@ -20,6 +20,7 @@ import org.springframework.web.client.RestClient;
 class CashbackOAuthConfiguration {
     @Bean
     CashbackOAuth cashbackOAuth(JdbcTemplate db, RestClient.Builder client, NuvemshopProperties primary,
+            CashbackEntitlements entitlements,
             @Value("${restock.client-id:}") String restockId,
             @Value("${complements.installation.client-id:}") String complementsId,
             @Value("${cashback.oauth.client-id}") String clientId,
@@ -33,7 +34,8 @@ class CashbackOAuthConfiguration {
         }
         var random = new SecureRandom();
         return new CashbackOAuth(db, boundedClient(client), Clock.systemUTC(), random,
-                clientId, secret, origin, expectedScopes, new CashbackTokenEncryption(tokenKey, random));
+                clientId, secret, origin, expectedScopes, new CashbackTokenEncryption(tokenKey, random),
+                entitlements);
     }
 
     @Bean
@@ -42,8 +44,9 @@ class CashbackOAuthConfiguration {
     }
 
     @Bean
-    CashbackRules cashbackRules(JdbcTemplate db, CashbackOAuth oauth) {
-        return new CashbackRules(db, Clock.systemUTC(), oauth.clientId());
+    CashbackRules cashbackRules(JdbcTemplate db, CashbackOAuth oauth,
+                                CashbackEarnOnRedemptionPolicy earnOnRedemption) {
+        return new CashbackRules(db, Clock.systemUTC(), oauth.clientId(), earnOnRedemption);
     }
 
     @Bean
@@ -52,8 +55,9 @@ class CashbackOAuthConfiguration {
     }
 
     @Bean
-    CashbackOperatorSession cashbackOperatorSession(CashbackPanelProperties properties) {
-        return new CashbackOperatorSession(properties, Clock.systemUTC());
+    CashbackOperatorSession cashbackOperatorSession(CashbackPanelProperties properties,
+                                                    CashbackEntitlements entitlements) {
+        return new CashbackOperatorSession(properties, entitlements, Clock.systemUTC());
     }
 
     static RestClient boundedClient(RestClient.Builder client) {

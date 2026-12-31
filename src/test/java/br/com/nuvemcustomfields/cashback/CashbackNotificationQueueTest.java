@@ -68,8 +68,15 @@ class CashbackNotificationQueueTest {
 
     @Test
     void temporaryRejectionBacksOffButTheFourthAttemptIsTerminal() {
+        queue.finish(job(1), Outcome.RETRYABLE, NOW);
         queue.finish(job(2), Outcome.RETRYABLE, NOW);
+        queue.finish(job(3), Outcome.RETRYABLE, NOW);
         queue.finish(job(4), Outcome.RETRYABLE, NOW);
+
+        verify(db).update(contains("UPDATE cashback_notification_events"), eq("READY"), eq(UTC.plusMinutes(1)),
+                isNull(), eq(17L), eq(APP));
+        verify(db).update(contains("UPDATE cashback_notification_events"), eq("READY"), eq(UTC.plusMinutes(4)),
+                isNull(), eq(17L), eq(APP));
 
         verify(db).update(contains("UPDATE cashback_notification_attempts"), eq("RETRYABLE"), eq(UTC), eq(17L), eq(2));
         verify(db).update(contains("UPDATE cashback_notification_events"), eq("READY"), eq(UTC.plusMinutes(2)),

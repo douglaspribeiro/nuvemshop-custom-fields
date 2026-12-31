@@ -12,6 +12,12 @@ type Product = { id: number; name?: string | Record<string,string>; canonical_ur
 type Draft = { slot: typeof SLOT | "modal_content"; product: Product; config: PersonalizationConfig; values: ValueMap; errors: FieldError[];
     variant: number | null; fieldRevision?: number; quantity: number; message: string; pending: boolean; generation: number };
 const SLOT = "before_quick_buy_add_to_cart";
+// Upload has no control in quick buy: rendering it as text is a dead end, so
+// those products complete personalization on the product page instead.
+function hasUploadField(config: PersonalizationConfig, variant?: number | null) {
+    const fields = variant != null ? fieldsForVariant(config, variant) : config.fields;
+    return fields.some(field => field.fieldType === "FILE_UPLOAD");
+}
 
 /** Native quick-buy form; themes without its slot keep the product-page fallback. */
 export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
@@ -147,7 +153,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         }
         if (!sameContext()) return;
         current.pending = false;
-        if (config.enabled && hasCartFieldConditions(config, variant)) {
+        if (config.enabled && (hasCartFieldConditions(config, variant) || hasUploadField(config, variant))) {
             redirect(state, current.product.id);
             close();
             return;
@@ -195,7 +201,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
         void Promise.all([displayPolicy(shop,selected.id),supportsSlot(state)]).then(([config,supported])=>{
             if(generation !== ownGeneration || safeState(nube)?.location.url !== state.location.url)return;
             if(!config.enabled || !config.fields.length)return;
-            if(hasFieldConditions(config.fields) || !supported || !selected.variants?.length){redirect(state,selected.id);return;}
+            if(hasFieldConditions(config.fields) || hasUploadField(config, selected.variants?.length===1 ? selected.variants[0].id : null) || !supported || !selected.variants?.length){redirect(state,selected.id);return;}
             draft={slot:SLOT,product:selected,config,values:config.variantRestricted ? {} : {...drafts.get(selected.id)},errors:[],
                 variant:selected.variants?.length===1 ? selected.variants[0].id : null,quantity:1,message:"",pending:false,generation:ownGeneration};
             render();
@@ -296,7 +302,7 @@ export function installQuickBuy(nube: NubeSDK, adder = createCartAdder(nube)) {
             nube.render("before_product_grid_item_name",visible.map(card=><Column key={card.product.id} gap={4}>
                 <Button key={card.product.id} ariaLabel={es ? "Personalizar este producto con Campos Personalizados" : "Personalizar este produto com Campos Personalizados"} disabled={card.loading} onClick={()=>{
                     if(own !== catalogGeneration)return;
-                    if(!card.config || hasFieldConditions(card.config.fields) || !card.product.variants?.length){redirect(state!,card.product.id);return;}
+                    if(!card.config || hasFieldConditions(card.config.fields) || hasUploadField(card.config, card.product.variants?.length===1 ? card.product.variants[0].id : null) || !card.product.variants?.length){redirect(state!,card.product.id);return;}
                     close();active=card.product;
                     draft={slot:"modal_content",product:card.product,config:card.config,values:card.config.variantRestricted ? {} : {...drafts.get(card.product.id)},errors:[],
                         variant:card.product.variants.length===1 ? card.product.variants[0].id : null,quantity:1,message:"",pending:false,generation};

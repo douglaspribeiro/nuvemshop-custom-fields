@@ -63,7 +63,9 @@
     <div class="store-detail-columns">
         <section class="panel">
             <h2>Plano</h2>
-            <form class="form" th:action="@{/backoffice/stores/{storeId}/plan(storeId=${store.storeId})}" method="post">
+            <form class="form" th:action="@{/backoffice/stores/{storeId}/plan(storeId=${store.storeId})}" method="post"
+                  th:attr="data-store=${(store.storeName ?: 'Loja sem nome') + ' (ID ' + store.storeId + ')'},data-current-plan=${store.plan.displayName}"
+                  onsubmit="return confirm('Alterar o plano de ' + this.dataset.store + ' de ' + this.dataset.currentPlan + ' para ' + this.plan.options[this.plan.selectedIndex].text + ' via override manual? Eventos de pagamento não alterarão este plano enquanto o override estiver ativo.')">
                 <label>
                     Plano atual
                     <select name="plan">
@@ -88,7 +90,9 @@
                 <div class="row-actions"
                      th:if="${store.active and !store.plan.billable and store.subscriptionId == null and (!store.courtesyPremium or store.premiumBonusActive)}">
                     <form th:if="${!store.premiumBonusActive or store.premiumBonusPlan.name() != 'PREMIUM'}"
-                          th:action="@{/backoffice/stores/{storeId}/premium-bonus(storeId=${store.storeId})}" method="post">
+                          th:action="@{/backoffice/stores/{storeId}/premium-bonus(storeId=${store.storeId})}" method="post"
+                          th:attr="data-store=${(store.storeName ?: 'Loja sem nome') + ' (ID ' + store.storeId + ')'}"
+                          onsubmit="return confirm('Conceder a cortesia selecionada para ' + this.dataset.store + ', sem cobrança? Ao expirar, a loja volta aos limites do plano gratuito.')">
                         <input type="hidden" name="plan" value="PREMIUM">
                         <label th:unless="${store.premiumBonusActive}">
                             Prazo da cortesia
@@ -103,7 +107,9 @@
                         </button>
                     </form>
                     <form th:if="${!store.premiumBonusActive or store.premiumBonusPlan.name() != 'PREMIUM_PLUS'}"
-                          th:action="@{/backoffice/stores/{storeId}/premium-bonus(storeId=${store.storeId})}" method="post">
+                          th:action="@{/backoffice/stores/{storeId}/premium-bonus(storeId=${store.storeId})}" method="post"
+                          th:attr="data-store=${(store.storeName ?: 'Loja sem nome') + ' (ID ' + store.storeId + ')'}"
+                          onsubmit="return confirm('Conceder a cortesia selecionada para ' + this.dataset.store + ', sem cobrança? Ao expirar, a loja volta aos limites do plano gratuito.')">
                         <input type="hidden" name="plan" value="PREMIUM_PLUS">
                         <label th:unless="${store.premiumBonusActive}">
                             Prazo da cortesia
@@ -119,7 +125,9 @@
                     </form>
                 </div>
             </div>
-            <form th:if="${!store.premiumBonusActive}" class="form settings-panel" th:action="@{/backoffice/stores/{storeId}/courtesy-premium(storeId=${store.storeId})}" method="post">
+            <form th:if="${!store.premiumBonusActive}" class="form settings-panel" th:action="@{/backoffice/stores/{storeId}/courtesy-premium(storeId=${store.storeId})}" method="post"
+                  th:attr="data-store=${(store.storeName ?: 'Loja sem nome') + ' (ID ' + store.storeId + ')'}"
+                  onsubmit="return confirm('Salvar a cortesia Premium de ' + this.dataset.store + '? Com a cortesia ativa, a loja usa recursos premium sem entrar na cobrança.')">
                 <label class="checkbox">
                     <input type="checkbox" name="courtesyPremium" value="true" th:checked="${store.courtesyPremium}">
                     Premium Cortesia

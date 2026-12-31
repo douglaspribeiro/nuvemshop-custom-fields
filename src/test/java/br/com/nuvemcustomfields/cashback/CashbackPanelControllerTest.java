@@ -11,7 +11,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import br.com.nuvemcustomfields.cashback.CashbackPanelProperties.TestSubscription;
 import br.com.nuvemcustomfields.cashback.CashbackPanelAccess.MerchantOperator;
 import br.com.nuvemcustomfields.config.AdminSessionInterceptor;
 import br.com.nuvemcustomfields.controller.FeatureAppsMenuModelAdvice;
@@ -60,9 +59,10 @@ class CashbackPanelControllerTest {
     private final CashbackWallet wallet = mock(CashbackWallet.class);
     private final CashbackOperatorSession operators = CashbackOperatorSessionTest.sessionsAt(CashbackOperatorSessionTest.NOW);
     private final CashbackCustomization customization = mock(CashbackCustomization.class);
+    private final CashbackEarnOnRedemptionPolicy earnOnRedemption = mock(CashbackEarnOnRedemptionPolicy.class);
     private final CashbackPanelController controller =
             new CashbackPanelController(access, stores, oauth, policies, operators, dashboard, rules,
-                    wallet, customization);
+                    wallet, customization, earnOnRedemption);
     private final FeatureAppsMenuModelAdvice menu = new FeatureAppsMenuModelAdvice(
             mock(FeatureAccessProperties.class), mock(RestockAccess.class), access);
 
@@ -108,6 +108,31 @@ class CashbackPanelControllerTest {
         verify(policies).save(installation, CashbackRefundPolicy.Mode.DEBT);
     }
 
+    @Test
+    void savesEarnOnRedemptionOnlyWithTheSessionTokenAndTheAuthorizedStore() {
+        var request = request(CashbackPanelAccess.PATH);
+        var session = request.getSession(false);
+        var store = new Store();
+        store.setStoreId(991L);
+        var installation = new CashbackOAuth.Installation("721", 991L, 2L);
+        when(access.check(session)).thenReturn(CashbackPanelAccess.Decision.ALLOWED);
+        when(stores.findActiveByStoreId(991L)).thenReturn(Optional.of(store));
+        when(access.installation(991L)).thenReturn(installation);
+        when(earnOnRedemption.current(installation)).thenReturn(true);
+        when(earnOnRedemption.save(installation, false)).thenReturn(true);
+
+        var model = new ExtendedModelMap();
+        assertThat(controller.panel(request, new MockHttpServletResponse(), model)).isEqualTo("cashback/panel");
+        assertThat(model).containsEntry("earnOnRedemption", true)
+                .containsEntry("earnOnRedemptionPath", CashbackPanelAccess.PATH + "/earn-on-redemption");
+        assertThat(controller.saveEarnOnRedemption(request, "wrong", false).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        var csrf = (String) model.get("refundPolicyCsrf");
+        assertThat(controller.saveEarnOnRedemption(request, csrf, false).getStatusCode())
+                .isEqualTo(HttpStatus.SEE_OTHER);
+        verify(earnOnRedemption).save(installation, false);
+    }
+
     @ParameterizedTest
     @CsvSource({CashbackPanelAccess.PATH, CashbackPanelAccess.OWN_PATH})
     void formerManualRestorationRouteIsNoLongerAvailable(String path) throws Exception {
@@ -117,12 +142,13 @@ class CashbackPanelControllerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"DENIED,403,false", "UNAVAILABLE,503,true"})
+    @CsvSource({"DENIED,403,false,false", "UNAVAILABLE,503,true,false", "PAYWALL,403,false,true"})
     void panelDoesNotExposeStoreOrSwitcherOnDenialOrTemporaryError(CashbackPanelAccess.Decision decision,
-                                                                  int status, boolean temporary) {
+                                                                  int status, boolean temporary, boolean paywall) {
         var request = request("/admin/apps/complements");
         when(access.check(request.getSession(false))).thenReturn(decision);
-        assertThat(menu.cashbackPanelVisible(request)).isFalse();
+        // Paywall aparece no menu para a loja instalada descobrir a oferta.
+        assertThat(menu.cashbackPanelVisible(request)).isEqualTo(paywall);
 
         request.setRequestURI(CashbackPanelAccess.PATH);
         var response = new MockHttpServletResponse();
@@ -130,19 +156,22 @@ class CashbackPanelControllerTest {
         assertThat(controller.panel(request, response, model)).isEqualTo("cashback/unavailable");
         assertThat(response.getStatus()).isEqualTo(status);
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
-        assertThat(model).containsOnlyKeys("cashbackPanelTemporary").containsEntry("cashbackPanelTemporary", temporary);
+        assertThat(model).containsOnlyKeys("cashbackPanelTemporary", "cashbackPanelPaywall")
+                .containsEntry("cashbackPanelTemporary", temporary)
+                .containsEntry("cashbackPanelPaywall", paywall);
         verifyNoInteractions(stores);
     }
 
     @Test
     void oauthOpensTheIndependentPanelInACleanSessionAndRevocationDeniesTheSameSession() {
         var now = Instant.parse("2026-12-22T12:00:00Z");
-        var settings = new CashbackPanelProperties(true,
-                Map.of(991L, new TestSubscription("721", 2L, now.plusSeconds(60))));
+        var settings = new CashbackPanelProperties(true);
         var registry = new StaticListableBeanFactory(Map.of("cashbackOAuth", oauth));
         var db = mock(JdbcTemplate.class);
-        when(db.query(contains("generation = ? AND revoked_at IS NULL"), mapper(), eq("721"), eq(991L), eq(2L)))
-                .thenReturn(List.of(true), List.of());
+        var entitlements = mock(CashbackEntitlements.class);
+        when(entitlements.allows("721", 991L, now)).thenReturn(true);
+        when(db.query(contains("FROM cashback_installations"), mapper(), eq("721"), eq(991L)))
+                .thenReturn(List.of(new CashbackOAuth.Installation("721", 991L, 2L)), List.of());
         when(oauth.clientId()).thenReturn("721");
         when(oauth.matchesOrigin(true, "cashback.test", 443)).thenReturn(true);
         when(oauth.claim("state", "browser")).thenReturn(true);
@@ -155,8 +184,8 @@ class CashbackPanelControllerTest {
 
         var install = new CashbackInstallController(oauth, settings);
         var panel = new CashbackPanelController(new CashbackPanelAccess(db, registry.getBeanProvider(CashbackOAuth.class),
-                settings, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth, policies, operators,
-                dashboard, rules, wallet, customization);
+                settings, entitlements, Clock.fixed(now, ZoneOffset.UTC)), stores, oauth, policies, operators,
+                dashboard, rules, wallet, customization, earnOnRedemption);
         var callback = new MockHttpServletRequest("GET", "/cashback/oauth/callback");
         secure(callback);
         callback.addParameter("code", "code");
@@ -424,6 +453,8 @@ class CashbackPanelControllerTest {
                         BigDecimal.TEN, BigDecimal.ZERO, start.plusDays(3))),
                 "cashbackAdjustmentRef", "adjustment-ref"));
         context.setVariable("cashbackPreviewCurrency", own ? "MXN" : "BRL");
+        context.setVariable("earnOnRedemption", true);
+        context.setVariable("earnOnRedemptionPath", path + "/earn-on-redemption");
         assertThat(engine.process("cashback/panel", java.util.Set.of("main"), context))
                 .contains(action, path, "role=\"status\"", "aria-describedby=\"cashback-widget-help\"", "BRL 10,00", "10,0%", "name=\"expectedVersion\" value=\"1\"",
                         "name=\"currency\" type=\"text\"", "BRL", "04/12/2026 00:00 UTC", "adjustment-ref", "#ABCDE1", "{{data_liberacao}}", "cashback-payment", "cashback-help")
@@ -431,7 +462,11 @@ class CashbackPanelControllerTest {
                 .contains(own ? "data-currency=\"MXN\"" : "data-currency=\"BRL\"")
                 .contains(own ? "El cashback usado se devuelve automáticamente" : "O cashback utilizado volta automaticamente")
                 .doesNotContain(own ? "/cashback/panel/restoration" : "/admin/apps/cashback/restoration")
-                .contains(own ? "Ejemplo genérico, sin la moneda de la tienda." : "Exemplo genérico, sem a moeda da loja.");
+                .contains(own ? "Ejemplo genérico, sin la moneda de la tienda." : "Exemplo genérico, sem a moeda da loja.")
+                .contains(own ? "¿Un pedido pagado con cashback genera nuevo cashback?"
+                        : "Pedido pago com cashback gera novo cashback?",
+                        own ? "Sí, genera nuevo cashback" : "Sim, gera novo cashback",
+                        path + "/earn-on-redemption");
     }
 
     private static MockHttpServletRequest request(String path) {

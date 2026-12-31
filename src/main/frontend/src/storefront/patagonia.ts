@@ -216,6 +216,12 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigReq
             heading.textContent = messages(config.locale).personalizeProduct;
             container.append(heading);
         }
+		if (activeFields.some(field => field.required)) {
+            const legend = document.createElement("p");
+            legend.style.cssText = "margin:0;font-size:13px;opacity:.8";
+            legend.textContent = messages(config.locale).requiredLegend;
+            container.append(legend);
+        }
 		activeFields.forEach((field, index) => {
             const key = keyOf(field);
             if (field.fieldType === "FILE_UPLOAD") {
@@ -262,14 +268,14 @@ export function startPatagonia(runtime: StorefrontRuntime, load = fetchConfigReq
                 container!.append(group); return;
             }
 			const label = document.createElement((field.fieldType === "IMAGE_SELECT" || field.fieldType === "COLOR_SELECT") ? "div" : "label");
-			label.textContent = field.label + ((field.required || field.fieldType === "SELECT") ? " *" : "");
+			label.textContent = field.label + (field.required ? " *" : "");
 			label.style.cssText = "display:flex;flex-direction:column;gap:4px";
 			const input = document.createElement((field.fieldType === "SELECT" || field.fieldType === "IMAGE_SELECT" || field.fieldType === "COLOR_SELECT") ? "select"
 				: field.fieldType === "TEXTAREA" ? "textarea" : "input");
 			input.id = `ncf-patagonia-${index}`;
 			input.name = `properties[${keyOf(field)}]`;
 			input.className = "form-control";
-			input.required = field.required || field.fieldType === "SELECT";
+			input.required = field.required;
 			if (input instanceof HTMLSelectElement) {
 				input.append(new Option(field.placeholder?.trim() || (langOf(config?.locale) === "pt" ? "Selecione uma opção" : "Seleccioná una opción"), ""));
 				for (const option of field.options) input.append(new Option(option, option));

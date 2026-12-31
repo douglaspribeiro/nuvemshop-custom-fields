@@ -16,7 +16,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Settlement is opt-in and requires authoritative evidence from a provider for this installation. */
+/**
+ * Settlement is opt-in and best-effort (spike 2a): the platform order does not carry the checkout
+ * cart/session, so paid evidence is coupon (code or provider id) + buyer (customer id or email
+ * hash) + exact discount + paid_at. Any divergence goes to REVIEW, never to an automatic debit.
+ * Releasing a hold requires the grace window plus reconciliation (see {@link Closed}); retiring
+ * the coupon on the platform alone never releases balance.
+ */
 final class CashbackRedemptionSettlement {
     private final boolean enabled;
     private final Clock clock;
@@ -49,6 +55,30 @@ final class CashbackRedemptionSettlement {
         }
     }
 
+    /** Order-driven settlement (webhook order/paid): evidence was read from the platform order. */
+    Outcome reconcilePaid(Paid payment) {
+        if (!enabled) {
+            return Outcome.DISABLED;
+        }
+        var platform = platforms.get(payment.key().shop().platform());
+        if (platform == null || !platform.supports(payment.key().shop())) {
+            return Outcome.UNAVAILABLE;
+        }
+        return platform.store().consume(payment, clock.instant());
+    }
+
+    /** Definitive closure after the grace window and reconciliation; never on retirement alone. */
+    Outcome reconcileClosed(Closed proof) {
+        if (!enabled) {
+            return Outcome.DISABLED;
+        }
+        var platform = platforms.get(proof.key().shop().platform());
+        if (platform == null || !platform.supports(proof.key().shop())) {
+            return Outcome.UNAVAILABLE;
+        }
+        return platform.store().release(proof);
+    }
+
     // The internal caller selects the original generation, including after uninstall or reinstall.
     Sweep reconcileExpired(Shop shop, long generation, UUID after, int limit) {
         if (generation < 1 || limit < 1 || limit > 50) {
@@ -74,18 +104,23 @@ final class CashbackRedemptionSettlement {
 
     sealed interface Evidence permits Paid, Closed, Pending {}
 
-    // The adapter proves the captured payment actually used this coupon on this checkout.
-    record Paid(Key key, String order, String buyer, String cart, String session, String coupon,
-            Currency currency, BigDecimal eligibleBase, BigDecimal discount, BigDecimal captured, boolean merchandiseOnly,
-            Instant paidAt) implements Evidence {
+    // Relaxed paid evidence (spike 2a): the order proves coupon + buyer + amount + paid_at.
+    // Cart/session are not available on the order and are deliberately not required; buyer is
+    // proven by customer id and/or the hash of the order contact email matching the reservation.
+    record Paid(Key key, String order, String buyer, String buyerEmailHash, String coupon,
+            String couponProviderId, Currency currency, BigDecimal discount, BigDecimal captured,
+            Instant paidAt, Instant orderCreatedAt) implements Evidence {
         Paid {
             Objects.requireNonNull(key);
             Objects.requireNonNull(paidAt);
-            if (!validReference(order) || !validReference(buyer) || !validReference(cart)
-                    || !validReference(session) || !validReference(coupon)) {
+            if (!validReference(order) || (buyer != null && !validReference(buyer))
+                    || (buyerEmailHash != null && !buyerEmailHash.matches("[a-f0-9]{64}"))
+                    || (buyer == null && buyerEmailHash == null)
+                    || (coupon != null && !validReference(coupon))
+                    || (couponProviderId != null && !validReference(couponProviderId))
+                    || (coupon == null && couponProviderId == null)) {
                 throw new IllegalArgumentException("Pagamento sem associação de Cashback");
             }
-            eligibleBase = CashbackCalculation.money(eligibleBase, currency);
             discount = CashbackCalculation.money(discount, currency);
             captured = CashbackCalculation.money(captured, currency);
             if (discount.signum() == 0 || captured.signum() == 0) {
@@ -93,16 +128,25 @@ final class CashbackRedemptionSettlement {
             }
         }
 
-        boolean matches(Reservation reservation, Instant now) {
+        boolean matches(Reservation reservation, String storedCouponProviderId, String storedBuyerEmailHash,
+                Instant now) {
             var terms = reservation.terms();
-            return key.equals(reservation.key()) && coupon.equals(reservation.coupon()) && buyer.equals(terms.buyer())
-                    && cart.equals(terms.cart()) && session.equals(terms.session()) && currency.equals(terms.currency())
-                    && discount.compareTo(terms.discount()) == 0 && eligibleBase.compareTo(terms.minimumBase()) >= 0 && paidAt.isBefore(terms.expiresAt())
-                    && !paidAt.isAfter(now);
+            boolean couponMatches = (coupon != null && coupon.equals(reservation.coupon()))
+                    || (couponProviderId != null && couponProviderId.equals(storedCouponProviderId));
+            boolean buyerMatches = (buyer != null && buyer.equals(terms.buyer()))
+                    || (buyerEmailHash != null && buyerEmailHash.equals(storedBuyerEmailHash));
+            // Late payment (boleto/Pix) is accepted only when the order was created while the
+            // coupon was still valid; the caller bounds how late via its late-payment window.
+            boolean timely = paidAt.isBefore(terms.expiresAt())
+                    || (orderCreatedAt != null && orderCreatedAt.isBefore(terms.expiresAt()));
+            return key.equals(reservation.key()) && couponMatches && buyerMatches
+                    && currency.equals(terms.currency())
+                    && discount.compareTo(terms.discount()) == 0 && timely && !paidAt.isAfter(now);
         }
     }
 
-    // Definitive proof of expiry or abandonment: issuance/use sealed and no pending or captured payment.
+    // Closure after expiry/abandonment/cancellation: coupon retired, grace window elapsed and
+    // reconciliation found no paid use. This is the only path that releases the hold.
     record Closed(Key key, String coupon) implements Evidence {
         Closed {
             Objects.requireNonNull(key);

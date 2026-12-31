@@ -35,7 +35,6 @@
     </section>
     <p class="notice" role="status" th:if="${message}" th:text="${message}">Mensagem</p>
     <p class="notice error" role="alert" th:if="${error}" th:text="${error}">Erro</p>
-    <th:block th:if="${!backofficeStoreMode and store.effectivePlan.billable and !store.manualPlanOverride and !store.courtesyPremium}"><th:block th:replace="~{fragments/rate-box :: box}"></th:block></th:block>
     <section class="panel notice warning" role="status" th:if="${billingAlert != null or (planPausedProductIds != null and !#sets.isEmpty(planPausedProductIds))}">
         <h2 th:text="${store.manualPlanOverride} ? #{plan.pause.status} : #{merchant.status.title}">Atenção à sua assinatura e personalizações</h2>
         <p th:if="${billingAlert != null}" th:text="#{'merchant.status.' + ${billingAlert.kind}}">Verifique sua assinatura.</p>
@@ -48,6 +47,7 @@
         <a class="button primary" th:unless="${store.manualPlanOverride}" th:href="${billingAlert != null ? billingAlert.actionPath : '/admin/billing'}" th:text="#{merchant.status.action}">Regularizar assinatura</a>
         <a class="button" th:if="${planPausedProductIds != null and !#sets.isEmpty(planPausedProductIds)}" th:href="@{/admin/products}" th:text="#{merchant.status.products}">Ver configurações</a>
     </section>
+    <th:block th:if="${!backofficeStoreMode and store.effectivePlan.billable and !store.manualPlanOverride and !store.courtesyPremium}"><th:block th:replace="~{fragments/rate-box :: box}"></th:block></th:block>
     <section class="notice" th:if="${store.premiumBonusActive}" th:with="bonusPlanName=#{'plan.' + ${store.premiumBonusPlan.name()}}">
         <strong th:text="#{admin.index.bonus.active(${bonusPlanName}, ${store.premiumBonusDurationDays})}">Plano Essencial por 30 dias.</strong>
         <span th:if="${store.premiumBonusDaysRemaining == 1}" th:text="#{admin.index.bonus.remaining.one}">Resta 1 dia.</span>

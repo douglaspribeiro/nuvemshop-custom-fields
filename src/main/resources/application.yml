@@ -92,7 +92,12 @@ cashback:
     public-origin: ${CASHBACK_OAUTH_PUBLIC_ORIGIN:}
     client-id: ${CASHBACK_OAUTH_CLIENT_ID:}
     client-secret: ${CASHBACK_OAUTH_CLIENT_SECRET:}
-    expected-scopes: ${CASHBACK_OAUTH_EXPECTED_SCOPES:}
+    # Conjunto final de escopos do app Cashback (etapa 2b inclui write_coupons).
+    # Instalações atuais seguem funcionando; o resgate exige write_coupons nos
+    # escopos gravados, ou seja, reautorização uma única vez antes do piloto.
+    # O Partner Portal precisa estar configurado com este mesmo conjunto antes
+    # do deploy, senão novas instalações falham fechadas na igualdade exata.
+    expected-scopes: ${CASHBACK_OAUTH_EXPECTED_SCOPES:read_orders,read_customers,write_coupons}
     token-key: ${CASHBACK_OAUTH_TOKEN_KEY:}
   webhooks:
     enabled: ${CASHBACK_WEBHOOKS_ENABLED:false}
@@ -100,9 +105,49 @@ cashback:
     enabled: ${CASHBACK_CREDITS_ENABLED:false}
   panel:
     enabled: ${CASHBACK_PANEL_ENABLED:false}
+  checkout:
+    # Resgate no checkout (etapa 2b). Desligado por padrão; ligar exige
+    # allowlist piloto, segredo de código e escopos finais reautorizados.
+    enabled: ${CASHBACK_CHECKOUT_ENABLED:false}
+    allowed-store-ids: ${CASHBACK_CHECKOUT_ALLOWED_STORE_IDS:}
+    code-secret: ${CASHBACK_CHECKOUT_CODE_SECRET:}
+    max-per-redemption: ${CASHBACK_CHECKOUT_MAX_PER_REDEMPTION:50.00}
+    max-per-day: ${CASHBACK_CHECKOUT_MAX_PER_DAY:100.00}
+    reservation-ttl: ${CASHBACK_CHECKOUT_RESERVATION_TTL:30m}
+    quote-ttl: ${CASHBACK_CHECKOUT_QUOTE_TTL:5m}
+    grace-period: ${CASHBACK_CHECKOUT_GRACE_PERIOD:60m}
+    late-payment-window: ${CASHBACK_CHECKOUT_LATE_PAYMENT_WINDOW:3d}
+    rate-limit-per-minute: ${CASHBACK_CHECKOUT_RATE_LIMIT_PER_MINUTE:30}
+    allowed-origins: ${CASHBACK_CHECKOUT_ALLOWED_ORIGINS:}
+  entitlement:
+    # Trial único por loja na primeira instalação; 0 desliga a concessão
+    # automática (paywall até concessão explícita). Ver docs/cashback-entitlement.md.
+    trial-days: ${CASHBACK_TRIAL_DAYS:14}
   notifications:
     enabled: ${CASHBACK_NOTIFICATIONS_ENABLED:false}
     suppression-ready: ${CASHBACK_NOTIFICATIONS_SUPPRESSION_READY:false}
+    # Remetente verificado por mercado (identidade SES própria do cashback,
+    # nunca emprestada de outro mercado nem do e-mail da loja).
+    senders:
+      BR: ${CASHBACK_NOTIFICATIONS_SENDER_BR:}
+      MX: ${CASHBACK_NOTIFICATIONS_SENDER_MX:}
+      AR: ${CASHBACK_NOTIFICATIONS_SENDER_AR:}
+      CO: ${CASHBACK_NOTIFICATIONS_SENDER_CO:}
+      CL: ${CASHBACK_NOTIFICATIONS_SENDER_CL:}
+      PE: ${CASHBACK_NOTIFICATIONS_SENDER_PE:}
+    # Transporte SES dedicado aos e-mails do comprador. Desligado por padrão;
+    # habilitar sem configuração completa falha na subida (fail-closed).
+    ses:
+      enabled: ${CASHBACK_NOTIFICATIONS_SES_ENABLED:false}
+      host: ${CASHBACK_NOTIFICATIONS_SES_HOST:}
+      port: ${CASHBACK_NOTIFICATIONS_SES_PORT:587}
+      username: ${CASHBACK_NOTIFICATIONS_SES_USERNAME:}
+      password: ${CASHBACK_NOTIFICATIONS_SES_PASSWORD:}
+      configuration-set: ${CASHBACK_NOTIFICATIONS_SES_CONFIGURATION_SET:}
+      public-origin: ${CASHBACK_NOTIFICATIONS_PUBLIC_ORIGIN:}
+      connection-timeout-ms: ${CASHBACK_NOTIFICATIONS_SES_CONNECTION_TIMEOUT_MS:5000}
+      read-timeout-ms: ${CASHBACK_NOTIFICATIONS_SES_READ_TIMEOUT_MS:10000}
+      write-timeout-ms: ${CASHBACK_NOTIFICATIONS_SES_WRITE_TIMEOUT_MS:10000}
 
 nuvemshop:
   client-id: ${NUVEMSHOP_CLIENT_ID:}

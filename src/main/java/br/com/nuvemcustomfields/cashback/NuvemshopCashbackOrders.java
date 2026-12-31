@@ -28,6 +28,7 @@ import java.util.function.Supplier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.converter.HttpMessageConversionException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
@@ -46,11 +47,30 @@ final class NuvemshopCashbackOrders implements CashbackOrderSource {
     private final CashbackOAuth oauth;
     private final RestClient api;
     private final Clock clock;
+    private final JdbcTemplate db;
 
     NuvemshopCashbackOrders(CashbackOAuth oauth, RestClient api, Clock clock) {
+        this(oauth, api, clock, null);
+    }
+
+    NuvemshopCashbackOrders(CashbackOAuth oauth, RestClient api, Clock clock, JdbcTemplate db) {
         this.oauth = oauth;
         this.api = api;
         this.clock = clock;
+        this.db = db;
+    }
+
+    /** True only when the order coupon is one of our cashback redemption coupons for this store. */
+    private boolean cashbackCoupon(long store, String couponId) {
+        if (db == null || couponId == null || couponId.isBlank()) {
+            return false;
+        }
+        return !db.query("""
+                SELECT 1 FROM cashback_redemptions
+                WHERE client_id = ? AND store_id = ? AND coupon_provider_id = ?
+                    AND checkout_cart IS NOT NULL
+                LIMIT 1
+                """, (row, index) -> true, oauth.clientId(), store, couponId).isEmpty();
     }
 
     static Order reference(String app, long store, long order) {
@@ -127,7 +147,12 @@ final class NuvemshopCashbackOrders implements CashbackOrderSource {
         if (!creditsEnabled || !CashbackCalculation.confirmedPayment(snapshot)) {
             return new Reading(snapshot, null);
         }
-        return new Reading(snapshot, canReadCustomers ? data.credit() : Review.CREDIT_CUSTOMER_SCOPE_MISSING);
+        return new Reading(snapshot, canReadCustomers ? data.credit(cashbackCoupon(jobStore(order), data.couponId()))
+                : Review.CREDIT_CUSTOMER_SCOPE_MISSING);
+    }
+
+    private static long jobStore(Order order) {
+        return Long.parseLong(order.shop().externalId());
     }
 
     private CashbackRefundEvidence readRefund(Order order, String token, String currency) {
@@ -208,10 +233,10 @@ final class NuvemshopCashbackOrders implements CashbackOrderSource {
             @JsonProperty("coupon_id") String couponId, List<Object> coupon,
             @JsonProperty("promotional_discount") Promotion promotion) {
 
-        Evidence credit() {
+        Evidence credit(boolean cashbackCoupon) {
             return paidEvidence(customer, currency, products, subtotal,
                     total, paidTotal, paidWithFees, shipping, discount, gatewayDiscount, couponDiscount, couponId,
-                    coupon, promotion);
+                    coupon, promotion, cashbackCoupon);
         }
     }
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -240,7 +265,7 @@ final class NuvemshopCashbackOrders implements CashbackOrderSource {
     private static Evidence paidEvidence(Customer customer, String currencyCode, List<Item> products,
             String subtotal, String total, String paidTotal, String paidWithFees, String shipping,
             String discount, String gatewayDiscount, String couponDiscount, String couponId,
-            List<Object> coupon, Promotion promotion) {
+            List<Object> coupon, Promotion promotion, boolean cashbackCoupon) {
         long buyer;
         try {
             buyer = Long.parseLong(customer == null ? null : customer.id());
@@ -251,14 +276,20 @@ final class NuvemshopCashbackOrders implements CashbackOrderSource {
             return Review.CREDIT_CUSTOMER_UNVERIFIED;
         }
         try {
-            if (couponId != null || !emptyArray(coupon) || decimal(couponDiscount).signum() != 0
-                    || !noPromotion(promotion)) {
+            // Cupom de resgate de cashback da própria loja é atribuível: a
+            // concessão segue a configuração do lojista (padrão sim). Qualquer
+            // outro cupom/promoção continua sem atribuição e vai para revisão.
+            boolean couponUsed = couponId != null || !emptyArray(coupon)
+                    || decimal(couponDiscount).signum() != 0;
+            if ((couponUsed && !cashbackCoupon) || !noPromotion(promotion)) {
                 return Review.CREDIT_DISCOUNT_UNATTRIBUTED;
             }
             BigDecimal productsBeforeDiscount = itemTotal(products);
             BigDecimal orderDiscount = decimal(discount);
+            BigDecimal attributedDiscount = decimal(gatewayDiscount)
+                    .add(cashbackCoupon ? decimal(couponDiscount) : BigDecimal.ZERO);
             if (productsBeforeDiscount.compareTo(decimal(subtotal)) != 0
-                    || orderDiscount.compareTo(decimal(gatewayDiscount)) != 0) {
+                    || orderDiscount.compareTo(attributedDiscount) != 0) {
                 return Review.CREDIT_AMOUNTS_UNRECONCILED;
             }
 
@@ -274,7 +305,7 @@ final class NuvemshopCashbackOrders implements CashbackOrderSource {
                 return Review.CREDIT_AMOUNTS_UNRECONCILED;
             }
             var amounts = new Amounts(currency, productsBeforeDiscount, orderDiscount, freight,
-                    charged.subtract(paid), Redemption.NONE_CONFIRMED);
+                    charged.subtract(paid), cashbackCoupon ? Redemption.CASHBACK_USED : Redemption.NONE_CONFIRMED);
             return new Merchandise(buyer, amounts, CashbackWallet.normalizedEmail(customer.email()));
         } catch (IllegalArgumentException | ArithmeticException ex) {
             return Review.CREDIT_AMOUNTS_UNRECONCILED;

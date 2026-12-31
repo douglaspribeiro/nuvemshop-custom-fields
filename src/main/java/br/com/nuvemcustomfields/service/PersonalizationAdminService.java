@@ -273,7 +273,7 @@ public class PersonalizationAdminService {
         field.setQuantityColumns(form.getFieldType() == FieldType.QUANTITY_SELECT ? form.getQuantityColumns() : 1);
         field.setLabel(form.getLabel().strip());
         field.setFieldType(form.getFieldType());
-        field.setRequired(form.isRequired() || form.getFieldType() == FieldType.SELECT);
+        field.setRequired(form.isRequired());
         field.setShowImageZoom(form.isShowImageZoom());
         field.setShowColorNames(form.isShowColorNames());
         field.setMaxFiles(form.getFieldType() == FieldType.FILE_UPLOAD ? form.getMaxFiles() : 1);

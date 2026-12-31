@@ -8,7 +8,11 @@ import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Key;
 import br.com.nuvemcustomfields.cashback.CashbackPlatform.Kind;
 import br.com.nuvemcustomfields.cashback.CashbackPlatform.Shop;
 import br.com.nuvemcustomfields.cashback.CashbackRedemptionSettlement.*;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Reservation;
+import br.com.nuvemcustomfields.cashback.CashbackCouponReservations.Terms;
+import java.math.BigDecimal;
 import java.time.Clock;
+import java.util.Currency;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -51,6 +55,24 @@ class CashbackRedemptionSettlementTest {
         verify(store, never()).release(any());
         assertThat(service.reconcileExpired(SHOP, 7, null, 1)).isEqualTo(new Sweep(List.of(RELEASED), KEY.request()));
         verify(store).release(closure);
+    }
+
+    @Test
+    void relaxedPaidEvidenceMatchesByCouponIdAndEmailHashWithLatePaymentFromValidOrder() {
+        var terms = new Terms("80", "cart", "session", Currency.getInstance("BRL"), new BigDecimal("20.00"),
+                new BigDecimal("100.00"), 1, NOW.plusSeconds(1800));
+        var reservation = new Reservation(KEY, terms, "CBSECRETCODE", false);
+        String hash = CashbackCheckoutService.emailHash("comprador@example.com");
+        // Guest checkout: no customer id, order created inside validity, paid two days later.
+        var paid = new Paid(KEY, "211", null, hash, null, "555", Currency.getInstance("BRL"),
+                new BigDecimal("20.00"), new BigDecimal("80.00"), NOW.plusSeconds(172800), NOW);
+        assertThat(paid.matches(reservation, "555", hash, NOW.plusSeconds(172800))).isTrue();
+        assertThat(paid.matches(reservation, "999", hash, NOW.plusSeconds(172800))).isFalse();
+        assertThat(paid.matches(reservation, "555", "0".repeat(64), NOW.plusSeconds(172800))).isFalse();
+        var createdAfterExpiry = new Paid(KEY, "211", "80", null, "CBSECRETCODE", null,
+                Currency.getInstance("BRL"), new BigDecimal("20.00"), new BigDecimal("80.00"),
+                NOW.plusSeconds(7200), NOW.plusSeconds(3600));
+        assertThat(createdAfterExpiry.matches(reservation, "555", hash, NOW.plusSeconds(7200))).isFalse();
     }
 
     @Test

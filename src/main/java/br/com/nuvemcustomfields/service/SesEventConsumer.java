@@ -1,5 +1,6 @@
 package br.com.nuvemcustomfields.service;
 
+import br.com.nuvemcustomfields.cashback.CashbackNotificationSesFeedback;
 import br.com.nuvemcustomfields.properties.SesEventsProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +25,12 @@ public class SesEventConsumer {
     private final SesEventConsumerMetrics metrics;
     private final org.springframework.context.ApplicationEventPublisher events;
     private final AtomicBoolean consuming = new AtomicBoolean();
+    private CashbackNotificationSesFeedback cashbackFeedback;
+    /** Optional: cashback suppression ingestion shares this queue; absent bean = feature off. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCashbackFeedback(CashbackNotificationSesFeedback cashbackFeedback) {
+        this.cashbackFeedback = cashbackFeedback;
+    }
     private volatile RunStatus lastRun = new RunStatus(false, "", null, null, 0, 0, 0, 0, false, null, null);
     public enum ManualStart { STARTED, RUNNING, DISABLED, MISCONFIGURED, UNAVAILABLE }
     public record RunStatus(boolean running, String source, Instant startedAt, Instant finishedAt,
@@ -97,6 +104,7 @@ public class SesEventConsumer {
                     try {
                         winback.ingest(message.body());
                         activation.ingest(message.body());
+                        if (cashbackFeedback != null) cashbackFeedback.ingest(message.body());
                         handled = true; processed++;
                         metrics.processed();
                         // ingest has committed before acknowledgement; replay is idempotent.
